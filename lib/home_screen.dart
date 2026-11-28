@@ -87,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadLocalData();
+    unawaited(NotificationService.evaluateOfflineLectureAlerts());
     _syncWithCloud(silent: true);
     _startBannerAutoSlide();
     WidgetsBinding.instance.addPostFrameCallback((_) {

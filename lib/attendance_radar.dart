@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_prefs.dart';
+import 'notification_service.dart';
 
 typedef RadarStudentRecord = Map<String, String>;
 typedef BleChatMessage = Map<String, String>;
@@ -245,6 +246,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
 
   final TextEditingController _customCodeCtrl = TextEditingController();
   final TextEditingController _lectureNumCtrl = TextEditingController(text: '1');
+  final TextEditingController _eventTopicCtrl = TextEditingController();
   final TextEditingController _rosterSearchCtrl = TextEditingController();
   final FlutterBlePeripheral _peripheral = FlutterBlePeripheral();
   late TabController _tabController;
@@ -254,6 +256,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
   String _lectureType = 'نظري';
   String _selectedGroup = 'مجموعة A';
   bool _overrideTheoryWindow = false;
+  int _practicalMinutes = 15;
 
   bool _isRadarActive = false;
   bool _isPaused = false;
@@ -297,7 +300,17 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
+  bool get _isOtherSelected => _selectedCourseCode == 'OTHER_EVENT';
+
+  String get _customTopicText {
+    final t = _eventTopicCtrl.text.trim();
+    return t.isNotEmpty ? t : 'تحضير عام';
+  }
+
   String get _fullSessionLabel {
+    if (_isOtherSelected) {
+      return 'أخرى: $_customTopicText | $_todayDateStr';
+    }
     final code = _effectiveCourseCode;
     if (code.isEmpty) return '';
     final lec = 'محاضرة $_effectiveLectureNum';
@@ -308,6 +321,10 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
   }
 
   String get _unifiedSessionKey {
+    if (_isOtherSelected) {
+      final slug = _customTopicText.replaceAll(RegExp(r'\s+'), '_');
+      return '${_adminGender}_OTHER_${slug}_$_todayDateStr';
+    }
     final code = _effectiveCourseCode;
     final grp = _lectureType == 'عملي' ? _selectedGroup.replaceAll(' ', '') : 'ALL';
     return '${_adminGender}_${code}_L${_effectiveLectureNum}_${grp}_$_todayDateStr';
@@ -339,6 +356,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     _tabController.dispose();
     _customCodeCtrl.dispose();
     _lectureNumCtrl.dispose();
+    _eventTopicCtrl.dispose();
     _rosterSearchCtrl.dispose();
     super.dispose();
   }
@@ -354,6 +372,18 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         _sectionRoster = decoded.map((e) => Map<String, String>.from(e as Map)).toList();
       } catch (_) {}
     }
+
+    try {
+      final pRow = await Supabase.instance.client
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'practical_duration_minutes')
+          .maybeSingle();
+      final mins = int.tryParse((pRow?['value'] ?? '').toString().trim());
+      if (mins != null && mins >= 5 && mins <= 240 && mounted) {
+        setState(() => _practicalMinutes = mins);
+      }
+    } catch (_) {}
 
     try {
       final rows = await Supabase.instance.client
@@ -387,15 +417,24 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
 
   Future<void> _startRadar() async {
     final code = _effectiveCourseCode;
-    if (code.isEmpty) {
+    if (!_isOtherSelected && code.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('يرجى تحديد كود المقرر أولاً'), backgroundColor: Colors.redAccent),
       );
       return;
     }
+    if (_isOtherSelected && _eventTopicCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('يرجى كتابة موضوع التحضير (محاضرة إضافية، مناسبة، حفل، اجتماع...)'), backgroundColor: Colors.redAccent),
+      );
+      return;
+    }
 
     DateTime endsAt;
-    if (_lectureType == 'نظري') {
+    bool startedInDefaultWindow = false;
+    if (_isOtherSelected) {
+      endsAt = DateTime.now().add(const Duration(minutes: 60));
+    } else if (_lectureType == 'نظري') {
       final item = CourseCatalog.findByCode(code);
       final win = CourseCatalog.evaluateTheoryWindow(item);
       if (win['inWindow'] != true && !_overrideTheoryWindow) {
@@ -410,12 +449,13 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         );
         return;
       }
-      endsAt = win['inWindow'] == true
+      startedInDefaultWindow = win['inWindow'] == true;
+      endsAt = startedInDefaultWindow
           ? (win['winEnd'] as DateTime)
           : DateTime.now().add(const Duration(minutes: 60));
     } else {
-      // العملي: بدء اختياري لمدة ربع ساعة (15 دقيقة)
-      endsAt = DateTime.now().add(const Duration(minutes: 15));
+      // العملي: مدة قابلة للتعديل بواسطة المندوب من لوحة الإدارة (افتراضياً 15 دقيقة)
+      endsAt = DateTime.now().add(Duration(minutes: _practicalMinutes));
     }
 
     final sessionLabel = _fullSessionLabel;
@@ -432,6 +472,19 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     });
 
     await _upsertUnifiedSessionState(isActive: true, isPaused: false, endsAt: endsAt);
+    if (startedInDefaultWindow || _lectureType == 'نظري') {
+      unawaited(NotificationService.showLocalAlert(
+        title: '📡 بدأ وقت التحضير للمحاضرة',
+        body: 'بدأ الآن وقت التحضير الافتراضي لـ: $sessionLabel',
+        category: 'academic',
+      ));
+      unawaited(NotificationService.sendPushNotification(
+        title: '📡 بدأ وقت التحضير للمحاضرة',
+        body: 'بدأ الآن وقت التحضير الافتراضي لـ: $sessionLabel',
+        targetGender: _adminGender,
+        category: 'academic',
+      ));
+    }
     await _pullUnifiedAttendanceFromCloud();
     await _startRadarHardware();
 
@@ -918,24 +971,55 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                           ],
                         ),
                         const SizedBox(height: 12),
-                        if (!_useCustomCode)
+                        if (!_useCustomCode) ...[
                           DropdownButtonFormField<String>(
                             value: _selectedCourseCode,
                             isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'كود واسم المقرر',
+                              labelText: 'كود واسم المقرر أو أخرى',
                               border: OutlineInputBorder(),
                             ),
-                            items: CourseCatalog.courses
-                                .map((c) => DropdownMenuItem(
-                                      value: c.code,
-                                      child: Text(c.displayLabel(_lectureType), overflow: TextOverflow.ellipsis),
-                                    ))
-                                .toList(),
+                            items: [
+                              ...CourseCatalog.courses.map((c) => DropdownMenuItem(
+                                    value: c.code,
+                                    child: Text(c.displayLabel(_lectureType), overflow: TextOverflow.ellipsis),
+                                  )),
+                              const DropdownMenuItem(
+                                value: 'OTHER_EVENT',
+                                child: Text('أخرى (محاضرة إضافية / مناسبة / حفل / اجتماع)', style: TextStyle(fontWeight: FontWeight.bold)),
+                              ),
+                            ],
                             onChanged: (v) {
                               if (v != null) setState(() => _selectedCourseCode = v);
                             },
-                          )
+                          ),
+                          if (_isOtherSelected) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: accent.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: accent),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('📝 موضوع التحضير (أخرى):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: accent)),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _eventTopicCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: const InputDecoration(
+                                      labelText: 'اكتب موضوع التحضير (محاضرة إضافية، مناسبة، حفل، اجتماع...)',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ]
                         else
                           TextField(
                             controller: _customCodeCtrl,
@@ -989,7 +1073,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                               child: ChoiceChip(
                                 label: Center(
                                   child: Text(
-                                    'معمل عملي (15 دقيقة)',
+                                    'معمل عملي ($_practicalMinutes دقيقة)',
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: _lectureType == 'عملي' ? Colors.black : null,
@@ -1089,7 +1173,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                             icon: const Icon(Icons.radar_rounded),
                             label: Text(
                               _lectureType == 'عملي'
-                                  ? 'بدء تحضير المعمل الآن (15 دقيقة)'
+                                  ? 'بدء تحضير المعمل الآن ($_practicalMinutes دقيقة)'
                                   : 'تشغيل رادار التحضير الموحد الآن',
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                             ),
