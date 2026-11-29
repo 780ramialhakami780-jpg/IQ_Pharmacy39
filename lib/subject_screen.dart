@@ -48,6 +48,7 @@ class _SubjectScreenState extends State<SubjectScreen> {
   String _matSearchQuery = '';
   String _selectedMatFilter = 'الكل';
 
+  String _sectionMode = 'الكل';
   String _qSearchQuery = '';
   String _selectedQFilter = 'الكل';
   String _selectedLectureFilter = 'الكل';
@@ -539,6 +540,12 @@ class _SubjectScreenState extends State<SubjectScreen> {
 
   List<Map<String, dynamic>> get _filteredQuestions {
     final list = _questions.map((e) => Map<String, dynamic>.from(e)).where((q) {
+      if (_sectionMode != 'الكل') {
+        final combined = '${q['question_text'] ?? ''} ${q['section_type'] ?? ''} ${q['explanation'] ?? ''}'.toLowerCase();
+        final isLab = combined.contains('عملي') || combined.contains('lab') || combined.contains('معمل');
+        if (_sectionMode == 'عملي' && !isLab) return false;
+        if (_sectionMode == 'نظري' && isLab) return false;
+      }
       final qKey = (q['id'] ?? q['question_text']).toString();
       final status = _questionStatus[qKey] ?? 'new';
       final text = (q['question_text'] ?? '').toString().toLowerCase();
@@ -591,6 +598,22 @@ class _SubjectScreenState extends State<SubjectScreen> {
         appBar: AppBar(
           title: Text(_subjectName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
           actions: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: SegmentedButton<String>(
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                segments: [
+                  ButtonSegment(value: 'الكل', label: Text(AppPrefs.tr('الكل', 'All'), style: const TextStyle(fontSize: 10.5))),
+                  ButtonSegment(value: 'نظري', label: Text(AppPrefs.tr('نظري', 'Theory'), style: const TextStyle(fontSize: 10.5))),
+                  ButtonSegment(value: 'عملي', label: Text(AppPrefs.tr('عملي', 'Lab'), style: const TextStyle(fontSize: 10.5))),
+                ],
+                selected: {_sectionMode},
+                onSelectionChanged: (sel) => setState(() => _sectionMode = sel.first),
+              ),
+            ),
             IconButton(
               tooltip: AppPrefs.tr('إعدادات التدريب والفلترة', 'Training Settings & Filters'),
               icon: Icon(Icons.tune_rounded, color: accent),
@@ -1012,6 +1035,12 @@ class _SubjectScreenState extends State<SubjectScreen> {
 
     final filtered = _materials.where((item) {
       final m = Map<String, dynamic>.from(item);
+      if (_sectionMode != 'الكل') {
+        final combined = '${m['title'] ?? ''} ${m['file_type'] ?? ''} ${m['section_type'] ?? ''}'.toLowerCase();
+        final isLab = combined.contains('عملي') || combined.contains('lab') || combined.contains('معمل');
+        if (_sectionMode == 'عملي' && !isLab) return false;
+        if (_sectionMode == 'نظري' && isLab) return false;
+      }
       final title = (m['title'] ?? '').toString().toLowerCase();
       final ext = _guessExtension(m);
       final fType = (m['file_type'] ?? '').toString().toUpperCase();
@@ -1899,6 +1928,16 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
       } else if (ext == 'pptx') {
         _docCategory = 'PPTX';
         final entries = _PureDartZipReader.extractEntries(bytes);
+        final mediaBytesList = <Uint8List>[];
+        final mediaKeys = entries.keys
+            .where((k) => k.startsWith('ppt/media/') && RegExp(r'\.(png|jpe?g|webp|gif)$', caseSensitive: false).hasMatch(k))
+            .toList()
+          ..sort();
+        for (final mk in mediaKeys) {
+          if (entries[mk] != null && entries[mk]!.isNotEmpty) {
+            mediaBytesList.add(entries[mk]!);
+          }
+        }
         final slideKeys = entries.keys
             .where((k) => RegExp(r'^ppt/slides/slide\d+\.xml$').hasMatch(k))
             .toList()
@@ -1911,9 +1950,14 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
         for (final key in slideKeys) {
           final xmlStr = utf8.decode(entries[key]!, allowMalformed: true);
           final lines = _extractXmlTextLines(xmlStr, tag: 'a:p');
+          final List<Uint8List> slideImgs = [];
+          if (slideIdx - 1 < mediaBytesList.length) {
+            slideImgs.add(mediaBytesList[slideIdx - 1]);
+          }
           _slides.add({
             'number': slideIdx++,
-            'lines': lines.isEmpty ? ['(شريحة مرئية بدون نص)'] : lines,
+            'lines': lines.isEmpty ? ['(شريحة مرئية)'] : lines,
+            'images': slideImgs,
           });
         }
       } else if (ext == 'xlsx') {
@@ -2365,6 +2409,16 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
                         ),
                       ),
                     )),
+                if (sl['images'] is List && (sl['images'] as List).isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ...(sl['images'] as List).map((imgB) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.memory(imgB as Uint8List, fit: BoxFit.contain),
+                        ),
+                      )),
+                ],
               ],
             ),
           );

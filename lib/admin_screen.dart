@@ -108,8 +108,9 @@ class _AdminScreenState extends State<AdminScreen> {
 
   // --- التبويب 5: حقول ثابتة للدعم والأجهزة والتحديث ---
 
-  final TextEditingController _latestVerCtrl = TextEditingController(text: '1.3.0');
+  final TextEditingController _latestVerCtrl = TextEditingController(text: '1.4.0');
   final TextEditingController _minVerCtrl = TextEditingController(text: '1.0.0');
+  final TextEditingController _practicalMinsCtrl = TextEditingController(text: '15');
   final TextEditingController _updateUrlCtrl = TextEditingController(
     text: 'https://github.com/780ramialhakami780-jpg/IQ_Pharmacy39/releases/latest/download/IQ_Pharmacy39.apk',
   );
@@ -186,6 +187,7 @@ class _AdminScreenState extends State<AdminScreen> {
 
     _latestVerCtrl.dispose();
     _minVerCtrl.dispose();
+    _practicalMinsCtrl.dispose();
     _updateUrlCtrl.dispose();
     _releaseNotesCtrl.dispose();
     _suppIdCtrl.dispose();
@@ -456,6 +458,8 @@ class _AdminScreenState extends State<AdminScreen> {
           _latestVerCtrl.text = v;
         } else if (k == 'min_version' && v.isNotEmpty) {
           _minVerCtrl.text = v;
+        } else if (k == 'practical_duration_minutes' && v.isNotEmpty) {
+          _practicalMinsCtrl.text = v;
         } else if (k == 'update_url' && v.isNotEmpty) {
           _updateUrlCtrl.text = v;
         } else if (k == 'update_notes' && v.isNotEmpty) {
@@ -1739,18 +1743,18 @@ class _AdminScreenState extends State<AdminScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('🔄 تدوير مجموعات عملي يوم الأحد (شطر البنين)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                const Text('📋 ترتيب مجموعات العملي ووقت المحاضرة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                 const SizedBox(height: 4),
                 const Text(
-                  'يبدّل فترات المعامل يوم الأحد تلقائياً بين المجموعات (A ↔ C و B ↔ D) بضغطة واحدة.',
+                  'يرتّب مجموعات العملي (A/B/C/D) ووقت المحاضرة حسب قرار الدكتور (ساعة، ساعة ونصف، ساعتين...).',
                   style: TextStyle(fontSize: 11.5, color: Colors.grey),
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.swap_horiz_rounded),
-                    label: const Text('تبديل مجموعات الأحد الأسبوعية الآن'),
+                    icon: const Icon(Icons.sort_rounded),
+                    label: const Text('ترتيب مجموعات العملي والوقت الآن'),
                     onPressed: () async {
                       setState(() => _isLoading = true);
                       try {
@@ -2012,6 +2016,16 @@ class _AdminScreenState extends State<AdminScreen> {
           ],
         ),
         const SizedBox(height: 8),
+        TextField(
+          controller: _practicalMinsCtrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'مدة تحضير العملي بالدقائق (اختياري - يتغير من محاضرة لأخرى)',
+            prefixIcon: Icon(Icons.timer_outlined),
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
         TextField(controller: _updateUrlCtrl, decoration: const InputDecoration(labelText: 'رابط تحميل التحديث (APK)', border: OutlineInputBorder())),
         const SizedBox(height: 8),
         TextField(controller: _releaseNotesCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'ملاحظات وما الجديد في هذا التحديث', border: OutlineInputBorder())),
@@ -2023,11 +2037,13 @@ class _AdminScreenState extends State<AdminScreen> {
           onPressed: () async {
             setState(() => _isLoading = true);
             try {
+              final pMins = (int.tryParse(_practicalMinsCtrl.text.trim()) ?? 15).clamp(5, 240);
               await _client.from('app_settings').upsert([
                 {'key': 'latest_version', 'value': _latestVerCtrl.text.trim()},
                 {'key': 'min_version', 'value': _minVerCtrl.text.trim()},
                 {'key': 'update_url', 'value': _updateUrlCtrl.text.trim()},
                 {'key': 'update_notes', 'value': _releaseNotesCtrl.text.trim()},
+                {'key': 'practical_duration_minutes', 'value': pMins.toString()},
               ]);
               _showMsg('تم تحديث بيانات الإصدار بنجاح ✓');
             } on PostgrestException catch (pe) {

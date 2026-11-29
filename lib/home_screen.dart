@@ -5222,7 +5222,7 @@ class _SupportInboxScreenState extends State<SupportInboxScreen> {
   Timer? _inboxTimer;
 
   bool get _isOwner => widget.myId.trim() == _ownerId;
-  bool get _canStartNewChat => _isOwner || (widget.isAdmin && _allowAdminsDm);
+  bool get _canStartNewChat => widget.isAdmin && (_isOwner || _allowAdminsDm);
 
   @override
   void initState() {
@@ -5255,19 +5255,14 @@ class _SupportInboxScreenState extends State<SupportInboxScreen> {
 
       final allow = settingRes != null && settingRes['value'].toString().toLowerCase() == 'true';
 
+      final prefs = await SharedPreferences.getInstance();
+      final myGender = (prefs.getString('student_gender') ?? 'male').trim().toLowerCase();
       List students = [];
-      if (_isOwner) {
+      if (widget.isAdmin && (_isOwner || allow)) {
         students = await client
             .from('students')
             .select('student_id, full_name, gender')
-            .order('full_name');
-      } else if (widget.isAdmin && allow) {
-        final prefs = await SharedPreferences.getInstance();
-        final myGender = prefs.getString('student_gender') ?? 'male';
-        students = await client
-            .from('students')
-            .select('student_id, full_name, gender')
-            .eq('gender', myGender)
+            .eq('gender', myGender == 'female' ? 'female' : 'male')
             .order('full_name');
       }
 
@@ -5677,6 +5672,46 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                // مساعد الدعم الذكي (روبوت الاستفسارات لتخفيف الإزعاج المباشر عن المطورين)
+                Card(
+                  color: cardBg,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(color: accent.withOpacity(0.45)),
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    leading: CircleAvatar(
+                      backgroundColor: accent.withOpacity(0.18),
+                      child: Icon(Icons.smart_toy_rounded, color: accent),
+                    ),
+                    title: Text(
+                      AppPrefs.tr('المساعد الذكي (روبوت الدعم)', 'Smart Support Bot'),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                    ),
+                    subtitle: Text(
+                      AppPrefs.tr('إجابات فورية للأسئلة الشائعة وإرسال الاستفسارات المنظمة', 'Instant FAQ answers & structured inquiries'),
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                    trailing: FilledButton.tonalIcon(
+                      icon: const Icon(Icons.smart_toy_rounded, size: 16),
+                      label: Text(AppPrefs.tr('الروبوت', 'Bot'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => SupportBotAssistantScreen(
+                              studentId: _myId,
+                              studentName: _myName,
+                              studentGender: _myGender,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
                 // 1. بطاقة حالة الجهاز المرتبط
                 Card(
                   color: cardBg,
@@ -6190,5 +6225,152 @@ class AppLocalizer {
       res = res[0].toUpperCase() + res.substring(1);
     }
     return hasAlPrefix ? 'Al-$res' : res;
+  }
+}
+
+
+class SupportBotAssistantScreen extends StatefulWidget {
+  final String studentId;
+  final String studentName;
+  final String studentGender;
+
+  const SupportBotAssistantScreen({
+    super.key,
+    required this.studentId,
+    required this.studentName,
+    this.studentGender = 'male',
+  });
+
+  @override
+  State<SupportBotAssistantScreen> createState() => _SupportBotAssistantScreenState();
+}
+
+class _SupportBotAssistantScreenState extends State<SupportBotAssistantScreen> {
+  final TextEditingController _inputCtrl = TextEditingController();
+  final List<Map<String, String>> _chatLog = [
+    {
+      'sender': 'bot',
+      'text': 'أهلاً بك في المساعد الذكي لدفعة 39 صيدلة 🤖. اختر سؤالاً جاهزاً أو اكتب استفسارك وسأساعدك فوراً.',
+    },
+  ];
+
+  static const List<Map<String, String>> _faqs = [
+    {
+      'q': 'لماذا يظهر أن رقم القيد مرتبط بجهاز آخر؟',
+      'a': 'حفاظاً على أمان الحسابات يُربط رقم القيد بهاتف واحد فقط. إذا غيّرت هاتفك أو أعدت تثبيت التطبيق، اطلب فك القفل من المشرف أو المندوب.',
+    },
+    {
+      'q': 'كيف يعمل رادار التحضير والكود الرباعي؟',
+      'a': 'شغّل البلوتوث والموقع داخل القاعة، أو أدخل الكود الرباعي المتغير كل 10 ثوانٍ، أو أبرز كود QR الخاص بك للمندوب.',
+    },
+    {
+      'q': 'كيف أعمل بدون إنترنت (أوفلاين)؟',
+      'a': 'تُحفظ المواد والأسئلة والملفات المفتوحة محلياً على جهازك، كما تعمل التنبيهات المحلية لمواعيد المحاضرات والبدء بالتحضير بدون إنترنت.',
+    },
+  ];
+
+  @override
+  void dispose() {
+    _inputCtrl.dispose();
+    super.dispose();
+  }
+
+  String _generateReply(String q) {
+    final l = q.toLowerCase();
+    if (l.contains('قيد') || l.contains('جهاز') || l.contains('قفل')) {
+      return _faqs[0]['a']!;
+    }
+    if (l.contains('رادار') || l.contains('تحضير') || l.contains('كود') || l.contains('بلوتوث')) {
+      return _faqs[1]['a']!;
+    }
+    if (l.contains('نت') || l.contains('اوفلاين') || l.contains('offline') || l.contains('إشعار')) {
+      return _faqs[2]['a']!;
+    }
+    return 'تم تسجيل استفسارك ضمن سجل المساعد الذكي. إذا كنت بحاجة لمتابعة بشرية، يمكنك التوجه إلى فريق الدعم من شاشة الدعم والأجهزة.';
+  }
+
+  void _sendPrompt(String text) {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    _inputCtrl.clear();
+    setState(() {
+      _chatLog.add({'sender': 'user', 'text': clean});
+      _chatLog.add({'sender': 'bot', 'text': _generateReply(clean)});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    final cardBg = Theme.of(context).cardColor;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(AppPrefs.tr('المساعد الذكي (روبوت الدعم)', 'Smart Support Bot')),
+      ),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 44,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              itemCount: _faqs.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (_, i) => ActionChip(
+                label: Text(_faqs[i]['q']!, style: const TextStyle(fontSize: 11.5)),
+                onPressed: () => _sendPrompt(_faqs[i]['q']!),
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(14),
+              itemCount: _chatLog.length,
+              itemBuilder: (_, i) {
+                final item = _chatLog[i];
+                final isUser = item['sender'] == 'user';
+                return Align(
+                  alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.82),
+                    decoration: BoxDecoration(
+                      color: isUser ? accent.withOpacity(0.22) : cardBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: isUser ? accent : Colors.grey.withOpacity(0.25)),
+                    ),
+                    child: Text(item['text'] ?? '', style: const TextStyle(fontSize: 13.5, height: 1.45)),
+                  ),
+                );
+              },
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(8),
+            color: cardBg,
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _inputCtrl,
+                    decoration: InputDecoration(
+                      hintText: AppPrefs.tr('اكتب سؤالك للروبوت...', 'Ask the bot a question...'),
+                      border: InputBorder.none,
+                    ),
+                    onSubmitted: _sendPrompt,
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(Icons.send_rounded, color: accent),
+                  onPressed: () => _sendPrompt(_inputCtrl.text),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

@@ -739,6 +739,22 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
           ],
         ),
         actions: [
+          TextButton.icon(
+            icon: Icon(Icons.smart_toy_rounded, color: accent, size: 18),
+            label: Text('مساعد الروبوت', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const SupportBotAssistantScreen(
+                    studentId: '',
+                    studentName: 'زائر',
+                  ),
+                ),
+              );
+            },
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('إغلاق'),
