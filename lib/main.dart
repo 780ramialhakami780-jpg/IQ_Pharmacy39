@@ -49,6 +49,18 @@ class AppLockGuard {
     return DateTime.now().difference(_exitDialogOpenedAt!) < const Duration(seconds: 15);
   }
 
+  static void forceTerminateApp() {
+    if (kIsWeb) return;
+    try {
+      SystemNavigator.pop();
+    } catch (_) {}
+    Future.delayed(const Duration(milliseconds: 120), () {
+      try {
+        exit(0);
+      } catch (_) {}
+    });
+  }
+
   static void lockNow() {
     onForceLockRequested?.call();
   }

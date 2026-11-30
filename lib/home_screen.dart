@@ -31,7 +31,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const String currentAppVersion = '1.4.0';
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -86,6 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadLocalData();
     unawaited(NotificationService.evaluateOfflineLectureAlerts());
     _syncWithCloud(silent: true);
@@ -99,9 +100,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _bannerTimer?.cancel();
     _bannerPageCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(NotificationService.evaluateOfflineLectureAlerts());
+      unawaited(_syncWithCloud(silent: true));
+    }
   }
 
   String _smartGreetingText() {
@@ -1967,7 +1977,16 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 16),
         Expanded(
-          child: dayLectures.isEmpty
+          child: GestureDetector(
+            onHorizontalDragEnd: (details) {
+              final vx = details.primaryVelocity ?? 0;
+              if (vx < -200 && _selectedDayIndex < _days.length - 1) {
+                setState(() => _selectedDayIndex++);
+              } else if (vx > 200 && _selectedDayIndex > 0) {
+                setState(() => _selectedDayIndex--);
+              }
+            },
+            child: dayLectures.isEmpty
               ? Center(
                   child: Container(
                     margin: const EdgeInsets.symmetric(horizontal: 24),
@@ -2014,6 +2033,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     );
                   },
                 ),
+            ),
         ),
       ],
     );

@@ -14,6 +14,50 @@ import 'app_prefs.dart';
 import 'notification_service.dart';
 
 typedef RadarStudentRecord = Map<String, String>;
+
+class OfflineAttendanceStore {
+  static const String _unifiedKey = 'offline_unified_attendees_v1';
+  static const String _approvedSheetsKey = 'offline_approved_sheets_v1';
+
+  static Future<List<Map<String, dynamic>>> loadUnifiedAttendees() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_unifiedKey) ?? '[]';
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveUnifiedAttendees(List<Map<String, dynamic>> list) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_unifiedKey, jsonEncode(list));
+    } catch (_) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> loadApprovedSheets() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_approvedSheetsKey) ?? '[]';
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> appendApprovedSheet(Map<String, dynamic> sheet) async {
+    try {
+      final current = await loadApprovedSheets();
+      current.insert(0, sheet);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_approvedSheetsKey, jsonEncode(current));
+    } catch (_) {}
+  }
+}
+
 typedef BleChatMessage = Map<String, String>;
 
 class CourseCatalogItem {

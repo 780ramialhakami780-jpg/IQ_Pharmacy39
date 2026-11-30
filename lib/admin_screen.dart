@@ -30,6 +30,7 @@ class _AdminScreenState extends State<AdminScreen> {
   static const String _ownerId = '27094070';
   final _client = Supabase.instance.client;
   String _myStudentId = '';
+  bool _isVipAdmin = false;
   List<dynamic> _subjects = [];
   List<dynamic> _attendance = [];
   List<dynamic> _announcements = [];

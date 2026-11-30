@@ -253,6 +253,34 @@ class NotificationService {
     } catch (_) {}
   }
 
+  static Future<void> notifySupportMessage({
+    required String title,
+    required String body,
+    String? targetExternalId,
+    String targetGender = 'all',
+  }) async {
+    await sendPushNotification(
+      title: title,
+      body: body,
+      targetGender: targetGender,
+      targetExternalId: targetExternalId,
+      category: 'support',
+    );
+  }
+
+  static Future<void> notifyBatchChatMessage({
+    required String senderName,
+    required String message,
+    String targetGender = 'all',
+  }) async {
+    await sendPushNotification(
+      title: '💬 رسالة جديدة في الدردشة ($senderName)',
+      body: message,
+      targetGender: targetGender,
+      category: 'chat',
+    );
+  }
+
   static Future<void> checkForNewUpdates({bool isBackground = false}) async {
     await syncUserTags();
     await evaluateOfflineLectureAlerts();
