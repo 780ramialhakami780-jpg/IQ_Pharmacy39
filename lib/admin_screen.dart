@@ -2639,9 +2639,7 @@ class _AdminScreenState extends State<AdminScreen> {
                                 'sender_id': _myStudentId.isNotEmpty ? _myStudentId : 'ADMIN_BOT',
                                 'sender_name': '🤖 رد المساعد الذكي (${widget.adminName})',
                                 'receiver_id': senderId,
-                                'message': 'بخصوص استفسارك: "$msgText"
-
-الرد: $reply',
+                                'message': 'بخصوص استفسارك: \"$msgText\"\n\nالرد: $reply',
                               });
                               if (inq['id'] != null) {
                                 await _client.from('support_messages').delete().eq('id', inq['id']);

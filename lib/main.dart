@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:local_auth/local_auth.dart';
 import 'app_prefs.dart';
 import 'home_screen.dart';
 import 'notification_service.dart';
@@ -31,6 +32,34 @@ void main() async {
 
 /// حارس القفل الذكي: يمنع قفل التطبيق أثناء اختيار الملفات/الصور أو التنقل المؤقت لأقل من 5 دقائق،
 /// ويقفل التطبيق فوراً عند الفتح الجديد (بعد إغلاقه من التطبيقات الأخيرة) أو عند الخروج من واجهة تأكيد الخروج.
+
+/// مساعد المصادقة بالبصمة (Fingerprint / Biometric Authentication)
+class BiometricHelper {
+  static bool isAuthenticating = false;
+  static final LocalAuthentication _auth = LocalAuthentication();
+
+  static Future<bool> authenticate({required String reason}) async {
+    if (kIsWeb) return false;
+    isAuthenticating = true;
+    try {
+      final canCheck = await _auth.canCheckBiometrics;
+      final isSupported = await _auth.isDeviceSupported();
+      if (!canCheck && !isSupported) return false;
+      return await _auth.authenticate(
+        localizedReason: reason,
+        options: const AuthenticationOptions(
+          stickyAuth: true,
+          biometricOnly: false,
+        ),
+      );
+    } catch (_) {
+      return false;
+    } finally {
+      isAuthenticating = false;
+    }
+  }
+}
+
 class AppLockGuard {
   static bool isPickingExternalFile = false;
   static DateTime? _exitDialogOpenedAt;
