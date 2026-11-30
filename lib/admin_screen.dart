@@ -14,12 +14,16 @@ class AdminScreen extends StatefulWidget {
   final String adminName;
   final List<int> allowedTabs;
   final bool isFullAccess;
+  final String panelScope; // 'male' | 'female' | 'general'
+  final bool isVipAdmin;
 
   const AdminScreen({
     super.key,
     required this.adminName,
-    this.allowedTabs = const [0, 1, 2, 3, 4],
+    this.allowedTabs = const [0, 1, 2, 3, 4, 5],
     this.isFullAccess = true,
+    this.panelScope = 'male',
+    this.isVipAdmin = false,
   });
 
   @override
@@ -30,7 +34,6 @@ class _AdminScreenState extends State<AdminScreen> {
   static const String _ownerId = '27094070';
   final _client = Supabase.instance.client;
   String _myStudentId = '';
-  bool _isVipAdmin = false;
   List<dynamic> _subjects = [];
   List<dynamic> _attendance = [];
   List<dynamic> _announcements = [];
@@ -51,7 +54,7 @@ class _AdminScreenState extends State<AdminScreen> {
   final TextEditingController _annImgUrlCtrl = TextEditingController();
   final TextEditingController _annActionUrlCtrl = TextEditingController();
   final TextEditingController _annPollOptionsCtrl = TextEditingController();
-  String _annTargetGender = 'all';
+  late String _annTargetGender = _scopedGender;
 
   final TextEditingController _occDateCtrl = TextEditingController();
   final TextEditingController _occTitleCtrl = TextEditingController();
@@ -59,13 +62,13 @@ class _AdminScreenState extends State<AdminScreen> {
   final TextEditingController _urgentCtrl = TextEditingController();
   final TextEditingController _notifTitleCtrl = TextEditingController();
   final TextEditingController _notifBodyCtrl = TextEditingController();
-  String _notifTargetGender = 'all';
+  late String _notifTargetGender = _scopedGender;
 
   final TextEditingController _taskSubjCtrl = TextEditingController();
   final TextEditingController _taskTitleCtrl = TextEditingController();
   final TextEditingController _taskDetailsCtrl = TextEditingController();
   final TextEditingController _taskDateCtrl = TextEditingController(text: '2026-12-05');
-  String _taskTargetGender = 'all';
+  late String _taskTargetGender = _scopedGender;
 
   // --- التبويب 2: حقول ثابتة للمواد والملفات والمرجع ---
   static const List<String> _fileTypeOptions = ['mp3', 'mp4', 'jpg', 'pdf', 'docx', 'xlsx', 'pptx', 'أخرى'];
@@ -99,7 +102,7 @@ class _AdminScreenState extends State<AdminScreen> {
 
   // --- التبويب 4: حقول ثابتة للجدول وكشف الحضور ---
   String _schedSelectedDay = 'السبت';
-  String _schedTargetGender = 'male';
+  late String _schedTargetGender = _scopedGender;
   final TextEditingController _orderCtrl = TextEditingController(text: 'المحاضرة الأولى');
   final TextEditingController _timeCtrl = TextEditingController(text: '08:00 - 10:00');
   final TextEditingController _schedSubjCtrl = TextEditingController();
@@ -134,9 +137,21 @@ class _AdminScreenState extends State<AdminScreen> {
   String _dirType = 'رابط';
   String _dirTargetGender = 'all';
 
+  List<Map<String, dynamic>> _botInquiries = [];
+  final TextEditingController _girlsPinCtrl = TextEditingController(text: '3999');
+  final TextEditingController _vipPinCtrl = TextEditingController(text: '3900');
+
   bool get _isOwner => _myStudentId.trim() == _ownerId;
+  bool get _isVip => _isOwner || widget.isVipAdmin;
+  bool get _isGeneralPanel => widget.panelScope == 'general';
+  String get _scopedGender => widget.panelScope == 'female'
+      ? 'female'
+      : (widget.panelScope == 'male' ? 'male' : 'all');
 
   List<int> get _effectiveAllowedTabs {
+    if (_isGeneralPanel) {
+      return [0, 1, 2, 3, 4, 5];
+    }
     final valid = widget.allowedTabs.where((i) => i >= 0 && i <= 4).toSet().toList()..sort();
     return valid.isEmpty ? [0, 1, 2, 3, 4] : valid;
   }
@@ -201,6 +216,8 @@ class _AdminScreenState extends State<AdminScreen> {
     _studentSearchCtrl.dispose();
     _dirTitleCtrl.dispose();
     _dirValueCtrl.dispose();
+    _girlsPinCtrl.dispose();
+    _vipPinCtrl.dispose();
     super.dispose();
   }
 
@@ -387,10 +404,39 @@ class _AdminScreenState extends State<AdminScreen> {
       } catch (_) {}
     }
 
-    List<dynamic> att = _attendance;
+    List<dynamic> localApprovedAtt = [];
     try {
-      att = await _client.from('attendance').select().order('created_at', ascending: false).limit(500);
+      localApprovedAtt = jsonDecode(prefs.getString('cache_attendance_all') ?? '[]') as List<dynamic>;
     } catch (_) {}
+
+    List<dynamic> att = List<dynamic>.from(localApprovedAtt);
+    try {
+      final cloudAtt = await _client.from('attendance').select().order('created_at', ascending: false).limit(500);
+      final Map<String, dynamic> merged = {};
+      for (final r in localApprovedAtt) {
+        if (r is Map) {
+          merged['${r['student_id']}_${r['session_code']}'] = Map<String, dynamic>.from(r);
+        }
+      }
+      for (final r in cloudAtt) {
+        if (r is Map) {
+          merged['${r['student_id']}_${r['session_code']}'] = Map<String, dynamic>.from(r);
+        }
+      }
+      att = merged.values.toList();
+      await prefs.setString('cache_attendance_all', jsonEncode(att));
+    } catch (_) {}
+
+    if (!_isGeneralPanel) {
+      att = att.where((r) {
+        if (r is! Map) return false;
+        final tg = (r['target_gender'] ?? '').toString().trim().toLowerCase();
+        final sc = (r['session_code'] ?? '').toString();
+        if (tg == 'male' || tg == 'female') return tg == _scopedGender;
+        if (_scopedGender == 'female') return sc.contains('طالبات') || tg == 'female' || tg.isEmpty;
+        return !sc.contains('طالبات');
+      }).toList();
+    }
 
     List<dynamic> anns = _announcements;
     List<dynamic> assigns = _assignmentsList;
@@ -461,6 +507,10 @@ class _AdminScreenState extends State<AdminScreen> {
           _minVerCtrl.text = v;
         } else if (k == 'practical_duration_minutes' && v.isNotEmpty) {
           _practicalMinsCtrl.text = v;
+        } else if (k == 'girls_panel_pin' && v.isNotEmpty) {
+          _girlsPinCtrl.text = v;
+        } else if (k == 'vip_panel_pin' && v.isNotEmpty) {
+          _vipPinCtrl.text = v;
         } else if (k == 'update_url' && v.isNotEmpty) {
           _updateUrlCtrl.text = v;
         } else if (k == 'update_notes' && v.isNotEmpty) {
@@ -478,16 +528,49 @@ class _AdminScreenState extends State<AdminScreen> {
       }
     } catch (_) {}
 
+    List<Map<String, dynamic>> loadedBotInqs = [];
+    try {
+      final rawBot = await _client
+          .from('support_messages')
+          .select()
+          .like('receiver_id', 'BOT_%')
+          .order('created_at', ascending: false)
+          .limit(100);
+      for (final row in rawBot) {
+        final m = Map<String, dynamic>.from(row);
+        final recv = (m['receiver_id'] ?? '').toString();
+        if (_isGeneralPanel) {
+          loadedBotInqs.add(m);
+        } else if (_scopedGender == 'female' && recv == 'BOT_FEMALE') {
+          loadedBotInqs.add(m);
+        } else if (_scopedGender == 'male' && recv == 'BOT_MALE') {
+          loadedBotInqs.add(m);
+        }
+      }
+    } catch (_) {}
+
+    bool matchesPanelScope(dynamic row) {
+      if (row is! Map) return true;
+      final tg = (row['target_gender'] ?? 'all').toString().trim().toLowerCase();
+      if (_isGeneralPanel) return tg == 'all' || tg.isEmpty;
+      return tg == _scopedGender;
+    }
+
+    final scopedAnns = anns.where(matchesPanelScope).toList();
+    final scopedAssigns = assigns.where(matchesPanelScope).toList();
+    final scopedScheds = scheds.where(matchesPanelScope).toList();
+
     if (!mounted) return;
     setState(() {
+      _botInquiries = loadedBotInqs;
       _myStudentId = myId;
       _subjects = subjs;
       _attendance = att;
-      _announcements = anns;
-      _assignmentsList = assigns;
+      _announcements = scopedAnns;
+      _assignmentsList = scopedAssigns;
       _recentMaterials = mats;
       _recentQuestions = qs;
-      _scheduleList = scheds;
+      _scheduleList = scopedScheds;
       _supportContacts = supps;
       _subjectRefs = refs;
       _studentEmails = emailMap;
@@ -567,6 +650,9 @@ class _AdminScreenState extends State<AdminScreen> {
               Navigator.pop(dialogCtx);
               try {
                 await _client.from('students').update({'device_id': null}).eq('student_id', targetId);
+                try {
+                  await _client.from('app_settings').delete().eq('key', 'device_lock_$targetId');
+                } catch (_) {}
                 onUnlinked();
                 _showMsg('تم فك ارتباط الجهاز بنجاح، يمكن للطالب الدخول من هاتفه الجديد الآن');
               } on PostgrestException catch (pe) {
@@ -585,15 +671,17 @@ class _AdminScreenState extends State<AdminScreen> {
   String _tabTitleForIndex(int idx) {
     switch (idx) {
       case 0:
-        return 'الإعلانات والتصويت';
+        return _isGeneralPanel ? 'الإعلانات والتصويت العام' : 'الإعلانات والتصويت';
       case 1:
-        return 'المواد والمرجع';
+        return _isGeneralPanel ? 'المواد والمرجع العام' : 'المواد والمرجع';
       case 2:
         return 'بنك الأسئلة';
       case 3:
         return 'الجدول وكشف الحضور';
       case 4:
-        return 'الدعم والأجهزة والتحديث';
+        return 'المساعد الذكي';
+      case 5:
+        return 'التحديث والدعم والأجهزة';
       default:
         return 'إدارة الدفعة';
     }
@@ -610,7 +698,9 @@ class _AdminScreenState extends State<AdminScreen> {
       case 3:
         return _buildScheduleAndAttendanceTab();
       case 4:
-        return _buildDevicesAndDirectoryTab();
+        return _buildSmartBotAdminTab();
+      case 5:
+        return _isGeneralPanel ? _buildDevicesAndDirectoryTab() : _buildSmartBotAdminTab();
       default:
         return _buildNotificationsAndTasksTab();
     }
@@ -645,7 +735,13 @@ class _AdminScreenState extends State<AdminScreen> {
       length: allowed.length,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.isFullAccess ? 'لوحة إدارة الدفعة السرية' : 'لوحة إدارة الدفعة (صلاحية مخصصة)'),
+          title: Text(
+            _isGeneralPanel
+                ? '👑 لوحة إدارة الدفعة العامة (VIP)'
+                : (widget.panelScope == 'female'
+                    ? '👩‍🎓 لوحة إدارة شطر الطالبات'
+                    : '👨‍🎓 لوحة إدارة شطر الطلاب'),
+          ),
           backgroundColor: isDark ? const Color(0xFF1E293B) : const Color(0xFF0F766E),
           foregroundColor: Colors.white,
           actions: [
@@ -742,15 +838,27 @@ class _AdminScreenState extends State<AdminScreen> {
         const SizedBox(height: 8),
         TextField(controller: _annActionUrlCtrl, decoration: const InputDecoration(labelText: 'رابط خارجي لزر "فتح الرابط" (اختياري)', border: OutlineInputBorder())),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          value: _annTargetGender,
-          decoration: const InputDecoration(labelText: 'الفئة المستهدفة', border: OutlineInputBorder()),
-          items: const [
-            DropdownMenuItem(value: 'all', child: Text('عام للدفعة (طلاب وطالبات)')),
-            DropdownMenuItem(value: 'male', child: Text('شطر الطلاب فقط (بنين)')),
-            DropdownMenuItem(value: 'female', child: Text('شطر الطالبات فقط (بنات)')),
-          ],
-          onChanged: (v) => setState(() => _annTargetGender = v ?? 'all'),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF4FD1C5).withOpacity(0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFF4FD1C5).withOpacity(0.45)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.lock_person_rounded, size: 18, color: Color(0xFF4FD1C5)),
+              const SizedBox(width: 8),
+              Text(
+                _isGeneralPanel
+                    ? 'النطاق: عام للشطرين (طلاب وطالبات)'
+                    : (widget.panelScope == 'female'
+                        ? 'النطاق: خاص بشطر الطالبات فقط 👩‍🎓'
+                        : 'النطاق: خاص بشطر الطلاب فقط 👨‍🎓'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 10),
         ElevatedButton.icon(
@@ -776,16 +884,17 @@ class _AdminScreenState extends State<AdminScreen> {
             setState(() => _isLoading = true);
             try {
               try {
-                await _client.from('announcements').insert({
+                final Map<String, dynamic> annRow = <String, dynamic>{
                   'title': title,
                   'description': _annDescCtrl.text.trim(),
                   'image_url': _annImgUrlCtrl.text.trim(),
                   'action_url': _annActionUrlCtrl.text.trim(),
                   'poll_options': pollLines,
-                  'poll_votes': {},
-                  'target_gender': _annTargetGender,
+                  'poll_votes': <String, dynamic>{},
+                  'target_gender': _scopedGender,
                   'is_active': true,
-                });
+                };
+                await _client.from('announcements').insert(annRow);
               } catch (_) {
                 // مسار احتياطي إذا كانت الأعمدة الإضافية للتصويت غير مضافة في الجدول القديم
                 await _client.from('announcements').insert({
@@ -961,15 +1070,27 @@ class _AdminScreenState extends State<AdminScreen> {
         const SizedBox(height: 10),
         TextField(controller: _notifBodyCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'نص الإشعار', border: OutlineInputBorder())),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          value: _notifTargetGender,
-          decoration: const InputDecoration(labelText: 'الفئة المستهدفة', border: OutlineInputBorder()),
-          items: const [
-            DropdownMenuItem(value: 'all', child: Text('عام للدفعة (طلاب وطالبات)')),
-            DropdownMenuItem(value: 'male', child: Text('شطر الطلاب فقط (بنين)')),
-            DropdownMenuItem(value: 'female', child: Text('شطر الطالبات فقط (بنات)')),
-          ],
-          onChanged: (v) => setState(() => _notifTargetGender = v ?? 'all'),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF4FD1C5).withOpacity(0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFF4FD1C5).withOpacity(0.45)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.lock_person_rounded, size: 18, color: Color(0xFF4FD1C5)),
+              const SizedBox(width: 8),
+              Text(
+                _isGeneralPanel
+                    ? 'النطاق: عام للشطرين (طلاب وطالبات)'
+                    : (widget.panelScope == 'female'
+                        ? 'النطاق: خاص بشطر الطالبات فقط 👩‍🎓'
+                        : 'النطاق: خاص بشطر الطلاب فقط 👨‍🎓'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 10),
         ElevatedButton.icon(
@@ -1020,15 +1141,27 @@ class _AdminScreenState extends State<AdminScreen> {
         const SizedBox(height: 10),
         TextField(controller: _taskDateCtrl, decoration: const InputDecoration(labelText: 'موعد التسليم (YYYY-MM-DD)', border: OutlineInputBorder())),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          value: _taskTargetGender,
-          decoration: const InputDecoration(labelText: 'الفئة المستهدفة', border: OutlineInputBorder()),
-          items: const [
-            DropdownMenuItem(value: 'all', child: Text('عام للدفعة (طلاب وطالبات)')),
-            DropdownMenuItem(value: 'male', child: Text('شطر الطلاب فقط (بنين)')),
-            DropdownMenuItem(value: 'female', child: Text('شطر الطالبات فقط (بنات)')),
-          ],
-          onChanged: (v) => setState(() => _taskTargetGender = v ?? 'all'),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF4FD1C5).withOpacity(0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFF4FD1C5).withOpacity(0.45)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.lock_person_rounded, size: 18, color: Color(0xFF4FD1C5)),
+              const SizedBox(width: 8),
+              Text(
+                _isGeneralPanel
+                    ? 'النطاق: عام للشطرين (طلاب وطالبات)'
+                    : (widget.panelScope == 'female'
+                        ? 'النطاق: خاص بشطر الطالبات فقط 👩‍🎓'
+                        : 'النطاق: خاص بشطر الطلاب فقط 👨‍🎓'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 10),
         ElevatedButton.icon(
@@ -1728,7 +1861,7 @@ class _AdminScreenState extends State<AdminScreen> {
                   onPressed: () async {
                     await Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (_) => AdminRadarScreen(adminName: widget.adminName)),
+                      MaterialPageRoute(builder: (_) => AdminRadarScreen(adminName: widget.adminName, targetSection: _isGeneralPanel ? null : _scopedGender)),
                     );
                     _fetchInitialData();
                   },
@@ -1818,15 +1951,27 @@ class _AdminScreenState extends State<AdminScreen> {
         const SizedBox(height: 8),
         TextField(controller: _docCtrl, decoration: const InputDecoration(labelText: 'اسم الدكتور', border: OutlineInputBorder())),
         const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          value: _schedTargetGender,
-          decoration: const InputDecoration(labelText: 'الجدول خاص بـ', border: OutlineInputBorder()),
-          items: const [
-            DropdownMenuItem(value: 'male', child: Text('جدول الطلاب (بنين)')),
-            DropdownMenuItem(value: 'female', child: Text('جدول الطالبات (بنات)')),
-            DropdownMenuItem(value: 'all', child: Text('مشترك (طلاب وطالبات)')),
-          ],
-          onChanged: (v) => setState(() => _schedTargetGender = v ?? 'male'),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF4FD1C5).withOpacity(0.12),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFF4FD1C5).withOpacity(0.45)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.lock_person_rounded, size: 18, color: Color(0xFF4FD1C5)),
+              const SizedBox(width: 8),
+              Text(
+                _isGeneralPanel
+                    ? 'النطاق: عام للشطرين (طلاب وطالبات)'
+                    : (widget.panelScope == 'female'
+                        ? 'النطاق: خاص بشطر الطالبات فقط 👩‍🎓'
+                        : 'النطاق: خاص بشطر الطلاب فقط 👨‍🎓'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 10),
         ElevatedButton(
@@ -2145,6 +2290,48 @@ class _AdminScreenState extends State<AdminScreen> {
           child: const Text('حفظ بيانات النبذة'),
         ),
         const Divider(height: 36),
+        const Text('🔐 رموز الدخول للوحات الإدارة (الطالبات و VIP)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.amberAccent)),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _girlsPinCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'رمز لوحة الطالبات', border: OutlineInputBorder()),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _vipPinCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'رمز لوحة VIP العامة', border: OutlineInputBorder()),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+          icon: const Icon(Icons.key_rounded),
+          label: const Text('حفظ رموز لوحتي الطالبات و VIP', style: TextStyle(fontWeight: FontWeight.bold)),
+          onPressed: () async {
+            setState(() => _isLoading = true);
+            try {
+              await _client.from('app_settings').upsert([
+                {'key': 'girls_panel_pin', 'value': _girlsPinCtrl.text.trim()},
+                {'key': 'vip_panel_pin', 'value': _vipPinCtrl.text.trim()},
+              ]);
+              _showMsg('تم حفظ رموز الدخول بنجاح ✓');
+            } catch (e) {
+              _showMsg('فشل حفظ الرموز: $e', isError: true);
+            } finally {
+              if (mounted) setState(() => _isLoading = false);
+            }
+          },
+        ),
+        const Divider(height: 36),
         const Text('📱 فك ارتباط هاتف طالب (محمي بكلمة مرور)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF4FD1C5))),
         const SizedBox(height: 10),
         Row(
@@ -2212,6 +2399,33 @@ class _AdminScreenState extends State<AdminScreen> {
                     child: Text(
                       'الشطر: ${stGender == 'female' ? '👩‍🎓 طالبة' : '👨‍🎓 طالب'} (اضغط للتبديل)',
                       style: const TextStyle(fontSize: 12, color: Color(0xFF4FD1C5), fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  InkWell(
+                    onTap: () async {
+                      final nextVip = !(st['is_vip_admin'] == true);
+                      try {
+                        await _client.from('students').update({
+                          'is_vip_admin': nextVip,
+                          'is_admin': nextVip ? true : (st['is_admin'] ?? false),
+                        }).eq('student_id', sid);
+                        setState(() {
+                          st['is_vip_admin'] = nextVip;
+                          if (nextVip) st['is_admin'] = true;
+                        });
+                        _showMsg(nextVip ? 'تم منح رتبة مشرف VIP بنجاح 👑' : 'تم إلغاء رتبة مشرف VIP');
+                      } catch (e) {
+                        _showMsg('تأكد من وجود عمود is_vip_admin في جدول students: $e', isError: true);
+                      }
+                    },
+                    child: Text(
+                      'الرتبة: ${st['is_vip_admin'] == true ? '👑 مشرف VIP (يدخل اللوحات الثلاث)' : 'مشرف / طالب عادي (اضغط للترقية إلى VIP)'}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: st['is_vip_admin'] == true ? Colors.amber : Colors.grey,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],
@@ -2317,4 +2531,138 @@ class _AdminScreenState extends State<AdminScreen> {
       ],
     );
   }
+
+  // =========================================================================
+  // تبويب إدارة المساعد الذكي (استقبال استفسارات الطلاب/الطالبات والرد عليها)
+  // =========================================================================
+  Widget _buildSmartBotAdminTab() {
+    final sectionTitle = _isGeneralPanel
+        ? 'استفسارات المساعد الذكي (جميع الشطرين)'
+        : (widget.panelScope == 'female'
+            ? 'إدارة المساعد الذكي — استفسارات الطالبات 👩‍🎓'
+            : 'إدارة المساعد الذكي — استفسارات الطلاب 👨‍🎓');
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                '🤖 $sectionTitle',
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: Color(0xFF4FD1C5)),
+              ),
+            ),
+            IconButton(
+              tooltip: 'تحديث الاستفسارات',
+              icon: const Icon(Icons.refresh_rounded, color: Color(0xFF4FD1C5)),
+              onPressed: _fetchInitialData,
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'تظهر هنا استفسارات الطلاب الواردة عبر المساعد الذكي ويمكنك الرد عليها مباشرة ليصلهم إشعار فوري بالرد.',
+          style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        const SizedBox(height: 14),
+        if (_botInquiries.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(
+              child: Text(
+                'لا توجد استفسارات واردة في المساعد الذكي حالياً.',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          )
+        else
+          ..._botInquiries.map((inq) {
+            final senderId = (inq['sender_id'] ?? '').toString();
+            final senderName = (inq['sender_name'] ?? 'طالب').toString();
+            final msgText = (inq['message'] ?? '').toString();
+            final replyCtrl = TextEditingController();
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const CircleAvatar(
+                          radius: 16,
+                          backgroundColor: Color(0xFF0D9488),
+                          child: Icon(Icons.smart_toy_rounded, size: 18, color: Colors.white),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '$senderName ($senderId)',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(msgText, style: const TextStyle(fontSize: 13.5, height: 1.4)),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: replyCtrl,
+                            decoration: const InputDecoration(
+                              hintText: 'اكتب رد المشرف على الاستفسار...',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF4FD1C5),
+                            foregroundColor: Colors.black,
+                          ),
+                          icon: const Icon(Icons.reply_rounded, size: 18),
+                          label: const Text('رد', style: TextStyle(fontWeight: FontWeight.bold)),
+                          onPressed: () async {
+                            final reply = replyCtrl.text.trim();
+                            if (reply.isEmpty) return;
+                            try {
+                              await _client.from('support_messages').insert({
+                                'sender_id': _myStudentId.isNotEmpty ? _myStudentId : 'ADMIN_BOT',
+                                'sender_name': '🤖 رد المساعد الذكي (${widget.adminName})',
+                                'receiver_id': senderId,
+                                'message': 'بخصوص استفسارك: "$msgText"
+
+الرد: $reply',
+                              });
+                              if (inq['id'] != null) {
+                                await _client.from('support_messages').delete().eq('id', inq['id']);
+                              }
+                              replyCtrl.dispose();
+                              await _fetchInitialData();
+                              _showMsg('تم إرسال الرد للطالب بنجاح ✓');
+                            } catch (e) {
+                              _showMsg('تعذر إرسال الرد: $e', isError: true);
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
 }

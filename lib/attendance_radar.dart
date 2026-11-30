@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_ble_peripheral/flutter_ble_peripheral.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -14,50 +15,6 @@ import 'app_prefs.dart';
 import 'notification_service.dart';
 
 typedef RadarStudentRecord = Map<String, String>;
-
-class OfflineAttendanceStore {
-  static const String _unifiedKey = 'offline_unified_attendees_v1';
-  static const String _approvedSheetsKey = 'offline_approved_sheets_v1';
-
-  static Future<List<Map<String, dynamic>>> loadUnifiedAttendees() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_unifiedKey) ?? '[]';
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> saveUnifiedAttendees(List<Map<String, dynamic>> list) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_unifiedKey, jsonEncode(list));
-    } catch (_) {}
-  }
-
-  static Future<List<Map<String, dynamic>>> loadApprovedSheets() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_approvedSheetsKey) ?? '[]';
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> appendApprovedSheet(Map<String, dynamic> sheet) async {
-    try {
-      final current = await loadApprovedSheets();
-      current.insert(0, sheet);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_approvedSheetsKey, jsonEncode(current));
-    } catch (_) {}
-  }
-}
-
 typedef BleChatMessage = Map<String, String>;
 
 class CourseCatalogItem {
@@ -277,7 +234,8 @@ class BleSafeHelper {
 
 class AdminRadarScreen extends StatefulWidget {
   final String adminName;
-  const AdminRadarScreen({super.key, required this.adminName});
+  final String? targetSection;
+  const AdminRadarScreen({super.key, required this.adminName, this.targetSection});
 
   @override
   State<AdminRadarScreen> createState() => _AdminRadarScreenState();
@@ -407,7 +365,9 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
 
   Future<void> _loadRosterAndGender() async {
     final prefs = await SharedPreferences.getInstance();
-    _adminGender = prefs.getString('student_gender') ?? 'male';
+    _adminGender = (widget.targetSection != null && widget.targetSection!.isNotEmpty)
+        ? widget.targetSection!
+        : (prefs.getString('student_gender') ?? 'male');
 
     final cachedRoster = prefs.getString('cache_roster_$_adminGender');
     if (cachedRoster != null && cachedRoster.isNotEmpty) {
@@ -450,6 +410,56 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     } catch (_) {}
 
     if (mounted) setState(() {});
+  }
+
+  Future<void> _saveLocalUnifiedRecords() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('local_unified_attendance_records') ?? '{}';
+      final Map<String, dynamic> allSessions = Map<String, dynamic>.from(jsonDecode(raw));
+      allSessions[_fullSessionLabel] = _sessionRecords;
+      await prefs.setString('local_unified_attendance_records', jsonEncode(allSessions));
+
+      // تحديث الكشف المعتمد المحلي ليظهر فوراً في كشف الحضور أسفل إدارة التحضير حتى بدون إنترنت
+      final rawApproved = prefs.getString('cache_attendance_all') ?? '[]';
+      final List<dynamic> approvedList = List<dynamic>.from(jsonDecode(rawApproved));
+      approvedList.removeWhere((e) => (e is Map) && (e['session_code'] ?? '').toString() == _fullSessionLabel);
+      final nowIso = DateTime.now().toIso8601String();
+      for (final rec in _sessionRecords.values) {
+        approvedList.insert(0, {
+          'student_id': rec['student_id'],
+          'full_name': rec['full_name'],
+          'session_code': _fullSessionLabel,
+          'course_code': _effectiveCourseCode,
+          'lecture_num': _effectiveLectureNum,
+          'session_key': _unifiedSessionKey,
+          'target_gender': _adminGender,
+          'status': rec['status'],
+          'recorded_by': rec['recorded_by'] ?? widget.adminName,
+          'created_at': nowIso,
+        });
+      }
+      await prefs.setString('cache_attendance_all', jsonEncode(approvedList));
+    } catch (_) {}
+  }
+
+  Future<void> _loadLocalUnifiedRecords() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('local_unified_attendance_records') ?? '{}';
+      final Map<String, dynamic> allSessions = Map<String, dynamic>.from(jsonDecode(raw));
+      final saved = allSessions[_fullSessionLabel];
+      if (saved is Map) {
+        for (final entry in saved.entries) {
+          final sid = entry.key.toString();
+          final rec = Map<String, String>.from(entry.value as Map);
+          if (!_sessionRecords.containsKey(sid) || rec['status'] == 'present') {
+            _sessionRecords[sid] = rec;
+          }
+        }
+        if (mounted) setState(() {});
+      }
+    } catch (_) {}
   }
 
   String _lookupStudentName(String sid) {
@@ -529,6 +539,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         category: 'academic',
       ));
     }
+    await _loadLocalUnifiedRecords();
     await _pullUnifiedAttendanceFromCloud();
     await _startRadarHardware();
 
@@ -675,8 +686,21 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     _mainTimer?.cancel();
     _cloudSyncTimer?.cancel();
     await _stopRadarHardwareOnly();
-    await _upsertUnifiedSessionState(isActive: false, isPaused: false, endsAt: DateTime.now());
-    await _syncAllRecordsToCloud(silent: true);
+    for (final st in _sectionRoster) {
+      final sid = st['student_id']!;
+      if (!_sessionRecords.containsKey(sid)) {
+        _sessionRecords[sid] = {
+          'student_id': sid,
+          'full_name': st['full_name']!,
+          'status': 'absent',
+          'method': 'رصد تلقائي عند الاعتماد',
+          'recorded_by': widget.adminName,
+        };
+      }
+    }
+    await _saveLocalUnifiedRecords();
+    unawaited(_upsertUnifiedSessionState(isActive: false, isPaused: false, endsAt: DateTime.now()));
+    unawaited(_syncAllRecordsToCloud(silent: true));
 
     if (mounted) {
       setState(() {
@@ -710,6 +734,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
   }
 
   Future<void> _pullUnifiedAttendanceFromCloud() async {
+    await _loadLocalUnifiedRecords();
     try {
       final rows = await Supabase.instance.client
           .from('attendance')
@@ -757,6 +782,15 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         'recorded_by': widget.adminName,
       };
     });
+    unawaited(_saveLocalUnifiedRecords());
+    if (status == 'present') {
+      unawaited(NotificationService.sendPushNotification(
+        title: '✅ تم تسجيل حضورك بنجاح',
+        body: 'تم تحضيرك في ($_fullSessionLabel) عبر $method',
+        targetExternalId: cleanId,
+        category: 'academic',
+      ));
+    }
 
     try {
       final existing = await Supabase.instance.client
@@ -809,6 +843,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         }
       }
 
+      await _saveLocalUnifiedRecords();
       final existingRows = await Supabase.instance.client
           .from('attendance')
           .select('id, student_id')
@@ -854,13 +889,14 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         );
       }
     } catch (_) {
+      await _saveLocalUnifiedRecords();
       if (!mounted) return;
       setState(() => _isUploading = false);
       if (!silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('تعذر الرفع حالياً (لا يوجد إنترنت). أبقِ الشاشة مفتوحة وارفع الكشف فور توفر الشبكة.'),
-            backgroundColor: Colors.orange,
+            content: Text('✅ تم حفظ واعتماد الكشف الموحد محلياً بدون إنترنت (سيُرفع تلقائياً عند توفر الشبكة).'),
+            backgroundColor: Colors.teal,
           ),
         );
       }
@@ -1738,8 +1774,22 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
   }
 
   Future<void> _checkVerifiedAttendanceStatus() async {
+    final code = _effectiveCourseCode;
     try {
-      final code = _effectiveCourseCode;
+      final prefs = await SharedPreferences.getInstance();
+      final cachedList = jsonDecode(prefs.getString('cache_my_attendance') ?? '[]') as List<dynamic>;
+      for (final item in cachedList) {
+        if (item is Map && (item['course_code'] ?? '').toString() == code) {
+          final sc = (item['session_code'] ?? '').toString();
+          final typeMatches = _lectureType == 'عملي' ? sc.contains(_selectedGroup) : sc.contains('نظري');
+          if (typeMatches && (item['status'] == 'present' || item['status'] == 'excused')) {
+            if (mounted) setState(() => _verifiedRecord = Map<String, dynamic>.from(item));
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+    try {
       final grp = _lectureType == 'عملي' ? _selectedGroup : 'الكل';
 
       // 1. البحث عن الجلسة النشطة المفتوحة حالياً من قبل المشرف/المندوب لهذه المادة
@@ -1882,6 +1932,11 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
       if (!mounted) return;
       setState(() => _verifiedRecord = savedRow);
       HapticFeedback.heavyImpact();
+      unawaited(NotificationService.showLocalAlert(
+        title: '📡 تم تحضيرك عبر الرادار ✓',
+        body: 'تم تسجيل حضورك في ($matchedSession) بنجاح.',
+        category: 'academic',
+      ));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(AppPrefs.tr('📡 تم تحضيرك تلقائياً عبر رادار القاعة (محاضرة $matchedLecNum) ✓', '📡 Auto-checked in via Class Radar (Lecture $matchedLecNum) ✓')),
@@ -1889,7 +1944,45 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
         ),
       );
     } catch (_) {
-      _autoRadarSubmitted = false;
+      // حفظ التحضير بالرادار أوفلاين بالكامل داخل القاعة بدون إنترنت
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final pending = prefs.getStringList('pending_offline_attendance') ?? [];
+        final offlineRow = {
+          'student_id': widget.studentId,
+          'full_name': widget.studentName,
+          'session_code': matchedSession,
+          'course_code': _effectiveCourseCode,
+          'lecture_num': matchedLecNum,
+          'status': 'present',
+          'recorded_by': 'رادار بلوتوث (أوفلاين) 📡',
+          'created_at': DateTime.now().toIso8601String(),
+        };
+        pending.add(jsonEncode(offlineRow));
+        await prefs.setStringList('pending_offline_attendance', pending);
+
+        final cachedList = jsonDecode(prefs.getString('cache_my_attendance') ?? '[]') as List<dynamic>;
+        cachedList.removeWhere((e) => (e['session_code'] ?? '') == matchedSession);
+        cachedList.insert(0, offlineRow);
+        await prefs.setString('cache_my_attendance', jsonEncode(cachedList));
+
+        if (!mounted) return;
+        setState(() => _verifiedRecord = offlineRow);
+        HapticFeedback.heavyImpact();
+        unawaited(NotificationService.showLocalAlert(
+          title: '📡 تم تحضيرك عبر الرادار (أوفلاين) ✓',
+          body: 'تم تسجيل حضورك في ($matchedSession) محلياً وسيتم رفعه تلقائياً عند توفر الشبكة.',
+          category: 'academic',
+        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppPrefs.tr('📡 تم تحضيرك عبر الرادار بدون إنترنت (محاضرة $matchedLecNum) ✓', '📡 Offline Radar check-in (Lecture $matchedLecNum) ✓')),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } catch (_) {
+        _autoRadarSubmitted = false;
+      }
     }
   }
 
@@ -2056,6 +2149,11 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
       cachedList.insert(0, savedRow);
       await prefs.setString('cache_my_attendance', jsonEncode(cachedList));
 
+      unawaited(NotificationService.showLocalAlert(
+        title: '✅ تم تأكيد حضورك بالكود',
+        body: 'تم تسجيل حضورك في ($matchedSession) بنجاح.',
+        category: 'academic',
+      ));
       if (!mounted) return;
       setState(() {
         _submitting = false;
@@ -2087,6 +2185,11 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
       cachedList.insert(0, offlineRow);
       await prefs.setString('cache_my_attendance', jsonEncode(cachedList));
 
+      unawaited(NotificationService.showLocalAlert(
+        title: '✅ تم تأكيد حضورك بالكود (أوفلاين)',
+        body: 'تم حفظ حضورك في ($matchedSession) محلياً.',
+        category: 'academic',
+      ));
       if (!mounted) return;
       setState(() {
         _submitting = false;
@@ -2112,8 +2215,8 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    AppPrefs.tr('التحضير السريع داخل القاعة أو المعمل', 'Fast In-Class Attendance'),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    AppPrefs.tr('أداة التحضير الموحدة (الرادار + الكود + QR)', 'Unified Attendance (Radar + PIN + QR)'),
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
                   ),
                 ),
                 IconButton(
@@ -2122,6 +2225,57 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
                   onPressed: _checkVerifiedAttendanceStatus,
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: accent.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: accent.withOpacity(0.35)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: QrImageView(
+                      data: jsonEncode({'id': widget.studentId, 'name': widget.studentName}),
+                      version: QrVersions.auto,
+                      size: 86.0,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppPrefs.tr('بطاقة التحضير الذكية (QR)', 'Smart Attendance QR Badge'),
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: accent),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${widget.studentName} (${widget.studentId})',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          AppPrefs.tr(
+                            'أبرز هذا الكود للمندوب لمسحه أو استخدم الرادار والكود بالأسفل (يعمل بدون إنترنت).',
+                            'Show QR to admin or use Radar/PIN below (works offline).',
+                          ),
+                          style: const TextStyle(fontSize: 11, color: Colors.grey, height: 1.35),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
             if (_verifiedRecord != null) ...[
               const SizedBox(height: 10),

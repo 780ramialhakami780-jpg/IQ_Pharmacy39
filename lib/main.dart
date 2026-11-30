@@ -49,18 +49,6 @@ class AppLockGuard {
     return DateTime.now().difference(_exitDialogOpenedAt!) < const Duration(seconds: 15);
   }
 
-  static void forceTerminateApp() {
-    if (kIsWeb) return;
-    try {
-      SystemNavigator.pop();
-    } catch (_) {}
-    Future.delayed(const Duration(milliseconds: 120), () {
-      try {
-        exit(0);
-      } catch (_) {}
-    });
-  }
-
   static void lockNow() {
     onForceLockRequested?.call();
   }
@@ -756,12 +744,13 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
             label: Text('مساعد الروبوت', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
             onPressed: () {
               Navigator.pop(ctx);
+              final typedId = _idController.text.trim();
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => const SupportBotAssistantScreen(
-                    studentId: '',
-                    studentName: 'زائر',
+                  builder: (_) => SupportBotAssistantScreen(
+                    studentId: typedId,
+                    studentName: typedId.isNotEmpty ? 'طالب ($typedId)' : 'زائر',
                   ),
                 ),
               );
@@ -803,33 +792,25 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
         return;
       }
 
-      final String currentDeviceId = await _getDeviceId();
       final String? registeredDevice = response['device_id']?.toString().trim();
-
-      if (registeredDevice != null && registeredDevice.isNotEmpty && registeredDevice != currentDeviceId) {
-        setState(() {
-          _errorMessage = 'عذراً، هذا الرقم مرتبط بهاتف آخر مسبقاً ولا يمكن استخدامه مرتين. يرجى مراجعة المندوب لفك القفل.';
-          _isLoading = false;
-        });
-        return;
-      }
-
-      // فحص إضافي في app_settings لمنع إعادة التسجيل بعد مسح البيانات أو إعادة التثبيت إذا كان الحساب مقيداً بجهاز سابق ولم يُفك قفله
+      String lockedDevice = '';
       try {
         final lockRow = await Supabase.instance.client
             .from('app_settings')
             .select('value')
             .eq('key', 'device_lock_$studentId')
             .maybeSingle();
-        final lockedDevice = (lockRow?['value'] ?? '').toString().trim();
-        if (lockedDevice.isNotEmpty && lockedDevice != currentDeviceId) {
-          setState(() {
-            _errorMessage = 'هذا الحساب مقفل على جهاز سابق ولا يمكن إعادة تفعيله بعد مسح البيانات أو إعادة التثبيت إلا بعد فك القفل من لوحة الإدارة.';
-            _isLoading = false;
-          });
-          return;
-        }
+        lockedDevice = (lockRow?['value'] ?? '').toString().trim();
       } catch (_) {}
+
+      // منع إعادة الدخول بعد مسح بيانات التطبيق أو إلغاء تثبيته إلا بعد فك القفل من لوحة الإدارة
+      if ((registeredDevice != null && registeredDevice.isNotEmpty) || lockedDevice.isNotEmpty) {
+        setState(() {
+          _errorMessage = 'عذراً، هذا الحساب مرتبط ومقفل مسبقاً. لا يُسمح بإعادة الدخول بعد مسح البيانات أو إعادة التثبيت إلا بعد فك الارتباط من لوحة إدارة VIP.';
+          _isLoading = false;
+        });
+        return;
+      }
 
       setState(() {
         _foundStudent = response;
@@ -868,6 +849,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
       await prefs.setString('student_id', studentId);
       await prefs.setString('full_name', _foundStudent!['full_name']);
       await prefs.setBool('is_admin', _foundStudent!['is_admin'] ?? false);
+      await prefs.setBool('is_vip_admin', (_foundStudent!['is_vip_admin'] == true) || studentId == '27094070');
       final String rawGender = (_foundStudent!['gender'] ?? 'male').toString().trim().toLowerCase();
       await prefs.setString('student_gender', rawGender == 'female' ? 'female' : 'male');
       if (_foundStudent!['university_email'] != null) {

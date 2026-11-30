@@ -45,6 +45,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _profileAvatarUrl = '';
   String _lastSyncText = '';
   bool _isAdmin = false;
+  bool _isVipAdmin = false;
   bool _isSyncing = false;
   String _urgentBanner = '';
   String _headerLogoUrl = '';
@@ -184,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _profileAvatarUrl = prefs.getString('profile_avatar_url') ?? '';
       _lastSyncText = prefs.getString('last_sync_time') ?? '';
       _isAdmin = prefs.getBool('is_admin') ?? false;
+      _isVipAdmin = (prefs.getBool('is_vip_admin') ?? false) || _studentId == '27094070';
       _urgentBanner = prefs.getString('cache_urgent_banner') ?? '';
       _headerLogoUrl = prefs.getString('cache_header_logo_url') ?? '';
       _calendarOccasions = occMap;
@@ -275,6 +277,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       } catch (_) {}
 
       bool cloudAdmin = _isAdmin;
+      bool cloudVipAdmin = _isVipAdmin;
       String cloudEmail = _universityEmail;
       String cloudAvatar = _profileAvatarUrl;
       List<dynamic> attendanceData = _myAttendance;
@@ -294,11 +297,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         try {
           final me = await client
               .from('students')
-              .select('is_admin, university_email, avatar_url, gender')
+              .select('is_admin, is_vip_admin, university_email, avatar_url, gender')
               .eq('student_id', _studentId)
               .maybeSingle();
           if (me != null) {
             cloudAdmin = me['is_admin'] ?? false;
+            cloudVipAdmin = (me['is_vip_admin'] == true) || _studentId == '27094070';
+            if (cloudVipAdmin) cloudAdmin = true;
             if (me['university_email'] != null) {
               cloudEmail = me['university_email'].toString();
             }
@@ -340,6 +345,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           '${now.day}/${now.month} - ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
       await prefs.setBool('is_admin', cloudAdmin);
+      await prefs.setBool('is_vip_admin', cloudVipAdmin);
       await prefs.setString('university_email', cloudEmail);
       await prefs.setString('profile_avatar_url', cloudAvatar);
       await prefs.setString('last_sync_time', syncStamp);
@@ -367,6 +373,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _isAdmin = cloudAdmin;
+        _isVipAdmin = cloudVipAdmin;
         _universityEmail = cloudEmail;
         _profileAvatarUrl = cloudAvatar;
         _lastSyncText = syncStamp;
@@ -632,7 +639,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               key: _scaffoldKey,
               backgroundColor: AppPrefs.wallpaperType != 'none' ? Colors.transparent : null,
               endDrawer: _buildSideMenuDrawer(cardBg, accent),
-              body: SafeArea(child: pages[_currentIndex]),
+              body: SafeArea(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragEnd: (details) {
+                    final vx = details.primaryVelocity ?? 0;
+                    if (vx.abs() < 320) return;
+                    final isRtl = Directionality.of(context) == TextDirection.rtl;
+                    final goNext = isRtl ? vx > 0 : vx < 0;
+                    if (goNext && _currentIndex < pages.length - 1) {
+                      setState(() => _currentIndex++);
+                    } else if (!goNext && _currentIndex > 0) {
+                      setState(() => _currentIndex--);
+                    }
+                  },
+                  child: pages[_currentIndex],
+                ),
+              ),
               bottomNavigationBar: BottomNavigationBar(
                 currentIndex: _currentIndex,
                 type: BottomNavigationBarType.fixed,
@@ -867,18 +890,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.grey),
                     ),
                   ),
-                  _drawerToolTile(
-                    icon: _isSyncing ? Icons.hourglass_top_rounded : Icons.sync_rounded,
-                    iconColor: Colors.cyanAccent,
-                    title: AppPrefs.tr('مزامنة وتحديث البيانات', 'Sync & Update Data'),
-                    subtitle: _lastSyncText.isNotEmpty
-                        ? '${AppPrefs.tr('آخر مزامنة:', 'Last sync:')} $_lastSyncText'
-                        : AppPrefs.tr('اضغط لتحديث المواد والجدول', 'Tap to sync cloud data'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      _syncWithCloud(silent: false);
-                    },
-                  ),
+
                   _drawerToolTile(
                     icon: Icons.settings_rounded,
                     iconColor: Colors.orangeAccent,
@@ -1140,16 +1152,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 children: [
                   _miniHeaderBtn(
                     icon: Icons.radar_rounded,
-                    tooltip: AppPrefs.tr('رادار التحضير', 'Attendance Radar'),
+                    tooltip: AppPrefs.tr('أداة التحضير الموحدة (الرادار و QR)', 'Unified Attendance (Radar & QR)'),
                     onTap: _openFastRadarAttendance,
                     cardBg: cardBg,
                     accent: accent,
                   ),
                   const SizedBox(width: 10),
                   _miniHeaderBtn(
-                    icon: Icons.qr_code_2_rounded,
-                    tooltip: AppPrefs.tr('كودي (QR)', 'My QR'),
-                    onTap: _showMyStudentQR,
+                    icon: _isSyncing ? Icons.hourglass_top_rounded : Icons.sync_rounded,
+                    tooltip: AppPrefs.tr('مزامنة وتحديث البيانات', 'Sync & Update Data'),
+                    onTap: () => _syncWithCloud(silent: false),
                     cardBg: cardBg,
                     accent: accent,
                   ),
@@ -1978,11 +1990,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         const SizedBox(height: 16),
         Expanded(
           child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onHorizontalDragEnd: (details) {
               final vx = details.primaryVelocity ?? 0;
-              if (vx < -200 && _selectedDayIndex < _days.length - 1) {
+              if (vx.abs() < 280) return;
+              final isRtl = Directionality.of(context) == TextDirection.rtl;
+              final goNextDay = isRtl ? vx > 0 : vx < 0;
+              if (goNextDay && _selectedDayIndex < _days.length - 1) {
                 setState(() => _selectedDayIndex++);
-              } else if (vx > 200 && _selectedDayIndex > 0) {
+              } else if (!goNextDay && _selectedDayIndex > 0) {
                 setState(() => _selectedDayIndex--);
               }
             },
@@ -2033,7 +2049,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     );
                   },
                 ),
-            ),
+          ),
         ),
       ],
     );
@@ -2399,6 +2415,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ],
                         ),
                       ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // 2. مزامنة وتحديث البيانات (إظهار آخر مزامنة)
+                  Card(
+                    color: cardBg,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    child: ListTile(
+                      leading: Icon(_isSyncing ? Icons.hourglass_top_rounded : Icons.sync_rounded, color: Colors.cyanAccent),
+                      title: Text(AppPrefs.tr('مزامنة وتحديث البيانات', 'Sync & Update Data'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(
+                        _lastSyncText.isNotEmpty
+                            ? '${AppPrefs.tr('آخر مزامنة:', 'Last sync:')} $_lastSyncText'
+                            : AppPrefs.tr('لم تتم المزامنة بعد — اضغط للتحديث الآن', 'Not synced yet — tap to sync'),
+                        style: const TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                      trailing: FilledButton.tonal(
+                        onPressed: _isSyncing
+                            ? null
+                            : () async {
+                                await _syncWithCloud(silent: false);
+                                setSettingsState(() {});
+                              },
+                        child: Text(AppPrefs.tr('مزامنة', 'Sync'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      onTap: _isSyncing
+                          ? null
+                          : () async {
+                              await _syncWithCloud(silent: false);
+                              setSettingsState(() {});
+                            },
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -3057,32 +3105,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _promptAdminPassword() async {
-    if (AppPrefs.adminBiometricEnabled) {
-      final bioOk = await BiometricHelper.authenticate(
-        reason: AppPrefs.tr('ضع بصمتك لفتح لوحة إدارة الدفعة', 'Use fingerprint to open Admin Panel'),
-      );
-      if (bioOk && mounted) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AdminScreen(
-              adminName: _studentName,
-              allowedTabs: const [0, 1, 2, 3, 4],
-              isFullAccess: true,
-            ),
-          ),
-        );
-        return;
-      }
-    }
-
     final prefs = await SharedPreferences.getInstance();
     String masterPin = prefs.getString('admin_pin') ?? '3939';
+    String girlsPin = prefs.getString('girls_panel_pin') ?? '3999';
+    String vipPin = prefs.getString('vip_panel_pin') ?? '3900';
     String pinAnn = prefs.getString('admin_pin_announcements') ?? '3901';
     String pinMat = prefs.getString('admin_pin_materials') ?? '3902';
     String pinQ = prefs.getString('admin_pin_questions') ?? '3903';
     String pinSched = prefs.getString('admin_pin_schedule') ?? '3904';
-    String pinDev = prefs.getString('admin_pin_devices') ?? '3905';
 
     try {
       final rows = await Supabase.instance.client
@@ -3090,11 +3120,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           .select('key, value')
           .inFilter('key', [
             'admin_pin',
+            'girls_panel_pin',
+            'vip_panel_pin',
             'admin_pin_announcements',
             'admin_pin_materials',
             'admin_pin_questions',
             'admin_pin_schedule',
-            'admin_pin_devices',
           ]);
       for (final r in rows) {
         final k = (r['key'] ?? '').toString();
@@ -3103,6 +3134,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (k == 'admin_pin') {
           masterPin = v;
           await prefs.setString('admin_pin', v);
+        } else if (k == 'girls_panel_pin') {
+          girlsPin = v;
+          await prefs.setString('girls_panel_pin', v);
+        } else if (k == 'vip_panel_pin') {
+          vipPin = v;
+          await prefs.setString('vip_panel_pin', v);
         } else if (k == 'admin_pin_announcements') {
           pinAnn = v;
           await prefs.setString('admin_pin_announcements', v);
@@ -3115,35 +3152,182 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } else if (k == 'admin_pin_schedule') {
           pinSched = v;
           await prefs.setString('admin_pin_schedule', v);
-        } else if (k == 'admin_pin_devices') {
-          pinDev = v;
-          await prefs.setString('admin_pin_devices', v);
         }
       }
     } catch (_) {}
 
-    final passCtrl = TextEditingController();
     if (!mounted) return;
     final cardBg = Theme.of(context).cardColor;
     final accent = Theme.of(context).colorScheme.primary;
+
+    if (_isVipAdmin) {
+      showModalBottomSheet(
+        context: context,
+        backgroundColor: cardBg,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+        builder: (sheetCtx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.workspace_premium_rounded, color: Colors.amber, size: 26),
+                    const SizedBox(width: 8),
+                    Text(
+                      AppPrefs.tr('صلاحية مشرف VIP — اختر لوحة الإدارة', 'VIP Admin — Select Control Panel'),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5, color: Colors.amber),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  tileColor: Colors.amber.withOpacity(0.12),
+                  leading: const CircleAvatar(backgroundColor: Colors.amber, child: Icon(Icons.public_rounded, color: Colors.black)),
+                  title: const Text('👑 لوحة إدارة الدفعة العامة (VIP)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('النشر العام للشطرين، التحديثات، الدعم، والأجهزة'),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AdminScreen(
+                          adminName: _studentName,
+                          allowedTabs: const [0, 1, 2, 3, 4, 5],
+                          isFullAccess: true,
+                          panelScope: 'general',
+                          isVipAdmin: true,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  tileColor: Colors.teal.withOpacity(0.12),
+                  leading: const CircleAvatar(backgroundColor: Colors.teal, child: Icon(Icons.school_rounded, color: Colors.white)),
+                  title: const Text('👨‍🎓 لوحة إدارة شطر الطلاب (بنين)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('إعلانات ومواد وجدول ومساعد ذكي لشطر الطلاب'),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AdminScreen(
+                          adminName: _studentName,
+                          allowedTabs: const [0, 1, 2, 3, 4],
+                          isFullAccess: true,
+                          panelScope: 'male',
+                          isVipAdmin: true,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  tileColor: Colors.pink.withOpacity(0.12),
+                  leading: const CircleAvatar(backgroundColor: Colors.pinkAccent, child: Icon(Icons.female_rounded, color: Colors.white)),
+                  title: const Text('👩‍🎓 لوحة إدارة شطر الطالبات (بنات)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('إعلانات ومواد وجدول ومساعد ذكي لشطر الطالبات'),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AdminScreen(
+                          adminName: _studentName,
+                          allowedTabs: const [0, 1, 2, 3, 4],
+                          isFullAccess: true,
+                          panelScope: 'female',
+                          isVipAdmin: true,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final passCtrl = TextEditingController();
+    final String mySectionScope = _isFemale ? 'female' : 'male';
 
     void handleVerifyPin(BuildContext dialogCtx) {
       final entered = passCtrl.text.trim();
       if (entered.isEmpty) return;
 
-      if (entered == masterPin) {
-        Navigator.pop(dialogCtx);
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AdminScreen(
-              adminName: _studentName,
-              allowedTabs: const [0, 1, 2, 3, 4],
-              isFullAccess: true,
-            ),
+      if (entered == vipPin && !_isVipAdmin) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppPrefs.tr('هذه اللوحة مخصصة لحاملي رتبة مشرف VIP فقط 🔒', 'VIP Admin rank required for General Panel 🔒')),
+            backgroundColor: Colors.red,
           ),
         );
         return;
+      }
+
+      if (_isFemale) {
+        if (entered == masterPin && !_isVipAdmin) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(AppPrefs.tr('غير مصرح لمشرفات الطالبات بدخول لوحة الطلاب 🔒', 'Not authorized for Boys Panel 🔒')),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
+        }
+        if (entered == girlsPin) {
+          Navigator.pop(dialogCtx);
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AdminScreen(
+                adminName: _studentName,
+                allowedTabs: const [0, 1, 2, 3, 4],
+                isFullAccess: true,
+                panelScope: 'female',
+                isVipAdmin: false,
+              ),
+            ),
+          );
+          return;
+        }
+      } else {
+        if (entered == girlsPin && !_isVipAdmin) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(AppPrefs.tr('لوحة إدارة الطالبات محصورة بمشرفات الطالبات أو رتبة مشرف VIP فقط 🔒', 'Girls Panel is restricted to Female Admins or VIP Admins 🔒')),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
+        }
+        if (entered == masterPin) {
+          Navigator.pop(dialogCtx);
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AdminScreen(
+                adminName: _studentName,
+                allowedTabs: const [0, 1, 2, 3, 4],
+                isFullAccess: true,
+                panelScope: 'male',
+                isVipAdmin: false,
+              ),
+            ),
+          );
+          return;
+        }
       }
 
       final List<int> matchedTabs = [];
@@ -3151,7 +3335,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (entered == pinMat) matchedTabs.add(1);
       if (entered == pinQ) matchedTabs.add(2);
       if (entered == pinSched) matchedTabs.add(3);
-      if (entered == pinDev) matchedTabs.add(4);
 
       if (matchedTabs.isNotEmpty) {
         Navigator.pop(dialogCtx);
@@ -3162,13 +3345,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               adminName: _studentName,
               allowedTabs: matchedTabs,
               isFullAccess: false,
+              panelScope: mySectionScope,
+              isVipAdmin: false,
             ),
           ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(AppPrefs.tr('الرمز السري غير صحيح! الوصول مرفوض.', 'Invalid PIN! Access denied.')),
+            content: Text(AppPrefs.tr('الرمز السري غير صحيح أو غير مخصص لشطرك!', 'Invalid PIN for your section!')),
             backgroundColor: Colors.red,
           ),
         );
@@ -3179,15 +3364,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       builder: (dialogCtx) => AlertDialog(
         backgroundColor: cardBg,
-        title: Text(AppPrefs.tr('رمز دخول المشرفين السري', 'Admin Secret PIN')),
+        title: Text(
+          _isFemale
+              ? AppPrefs.tr('رمز دخول لوحة إدارة الطالبات', 'Female Admin Panel PIN')
+              : AppPrefs.tr('رمز دخول لوحة إدارة الطلاب', 'Male Admin Panel PIN'),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              AppPrefs.tr(
-                'أدخل الرمز السري العام أو رمز الصلاحية المخصص لك:',
-                'Enter master or role-specific admin PIN:',
-              ),
+              _isFemale
+                  ? AppPrefs.tr('أدخل رمز لوحة إدارة الطالبات:', 'Enter Female Admin Panel PIN:')
+                  : AppPrefs.tr('أدخل رمز لوحة إدارة الطلاب:', 'Enter Male Admin Panel PIN:'),
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
             const SizedBox(height: 12),
@@ -3200,29 +3388,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               decoration: const InputDecoration(hintText: '••••', border: OutlineInputBorder()),
               onSubmitted: (_) => handleVerifyPin(dialogCtx),
             ),
-            const SizedBox(height: 10),
-            TextButton.icon(
-              icon: Icon(Icons.fingerprint_rounded, color: accent),
-              label: Text(AppPrefs.tr('الدخول بالبصمة', 'Use Fingerprint'), style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
-              onPressed: () async {
-                final ok = await BiometricHelper.authenticate(
-                  reason: AppPrefs.tr('ضع بصمتك لفتح لوحة إدارة الدفعة', 'Use fingerprint to open Admin Panel'),
-                );
-                if (ok && dialogCtx.mounted) {
-                  Navigator.pop(dialogCtx);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => AdminScreen(
-                        adminName: _studentName,
-                        allowedTabs: const [0, 1, 2, 3, 4],
-                        isFullAccess: true,
-                      ),
-                    ),
+            if (AppPrefs.adminBiometricEnabled) ...[
+              const SizedBox(height: 10),
+              TextButton.icon(
+                icon: Icon(Icons.fingerprint_rounded, color: accent),
+                label: Text(AppPrefs.tr('الدخول بالبصمة', 'Use Fingerprint'), style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
+                onPressed: () async {
+                  final ok = await BiometricHelper.authenticate(
+                    reason: AppPrefs.tr('ضع بصمتك لفتح لوحة إدارة شطرك', 'Use fingerprint to open Admin Panel'),
                   );
-                }
-              },
-            ),
+                  if (ok && dialogCtx.mounted) {
+                    Navigator.pop(dialogCtx);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AdminScreen(
+                          adminName: _studentName,
+                          allowedTabs: const [0, 1, 2, 3, 4],
+                          isFullAccess: true,
+                          panelScope: mySectionScope,
+                          isVipAdmin: _isVipAdmin,
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
           ],
         ),
         actions: [
@@ -4709,6 +4901,12 @@ class _BatchChatScreenState extends State<BatchChatScreen> {
         });
       } catch (_) {}
     }
+    unawaited(NotificationService.sendPushNotification(
+      title: '💬 رسالة جديدة في دردشة الدفعة',
+      body: '$_nickname: $text',
+      targetGender: widget.studentGender,
+      category: 'chat',
+    ));
     await _fetchMessages();
   }
 
@@ -5114,6 +5312,12 @@ class _DirectSupportChatScreenState extends State<DirectSupportChatScreen> {
         'receiver_id': widget.peerId,
         'message': text,
       });
+      unawaited(NotificationService.sendPushNotification(
+        title: '📩 رسالة خاصة من ${widget.myName}',
+        body: text,
+        targetExternalId: widget.peerId,
+        category: 'support',
+      ));
       await _fetchMessages(silent: true);
     } catch (e) {
       if (mounted) {
@@ -6270,24 +6474,31 @@ class _SupportBotAssistantScreenState extends State<SupportBotAssistantScreen> {
   final List<Map<String, String>> _chatLog = [
     {
       'sender': 'bot',
-      'text': 'أهلاً بك في المساعد الذكي لدفعة 39 صيدلة 🤖. اختر سؤالاً جاهزاً أو اكتب استفسارك وسأساعدك فوراً.',
+      'text': 'أهلاً بك في المساعد الذكي لدفعة 39 صيدلة 🤖. اختر سؤالاً جاهزاً أو اكتب استفسارك وسأساعدك فوراً أو أرفعه لإدارة شطرك.',
     },
   ];
+  bool _sendingToAdmin = false;
 
   static const List<Map<String, String>> _faqs = [
     {
       'q': 'لماذا يظهر أن رقم القيد مرتبط بجهاز آخر؟',
-      'a': 'حفاظاً على أمان الحسابات يُربط رقم القيد بهاتف واحد فقط. إذا غيّرت هاتفك أو أعدت تثبيت التطبيق، اطلب فك القفل من المشرف أو المندوب.',
+      'a': 'حفاظاً على أمان الحسابات يُربط رقم القيد بهاتف واحد فقط. إذا غيّرت هاتفك أو أعدت تثبيت التطبيق، اطلب فك القفل من مشرف VIP.',
     },
     {
-      'q': 'كيف يعمل رادار التحضير والكود الرباعي؟',
-      'a': 'شغّل البلوتوث والموقع داخل القاعة، أو أدخل الكود الرباعي المتغير كل 10 ثوانٍ، أو أبرز كود QR الخاص بك للمندوب.',
+      'q': 'كيف يعمل رادار التحضير والكود الرباعي و QR؟',
+      'a': 'افتح أداة التحضير الموحدة من الأعلى: يمكنك إبراز كود QR للمندوب، أو تشغيل البلوتوث للالتقاط التلقائي، أو إدخال الكود الرباعي المتغير (كلها تعمل بدون إنترنت).',
     },
     {
       'q': 'كيف أعمل بدون إنترنت (أوفلاين)؟',
-      'a': 'تُحفظ المواد والأسئلة والملفات المفتوحة محلياً على جهازك، كما تعمل التنبيهات المحلية لمواعيد المحاضرات والبدء بالتحضير بدون إنترنت.',
+      'a': 'تُحفظ المواد والأسئلة والملفات المفتوحة محلياً على جهازك، كما تعمل التنبيهات المحلية لمواعيد المحاضرات والتحضير بدون إنترنت.',
     },
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBotReplies();
+  }
 
   @override
   void dispose() {
@@ -6295,18 +6506,81 @@ class _SupportBotAssistantScreenState extends State<SupportBotAssistantScreen> {
     super.dispose();
   }
 
+  Future<void> _loadBotReplies() async {
+    final sid = widget.studentId.trim();
+    if (sid.isEmpty) return;
+    try {
+      final rows = await Supabase.instance.client
+          .from('support_messages')
+          .select()
+          .eq('receiver_id', sid)
+          .like('sender_name', '%المساعد الذكي%')
+          .order('created_at', ascending: true);
+      if (!mounted || rows.isEmpty) return;
+      setState(() {
+        for (final r in rows) {
+          _chatLog.add({
+            'sender': 'bot',
+            'text': '${r['sender_name']}:\n${r['message'] ?? ''}',
+          });
+        }
+      });
+    } catch (_) {}
+  }
+
   String _generateReply(String q) {
     final l = q.toLowerCase();
     if (l.contains('قيد') || l.contains('جهاز') || l.contains('قفل')) {
       return _faqs[0]['a']!;
     }
-    if (l.contains('رادار') || l.contains('تحضير') || l.contains('كود') || l.contains('بلوتوث')) {
+    if (l.contains('رادار') || l.contains('تحضير') || l.contains('كود') || l.contains('بلوتوث') || l.contains('qr')) {
       return _faqs[1]['a']!;
     }
     if (l.contains('نت') || l.contains('اوفلاين') || l.contains('offline') || l.contains('إشعار')) {
       return _faqs[2]['a']!;
     }
-    return 'تم تسجيل استفسارك ضمن سجل المساعد الذكي. إذا كنت بحاجة لمتابعة بشرية، يمكنك التوجه إلى فريق الدعم من شاشة الدعم والأجهزة.';
+    return 'تمت الإجابة آلياً، وإذا أردت رفع استفسارك مباشرة لإدارة شطرك للرد عليه، اضغط زر "إرسال لإدارة شطري" بالأسفل.';
+  }
+
+  Future<void> _forwardInquiryToSectionAdmin(String text) async {
+    if (_sendingToAdmin || text.trim().isEmpty) return;
+    setState(() => _sendingToAdmin = true);
+    final isFemale = widget.studentGender == 'female';
+    final botQueueId = isFemale ? 'BOT_FEMALE' : 'BOT_MALE';
+    final sid = widget.studentId.trim().isNotEmpty ? widget.studentId.trim() : 'GUEST';
+    final sname = widget.studentName.trim().isNotEmpty ? widget.studentName.trim() : 'طالب';
+
+    try {
+      await Supabase.instance.client.from('support_messages').insert({
+        'sender_id': sid,
+        'sender_name': sname,
+        'receiver_id': botQueueId,
+        'message': text.trim(),
+      });
+      unawaited(NotificationService.sendPushNotification(
+        title: '🤖 استفسار جديد في المساعد الذكي',
+        body: '$sname: ${text.trim()}',
+        targetGender: isFemale ? 'female' : 'male',
+        category: 'support',
+      ));
+      if (!mounted) return;
+      setState(() {
+        _sendingToAdmin = false;
+        _chatLog.add({
+          'sender': 'bot',
+          'text': '✅ تم إرسال استفسارك بنجاح إلى إدارة المساعد الذكي في شطرك، وسيصلك إشعار فور الرد عليه.',
+        });
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _sendingToAdmin = false;
+        _chatLog.add({
+          'sender': 'bot',
+          'text': '⚠️ تعذر رفع الاستفسار حالياً لعدم توفر اتصال بالإنترنت. حاول عند توفر الشبكة.',
+        });
+      });
+    }
   }
 
   void _sendPrompt(String text) {
@@ -6361,7 +6635,30 @@ class _SupportBotAssistantScreenState extends State<SupportBotAssistantScreen> {
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: isUser ? accent : Colors.grey.withOpacity(0.25)),
                     ),
-                    child: Text(item['text'] ?? '', style: const TextStyle(fontSize: 13.5, height: 1.45)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item['text'] ?? '', style: const TextStyle(fontSize: 13.5, height: 1.45)),
+                        if (isUser) ...[
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: Icon(Icons.forward_to_inbox_rounded, size: 15, color: accent),
+                              label: Text(
+                                AppPrefs.tr('إرسال لإدارة شطري للرد', 'Send to Section Admin'),
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: accent),
+                              ),
+                              onPressed: _sendingToAdmin ? null : () => _forwardInquiryToSectionAdmin(item['text'] ?? ''),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 );
               },
@@ -6376,7 +6673,7 @@ class _SupportBotAssistantScreenState extends State<SupportBotAssistantScreen> {
                   child: TextField(
                     controller: _inputCtrl,
                     decoration: InputDecoration(
-                      hintText: AppPrefs.tr('اكتب سؤالك للروبوت...', 'Ask the bot a question...'),
+                      hintText: AppPrefs.tr('اكتب سؤالك أو استفسارك للروبوت...', 'Ask the bot a question...'),
                       border: InputBorder.none,
                     ),
                     onSubmitted: _sendPrompt,
