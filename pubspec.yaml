@@ -25,6 +25,7 @@ dependencies:
   syncfusion_flutter_pdfviewer: ^27.1.58
   google_fonts: ^6.2.1
   flutter_blue_plus: ^1.32.12
+  flutter_ble_peripheral: ^1.2.6
   qr_flutter: ^4.1.0
   mobile_scanner: ^5.2.3
   share_plus: ^10.0.2
