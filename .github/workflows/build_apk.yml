@@ -72,21 +72,37 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
-          # 2. فرض compileSdk = 35 على جميع المكتبات الفرعية (حل مشكلة syncfusion_flutter_pdfviewer)
+          # 2. ضبط compileSdk = 35 لكل المكتبات بدون afterEvaluate
           root_kts = "android/build.gradle.kts"
           root_groovy = "android/build.gradle"
           if os.path.exists(root_kts):
               with open(root_kts, "r", encoding="utf-8") as f:
                   rcontent = f.read()
-              if "compileSdkVersion(35)" not in rcontent:
-                  rcontent += nl + "subprojects {" + nl + "    afterEvaluate {" + nl + "        if (hasProperty(\"android\")) {" + nl + "            extensions.configure<com.android.build.gradle.BaseExtension> {" + nl + "                compileSdkVersion(35)" + nl + "            }" + nl + "        }" + nl + "    }" + nl + "}" + nl
+              if "plugins.withId(\"com.android.library\")" not in rcontent:
+                  block = (
+                      nl + "subprojects {" + nl +
+                      "    plugins.withId(\"com.android.library\") {" + nl +
+                      "        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(35)" + nl +
+                      "    }" + nl +
+                      "    plugins.withId(\"com.android.application\") {" + nl +
+                      "        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(35)" + nl +
+                      "    }" + nl +
+                      "}" + nl
+                  )
+                  rcontent += block
                   with open(root_kts, "w", encoding="utf-8") as f:
                       f.write(rcontent)
           elif os.path.exists(root_groovy):
               with open(root_groovy, "r", encoding="utf-8") as f:
                   rcontent = f.read()
-              if "compileSdkVersion 35" not in rcontent:
-                  rcontent += nl + "subprojects {" + nl + "    afterEvaluate { project ->" + nl + "        if (project.hasProperty(\"android\")) {" + nl + "            project.android { compileSdkVersion 35 }" + nl + "        }" + nl + "    }" + nl + "}" + nl
+              if "plugins.withId(\"com.android.library\")" not in rcontent:
+                  block = (
+                      nl + "subprojects {" + nl +
+                      "    plugins.withId(\"com.android.library\") { android.compileSdkVersion 35 }" + nl +
+                      "    plugins.withId(\"com.android.application\") { android.compileSdkVersion 35 }" + nl +
+                      "}" + nl
+                  )
+                  rcontent += block
                   with open(root_groovy, "w", encoding="utf-8") as f:
                       f.write(rcontent)
 
