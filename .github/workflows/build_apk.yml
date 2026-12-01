@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build Android APK (v2.0.0)
@@ -28,7 +31,9 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Configure Android Platform, Signing, Manifest and Desugaring
+      - name: Configure Android Platform, Previous App Icon, Name, Signing and Desugaring
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org com.sonaa.aldawa --project-name sonaa_aldawa_batch39 .
@@ -39,14 +44,76 @@ jobs:
           fi
 
           python3 -c '
-          import os, re
+          import os, re, shutil, glob, json, zipfile, urllib.request
           nl = chr(10)
 
-          # 1. تحديث AndroidManifest.xml
+          # 1. استخراج أيقونة التطبيق السابق تلقائياً من IQ_Pharmacy39.apk في Releases
+          extracted_icon = None
+          try:
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/${{ github.repository }}/releases",
+                  headers={
+                      "Authorization": f"Bearer {os.environ.get(\"GH_TOKEN\", \"\")}",
+                      "Accept": "application/vnd.github+json"
+                  }
+              )
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  releases = json.loads(resp.read().decode("utf-8"))
+
+              prev_apk_url = None
+              for rel in releases:
+                  for asset in rel.get("assets", []):
+                      aname = asset.get("name", "")
+                      if aname.startswith("IQ_Pharmacy39") and aname.endswith(".apk"):
+                          prev_apk_url = asset.get("browser_download_url")
+                          break
+                  if prev_apk_url:
+                      break
+
+              if prev_apk_url:
+                  dl_req = urllib.request.Request(
+                      prev_apk_url,
+                      headers={"Authorization": f"Bearer {os.environ.get(\"GH_TOKEN\", \"\")}"}
+                  )
+                  with urllib.request.urlopen(dl_req, timeout=60) as dl_resp, open("/tmp/prev_app.apk", "wb") as out_f:
+                      shutil.copyfileobj(dl_resp, out_f)
+
+                  with zipfile.ZipFile("/tmp/prev_app.apk", "r") as zf:
+                      icon_entries = [
+                          n for n in zf.namelist()
+                          if n.startswith("res/mipmap") and "ic_launcher" in n and n.endswith(".png")
+                      ]
+                      # اختيار أعلى دقة متوفرة (xxxhdpi ثم xxhdpi ثم البقية)
+                      priority = ["xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi"]
+                      icon_entries.sort(
+                          key=lambda x: next((i for i, p in enumerate(priority) if p in x), 99)
+                      )
+                      if icon_entries:
+                          with zf.open(icon_entries[0]) as src, open("/tmp/restored_icon.png", "wb") as dst:
+                              shutil.copyfileobj(src, dst)
+                          extracted_icon = "/tmp/restored_icon.png"
+          except Exception as e:
+              print("Icon extraction note:", e)
+
+          # في حال وجود صورة في المستودع ولم تتوفر النسخة السابقة
+          if not extracted_icon:
+              repo_icons = glob.glob("assets/**/*.png", recursive=True) + glob.glob("*.png")
+              if repo_icons:
+                  extracted_icon = repo_icons[0]
+
+          if extracted_icon and os.path.exists(extracted_icon):
+              for anydpi in glob.glob("android/app/src/main/res/mipmap-anydpi*"):
+                  shutil.rmtree(anydpi, ignore_errors=True)
+              for mipmap_dir in glob.glob("android/app/src/main/res/mipmap-*"):
+                  if os.path.isdir(mipmap_dir):
+                      shutil.copyfile(extracted_icon, os.path.join(mipmap_dir, "ic_launcher.png"))
+
+          # 2. تحديث AndroidManifest.xml (الاسم بالعربية + الأذونات)
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
                   manifest = f.read()
+              manifest = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"صناع الدواء\"", manifest)
               perms = nl.join([
                   "<uses-permission android:name=\"android.permission.INTERNET\"/>",
                   "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
@@ -72,7 +139,7 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
-          # 2. تجاوز compileSdk 31 في مكتبة syncfusion_flutter_pdfviewer وباقي الإضافات دون لمس app
+          # 3. تجاوز compileSdk 31 في مكتبات الإضافات
           root_kts = "android/build.gradle.kts"
           root_groovy = "android/build.gradle"
           if os.path.exists(root_kts):
@@ -108,7 +175,7 @@ jobs:
                   with open(root_groovy, "w", encoding="utf-8") as f:
                       f.write(rcontent)
 
-          # 3. تحديث android/app/build.gradle.kts أو build.gradle
+          # 4. ضبط build.gradle.kts أو build.gradle بالتوقيع الصحيح
           kts_path = "android/app/build.gradle.kts"
           groovy_path = "android/app/build.gradle"
 
@@ -120,14 +187,24 @@ jobs:
               content = re.sub(r"targetSdk\s*=\s*flutter\.targetSdkVersion", "targetSdk = 34", content)
               if "isCoreLibraryDesugaringEnabled" not in content:
                   content = content.replace("compileOptions {", "compileOptions {" + nl + "        isCoreLibraryDesugaringEnabled = true")
-              signing_block = "    signingConfigs {" + nl + "        create(\"release\") {" + nl + "            storeFile = file(\"sonaa-release.jks\")" + nl + "            storePassword = \"SonaaAlDawa39\"" + nl + "            keyAlias = \"sonaa_key\"" + nl + "            keyPassword = \"SonaaAlDawa39\"" + nl + "        }" + nl + "    }" + nl
+              signing_block = (
+                  "    signingConfigs {" + nl +
+                  "        create(\"release\") {" + nl +
+                  "            storeFile = file(\"sonaa-release.jks\")" + nl +
+                  "            storePassword = \"SonaaAlDawa39\"" + nl +
+                  "            keyAlias = \"sonaa_key\"" + nl +
+                  "            keyPassword = \"SonaaAlDawa39\"" + nl +
+                  "        }" + nl +
+                  "    }" + nl
+              )
               if "create(\"release\")" not in content:
                   content = content.replace("buildTypes {", signing_block + nl + "    buildTypes {")
-                  content = content.replace(
-                      "signingConfig = signingConfigs.getByName(\"debug\")",
+                  content = re.sub(
+                      r"signingConfig\s*=\s*signingConfigs(?:\.getByName\(\"debug\"\)|\ [\"debug\"\])",
                       "signingConfig = signingConfigs.getByName(\"release\")" + nl +
                       "            isMinifyEnabled = false" + nl +
-                      "            isShrinkResources = false"
+                      "            isShrinkResources = false",
+                      content
                   )
               if "desugar_jdk_libs" not in content:
                   content += nl + "dependencies {" + nl + "    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\")" + nl + "}" + nl
@@ -142,14 +219,24 @@ jobs:
               content = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 34", content)
               if "coreLibraryDesugaringEnabled" not in content:
                   content = content.replace("compileOptions {", "compileOptions {" + nl + "        coreLibraryDesugaringEnabled true")
-              signing_block = "    signingConfigs {" + nl + "        release {" + nl + "            storeFile file(\"sonaa-release.jks\")" + nl + "            storePassword \"SonaaAlDawa39\"" + nl + "            keyAlias \"sonaa_key\"" + nl + "            keyPassword \"SonaaAlDawa39\"" + nl + "        }" + nl + "    }" + nl
+              signing_block = (
+                  "    signingConfigs {" + nl +
+                  "        release {" + nl +
+                  "            storeFile file(\"sonaa-release.jks\")" + nl +
+                  "            storePassword \"SonaaAlDawa39\"" + nl +
+                  "            keyAlias \"sonaa_key\"" + nl +
+                  "            keyPassword \"SonaaAlDawa39\"" + nl +
+                  "        }" + nl +
+                  "    }" + nl
+              )
               if "signingConfigs {" not in content:
                   content = content.replace("buildTypes {", signing_block + nl + "    buildTypes {")
-                  content = content.replace(
-                      "signingConfig signingConfigs.debug",
+                  content = re.sub(
+                      r"signingConfig\s+signingConfigs\.debug",
                       "signingConfig signingConfigs.release" + nl +
                       "            minifyEnabled false" + nl +
-                      "            shrinkResources false"
+                      "            shrinkResources false",
+                      content
                   )
               if "desugar_jdk_libs" not in content:
                   content += nl + "dependencies {" + nl + "    coreLibraryDesugaring \"com.android.tools:desugar_jdk_libs:2.1.4\"" + nl + "}" + nl
@@ -160,11 +247,14 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build Signed Release APK
-        run: flutter build apk --release --no-shrink
+      - name: Build Split Release APK (arm64-v8a)
+        run: flutter build apk --release --split-per-abi --no-shrink
 
-      - name: Rename APK with version
-        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
+      - name: Rename and Verify APK Signature
+        run: |
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -172,3 +262,13 @@ jobs:
           name: Sonaa-AlDawa-v2.0.0-APK
           path: build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0
+          name: "صناع الدواء v2.0.0 (Build #${{ github.run_number }})"
+          body: "الإصدار الرسمي v2.0.0 من تطبيق دفعة 39 صيدلة (صناع الدواء) مع نظام التحضير الأوفلاين 100% والتخزين المحلي للملفات."
+          files: build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
+          overwrite_files: true
