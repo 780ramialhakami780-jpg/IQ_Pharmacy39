@@ -33,12 +33,15 @@ class NotificationService {
     required String title,
     required String body,
     String? payload,
+    String? category,
   }) async {
     await instance.showInstantLocalNotification(
       id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
       title: title,
       body: body,
-      payload: payload != null ? {'raw': payload} : {'route': 'radar_alert'},
+      payload: payload != null
+          ? {'raw': payload, if (category != null) 'category': category}
+          : {'route': 'radar_alert', if (category != null) 'category': category},
     );
   }
 
@@ -46,13 +49,20 @@ class NotificationService {
     required String title,
     required String body,
     String? targetGender,
+    String? targetExternalId,
+    String? category,
     Map<String, dynamic>? data,
   }) async {
     await instance.showInstantLocalNotification(
       id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
       title: title,
       body: body,
-      payload: data ?? {'route': 'push_alert'},
+      payload: {
+        ...?data,
+        'route': 'push_alert',
+        if (category != null) 'category': category,
+        if (targetExternalId != null) 'target_external_id': targetExternalId,
+      },
     );
   }
 
