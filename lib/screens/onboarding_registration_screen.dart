@@ -4,11 +4,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// المحطة الأولى:
-/// 1. واجهة ترحيب بأسلوب ES File Explorer + الشروط والأحكام + زر دائري للأذونات + كلمة التقدير (صناع الدواء)
-/// 2. واجهة التحقق بطابع Google Play (الاسم الكامل + رقم القيد) + المعالجة الذكية لقفل الجهاز
-/// 3. البطاقة التعريفية من Supabase + البريد الجامعي الاختياري (@su.edu.ye) + تأكيد الملكية
-/// 4. التهيئة السريعة قبل الدخول (المظهر، اللغة، البصمة/PIN، ومجموعة العملي A/B/C/D)
 class OnboardingRegistrationScreen extends StatefulWidget {
   final VoidCallback onCompleted;
 
@@ -25,14 +20,11 @@ class OnboardingRegistrationScreen extends StatefulWidget {
 class _OnboardingRegistrationScreenState
     extends State<OnboardingRegistrationScreen> {
   final PageController _introPageController = PageController();
-  int _currentPhaseStep = 0; // 0: ES Intro, 1: Google Play Auth, 2: Profile Card, 3: Quick Setup
+  int _currentPhaseStep = 0;
   int _introSlideIndex = 0;
 
-  // الخطوة 1: الموافقة على الشروط والأذونات
   bool _acceptedTerms = false;
-  bool _permissionsGranted = false;
 
-  // الخطوة 2: التحقق من الهوية
   final TextEditingController _fullNameController = TextEditingController();
   final TextEditingController _studentIdController = TextEditingController();
   bool _isVerifying = false;
@@ -40,10 +32,8 @@ class _OnboardingRegistrationScreenState
   bool _isDeviceLockedError = false;
   Map<String, dynamic>? _matchedStudent;
 
-  // الخطوة 3: البريد الجامعي وتأكيد الملكية
   final TextEditingController _uniEmailPrefixController = TextEditingController();
 
-  // الخطوة 4: التهيئة السريعة
   bool _isDarkMode = false;
   String _selectedLanguage = 'ar';
   bool _enableAppLock = false;
@@ -70,7 +60,6 @@ class _OnboardingRegistrationScreenState
     },
   ];
 
-  /// توحيد الحروف العربية لمطابقة الاسم الكامل بذكاء مع البطاقة الجامعية
   String _normalizeArabicName(String input) {
     return input
         .trim()
@@ -80,7 +69,6 @@ class _OnboardingRegistrationScreenState
         .replaceAll('ى', 'ي');
   }
 
-  /// عند الضغط على الزر الدائري: إظهار جميع الأذونات المطلوبة وطلبها من النظام
   Future<void> _onToggleTermsAndPermissions(bool? value) async {
     if (value != true) {
       setState(() => _acceptedTerms = false);
@@ -163,12 +151,10 @@ class _OnboardingRegistrationScreenState
 
       setState(() {
         _acceptedTerms = true;
-        _permissionsGranted = true;
       });
     }
   }
 
-  /// الخطوة 2: التحقق من الاسم الكامل ورقم القيد في Supabase
   Future<void> _verifyUniversityIdentity() async {
     final fullName = _fullNameController.text.trim();
     final studentId = _studentIdController.text.trim();
@@ -235,7 +221,7 @@ class _OnboardingRegistrationScreenState
         _isVerifying = false;
         _matchedStudent = response;
         _uniEmailPrefixController.text = studentId;
-        _currentPhaseStep = 2; // الانتقال للواجهة الثالثة (البطاقة التعريفية)
+        _currentPhaseStep = 2;
       });
     } catch (e) {
       setState(() {
@@ -246,7 +232,6 @@ class _OnboardingRegistrationScreenState
     }
   }
 
-  /// إرسال طلب فك ارتباط الجهاز لإدارة VIP
   Future<void> _sendUnlockRequestToVip() async {
     if (_matchedStudent == null) return;
     try {
@@ -278,7 +263,6 @@ class _OnboardingRegistrationScreenState
     }
   }
 
-  /// تنبيه تأكيد ملكية الحساب في الواجهة الثالثة
   Future<void> _confirmAccountOwnership() async {
     final isOwner = await showDialog<bool>(
       context: context,
@@ -307,7 +291,7 @@ class _OnboardingRegistrationScreenState
     );
 
     if (isOwner == true) {
-      setState(() => _currentPhaseStep = 3); // الانتقال للواجهة الرابعة
+      setState(() => _currentPhaseStep = 3);
     } else if (isOwner == false) {
       setState(() {
         _matchedStudent = null;
@@ -316,7 +300,6 @@ class _OnboardingRegistrationScreenState
     }
   }
 
-  /// إتمام التسجيل وحفظ البيانات في Supabase والمحلي
   Future<void> _finalizeRegistration() async {
     if (_matchedStudent == null) return;
     setState(() => _isVerifying = true);
@@ -385,7 +368,6 @@ class _OnboardingRegistrationScreenState
     }
   }
 
-  /// الواجهة 1: أسلوب مستكشف الملفات ES + الشروط والأحكام + كلمة التقدير + الزر الدائري + التالي
   Widget _buildEsExplorerWelcomeStep() {
     return Container(
       decoration: const BoxDecoration(
@@ -464,7 +446,6 @@ class _OnboardingRegistrationScreenState
             ),
           ),
           const SizedBox(height: 14),
-          // الشروط والأحكام + كلمة التقدير
           Expanded(
             flex: 4,
             child: Container(
@@ -488,13 +469,10 @@ class _OnboardingRegistrationScreenState
                     ),
                     SizedBox(height: 6),
                     Text(
-                      '1. التطبيق مخصص حصرياً لطلاب وطالبات دفعة 39 صيدلة (صناع الدواء).
-'
-                      '2. يُربط الحساب بهاتف واحد فقط لضمان مصداقية التحضير وحماية المحتوى.
-'
-                      '3. يُمنع مشاركة الحسابات أو محاولة التلاعب بسجلات الحضور المحلية.
-'
-                      '4. البيانات الدراسية والمحاضرات محفوظة لدعم مسيرتكم التعليمية.',
+                      '''1. التطبيق مخصص حصرياً لطلاب وطالبات دفعة 39 صيدلة (صناع الدواء).
+2. يُربط الحساب بهاتف واحد فقط لضمان مصداقية التحضير وحماية المحتوى.
+3. يُمنع مشاركة الحسابات أو محاولة التلاعب بسجلات الحضور المحلية.
+4. البيانات الدراسية والمحاضرات محفوظة لدعم مسيرتكم التعليمية.''',
                       style: TextStyle(fontSize: 12.5, height: 1.5),
                     ),
                     Divider(height: 20),
@@ -508,9 +486,8 @@ class _OnboardingRegistrationScreenState
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'بُني هذا التطبيق بجهود متواصلة وساعات طويلة من العمل والحرص ليكون عوناً حقيقياً لكم في مسيرتكم الدراسية في دفعة 39 صيدلة (صناع الدواء)، ولتسهيل الوصول إلى المحاضرات والجداول والتكاليف والتحضير والمراجعة في كل وقت.
-'
-                      'لا تنسونا من الدعاء بارك الله فيكم.',
+                      '''بُني هذا التطبيق بجهود متواصلة وساعات طويلة من العمل والحرص ليكون عوناً حقيقياً لكم في مسيرتكم الدراسية في دفعة 39 صيدلة (صناع الدواء)، ولتسهيل الوصول إلى المحاضرات والجداول والتكاليف والتحضير والمراجعة في كل وقت.
+لا تنسونا من الدعاء بارك الله فيكم.''',
                       style: TextStyle(
                         fontSize: 12.5,
                         height: 1.5,
@@ -524,7 +501,6 @@ class _OnboardingRegistrationScreenState
             ),
           ),
           const SizedBox(height: 12),
-          // الزر الدائري للموافقة وإظهار الأذونات
           InkWell(
             onTap: () => _onToggleTermsAndPermissions(!_acceptedTerms),
             borderRadius: BorderRadius.circular(12),
@@ -589,7 +565,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// الواجهة 2: طابع تسجيل الدخول لحساب Google Play (الاسم الكامل + رقم القيد)
   Widget _buildGooglePlayIdentityStep() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -724,7 +699,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// الواجهة 3: البطاقة التعريفية + البريد الجامعي الاختياري (@su.edu.ye) + تأكيد الملكية
   Widget _buildProfileCardStep() {
     final student = _matchedStudent ?? {};
     final isFemale = student['gender'] == 'female';
@@ -780,7 +754,6 @@ class _OnboardingRegistrationScreenState
                     ),
                   ),
                   const Divider(height: 28),
-                  // تبويب إدخال البريد الجامعي الاختياري مع ظهور @su.edu.ye تلقائياً
                   const Align(
                     alignment: Alignment.centerRight,
                     child: Text(
@@ -833,7 +806,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// الواجهة 4: التهيئة السريعة قبل الدخول + اختيار مجموعة العملي
   Widget _buildQuickSetupStep() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),

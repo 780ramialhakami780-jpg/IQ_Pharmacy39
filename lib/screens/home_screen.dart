@@ -5,14 +5,20 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/notification_service.dart';
-import '../services/offline_attendance_service.dart';
 
-/// الشاشة الرئيسية الموحدة (المحطات 2، 3، 6):
-/// - مزامنة تلقائية عند الفتح والعودة دون تعليق
-/// - السحب الذكي من الأسفل للتنقل بين التبويبات الـ 4، ومن الأعلى داخل الجدول للتنقل بين الأيام
-/// - جولة تعريفية لمرة واحدة عند الدخول الأول (انزلاق لتبديل الصفحة + التالي) بدون إعادة من الإعدادات
-/// - إزالة أي نص أو صلاحية تلقائية مخصصة في الرئيسية
-/// - إغلاق فعلي وآمن للتطبيق عند تأكيد الخروج
+class AppLocalizer {
+  static String localizeSubjectName(dynamic subject) {
+    if (subject is Map) {
+      return (subject['name'] ?? subject['title'] ?? 'مادة دراسية').toString();
+    }
+    return subject?.toString() ?? 'مادة دراسية';
+  }
+}
+
+class AppLockGuard {
+  static bool isPickingExternalFile = false;
+}
+
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenAdminPanel;
   final VoidCallback onOpenUnifiedAttendance;
@@ -30,13 +36,12 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  int _selectedTabIndex = 0; // 0: الرئيسية، 1: الجدول، 2: التكاليف، 3: الدردشة
+  int _selectedTabIndex = 0;
   int _selectedScheduleDayIndex = 0;
   bool _isSyncing = false;
   String _studentName = '';
   bool _isAdmin = false;
 
-  // الجولة التعليمية لمرة واحدة فقط
   bool _showFirstTimeTutorial = false;
   int _tutorialStep = 0;
 
@@ -93,7 +98,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// مزامنة سحابية تلقائية معزولة لكل جدول حتى لا يتوقف التحديث
   Future<void> _syncCloudDataSilently() async {
     if (_isSyncing) return;
     setState(() => _isSyncing = true);
@@ -132,7 +136,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// المحطة السادسة: تأكيد الخروج وحفظ الحالة والإغلاق الفعلي للتطبيق
   Future<bool> _onWillPopExit() async {
     final shouldExit = await showDialog<bool>(
       context: context,
@@ -234,7 +237,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   Expanded(
                     child: _buildActiveTabBody(),
                   ),
-                  // منطقة السحب الذكي من أسفل الشاشة للتنقل بين التبويبات الأربعة
                   GestureDetector(
                     onHorizontalDragEnd: (details) {
                       final velocity = details.primaryVelocity ?? 0;
@@ -284,7 +286,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildActiveTabBody() {
     if (_selectedTabIndex == 1) {
-      // تبويب الجدول: السحب من أعلى الشاشة للتنقل بين أيام الأسبوع
       return Column(
         children: [
           GestureDetector(
@@ -344,7 +345,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// الجولة التعليمية لمرة واحدة عند الدخول الأول فقط (بأسلوب انزلاق لتبديل الصفحة + التالي)
   Widget _buildFirstTimeTutorialOverlay() {
     final steps = [
       {
@@ -416,8 +416,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         _completeFirstTimeTutorial();
                       }
                     },
-                    child: Text(
-                        _tutorialStep < steps.length - 1 ? 'التالي' : 'ابدأ الآن'),
+                    child: Text(_tutorialStep < steps.length - 1
+                        ? 'التالي'
+                        : 'ابدأ الآن'),
                   ),
                 ],
               ),

@@ -1,18 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xml/xml.dart';
 
-/// المحطة الرابعة:
-/// 1. أرشفة مستوى دراسي كامل محلياً (archived_level_1) دون تعارض مع المستوى الثاني و Supabase
-/// 2. عارض موحد ومصحح لملفات Word (DOCX) و PowerPoint (PPTX مع الصور المدمجة) و PDF
 class LevelArchiveManager {
   static const String _archiveKeyPrefix = 'archived_level_';
 
-  /// تصدير أرشيف مستوى دراسي كامل (مواد، ملفات، أسئلة، مراجع) إلى ملف JSON محلي
   static Future<File> exportFullLevelArchive({
     required int levelNumber,
     required List<Map<String, dynamic>> subjects,
@@ -31,13 +28,12 @@ class LevelArchiveManager {
     };
 
     final dir = await getApplicationDocumentsDirectory();
-    final file = File(
-        '${dir.path}/Sonaa_AlDawa_Level${levelNumber}_Archive.json');
+    final file =
+        File('${dir.path}/Sonaa_AlDawa_Level${levelNumber}_Archive.json');
     await file.writeAsString(jsonEncode(archiveBundle));
     return file;
   }
 
-  /// استيراد أرشيف المستوى السابق وحفظه في حاوية مستقلة لا تتأثر بمزامنة المستوى الجديد
   static Future<void> importLevelArchiveFile(File jsonFile) async {
     final raw = await jsonFile.readAsString();
     final Map<String, dynamic> data = jsonDecode(raw);
@@ -61,7 +57,6 @@ class LevelArchiveManager {
   }
 }
 
-/// عارض المستندات الموحد المصحح (DOCX Word + PPTX مع الصور + PDF)
 class UnifiedDocumentViewerScreen extends StatefulWidget {
   final String title;
   final String filePath;
@@ -119,7 +114,6 @@ class _UnifiedDocumentViewerScreenState
     }
   }
 
-  /// استخراج نصوص الفقرات والجداول من ملفات Word (.docx) بدقة
   List<String> _extractDocxContent(List<int> bytes) {
     final archive = ZipDecoder().decodeBytes(bytes);
     final docXmlFile = archive.findFile('word/document.xml');
@@ -140,7 +134,6 @@ class _UnifiedDocumentViewerScreenState
         : paragraphs;
   }
 
-  /// استخراج شرائح PowerPoint (.pptx) مع الصور المدمجة داخل كل شريحة
   Future<List<Map<String, dynamic>>> _extractPptxSlidesWithImages(
       List<int> bytes) async {
     final archive = ZipDecoder().decodeBytes(bytes);
@@ -169,7 +162,6 @@ class _UnifiedDocumentViewerScreenState
           .where((t) => t.trim().isNotEmpty)
           .toList();
 
-      // البحث عن علاقات الصور لهذه الشريحة
       final slideName = slideFile.name.split('/').last;
       final relsFile = archive.findFile('ppt/slides/_rels/$slideName.rels');
       final slideImages = <Uint8List>[];
@@ -229,7 +221,8 @@ class _UnifiedDocumentViewerScreenState
                             itemBuilder: (_, idx) {
                               final slide = _pptxSlides[idx];
                               final texts = slide['texts'] as List<String>;
-                              final images = slide['images'] as List<Uint8List>;
+                              final images =
+                                  (slide['images'] as List).cast<Uint8List>();
                               return Card(
                                 margin: const EdgeInsets.only(bottom: 16),
                                 shape: RoundedRectangleBorder(
