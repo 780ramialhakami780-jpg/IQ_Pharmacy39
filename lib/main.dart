@@ -24,11 +24,17 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   final bool isLoggedIn = prefs.getBool('is_logged_in') ?? false;
   final bool isDarkMode = prefs.getBool('dark_mode') ?? false;
+  final String studentId = prefs.getString('student_id') ?? '';
+  final String studentName = prefs.getString('student_name') ?? 'مستخدم';
+  final String studentGender = prefs.getString('student_gender') ?? 'male';
 
   runApp(
     SonaaAlDawaApp(
       isLoggedIn: isLoggedIn,
       initialDarkMode: isDarkMode,
+      studentId: studentId,
+      studentName: studentName,
+      studentGender: studentGender,
     ),
   );
 }
@@ -36,11 +42,17 @@ Future<void> main() async {
 class SonaaAlDawaApp extends StatefulWidget {
   final bool isLoggedIn;
   final bool initialDarkMode;
+  final String studentId;
+  final String studentName;
+  final String studentGender;
 
   const SonaaAlDawaApp({
     super.key,
     required this.isLoggedIn,
     required this.initialDarkMode,
+    required this.studentId,
+    required this.studentName,
+    required this.studentGender,
   });
 
   @override
@@ -50,12 +62,18 @@ class SonaaAlDawaApp extends StatefulWidget {
 class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
   late bool _isLoggedIn;
   late bool _isDarkMode;
+  late String _studentId;
+  late String _studentName;
+  late String _studentGender;
 
   @override
   void initState() {
     super.initState();
     _isLoggedIn = widget.isLoggedIn;
     _isDarkMode = widget.initialDarkMode;
+    _studentId = widget.studentId;
+    _studentName = widget.studentName;
+    _studentGender = widget.studentGender;
   }
 
   Future<void> _handleRegistrationCompleted() async {
@@ -63,6 +81,9 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
     setState(() {
       _isLoggedIn = true;
       _isDarkMode = prefs.getBool('dark_mode') ?? _isDarkMode;
+      _studentId = prefs.getString('student_id') ?? '';
+      _studentName = prefs.getString('student_name') ?? 'مستخدم';
+      _studentGender = prefs.getString('student_gender') ?? 'male';
     });
   }
 
@@ -77,7 +98,9 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
   void _openUnifiedAttendance(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => const StudentFastAttendanceSheet(),
+        builder: (_) => StudentFastAttendanceSheet(
+          studentId: _studentId,
+        ),
       ),
     );
   }
@@ -85,7 +108,10 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
   void _openAdminRadar(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => const AdminRadarScreen(),
+        builder: (_) => AdminRadarScreen(
+          adminName: _studentName,
+          targetSection: _studentGender,
+        ),
       ),
     );
   }
@@ -109,8 +135,13 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
       ),
       routes: {
         '/admin': (_) => const AdminPanelSelectorScreen(),
-        '/attendance': (_) => const StudentFastAttendanceSheet(),
-        '/admin-radar': (_) => const AdminRadarScreen(),
+        '/attendance': (_) => StudentFastAttendanceSheet(
+              studentId: _studentId,
+            ),
+        '/admin-radar': (_) => AdminRadarScreen(
+              adminName: _studentName,
+              targetSection: _studentGender,
+            ),
         '/gpa': (_) => const GpaScreen(),
         '/directory': (_) => const DirectoryScreen(),
       },
