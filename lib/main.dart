@@ -100,6 +100,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
       MaterialPageRoute(
         builder: (_) => StudentFastAttendanceSheet(
           studentId: _studentId,
+          studentName: _studentName,
         ),
       ),
     );
@@ -137,6 +138,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
         '/admin': (_) => const AdminPanelSelectorScreen(),
         '/attendance': (_) => StudentFastAttendanceSheet(
               studentId: _studentId,
+              studentName: _studentName,
             ),
         '/admin-radar': (_) => AdminRadarScreen(
               adminName: _studentName,
