@@ -42,6 +42,7 @@ jobs:
           import os, re
           nl = chr(10)
 
+          # 1. تحديث AndroidManifest.xml
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
@@ -71,12 +72,32 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
+          # 2. فرض compileSdk = 35 على جميع المكتبات الفرعية (حل مشكلة syncfusion_flutter_pdfviewer)
+          root_kts = "android/build.gradle.kts"
+          root_groovy = "android/build.gradle"
+          if os.path.exists(root_kts):
+              with open(root_kts, "r", encoding="utf-8") as f:
+                  rcontent = f.read()
+              if "compileSdkVersion(35)" not in rcontent:
+                  rcontent += nl + "subprojects {" + nl + "    afterEvaluate {" + nl + "        if (hasProperty(\"android\")) {" + nl + "            extensions.configure<com.android.build.gradle.BaseExtension> {" + nl + "                compileSdkVersion(35)" + nl + "            }" + nl + "        }" + nl + "    }" + nl + "}" + nl
+                  with open(root_kts, "w", encoding="utf-8") as f:
+                      f.write(rcontent)
+          elif os.path.exists(root_groovy):
+              with open(root_groovy, "r", encoding="utf-8") as f:
+                  rcontent = f.read()
+              if "compileSdkVersion 35" not in rcontent:
+                  rcontent += nl + "subprojects {" + nl + "    afterEvaluate { project ->" + nl + "        if (project.hasProperty(\"android\")) {" + nl + "            project.android { compileSdkVersion 35 }" + nl + "        }" + nl + "    }" + nl + "}" + nl
+                  with open(root_groovy, "w", encoding="utf-8") as f:
+                      f.write(rcontent)
+
+          # 3. تحديث android/app/build.gradle.kts أو build.gradle
           kts_path = "android/app/build.gradle.kts"
           groovy_path = "android/app/build.gradle"
 
           if os.path.exists(kts_path):
               with open(kts_path, "r", encoding="utf-8") as f:
                   content = f.read()
+              content = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", content)
               content = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 21", content)
               content = re.sub(r"targetSdk\s*=\s*flutter\.targetSdkVersion", "targetSdk = 34", content)
               if "isCoreLibraryDesugaringEnabled" not in content:
@@ -93,6 +114,7 @@ jobs:
           elif os.path.exists(groovy_path):
               with open(groovy_path, "r", encoding="utf-8") as f:
                   content = f.read()
+              content = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", content)
               content = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 21", content)
               content = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 34", content)
               if "coreLibraryDesugaringEnabled" not in content:
