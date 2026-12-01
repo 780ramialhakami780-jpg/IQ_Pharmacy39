@@ -42,6 +42,7 @@ jobs:
           import os, re
           nl = chr(10)
 
+          # 1. تحديث AndroidManifest.xml
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
@@ -71,19 +72,19 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
+          # 2. تجاوز compileSdk 31 في مكتبة syncfusion_flutter_pdfviewer وباقي الإضافات دون لمس app
           root_kts = "android/build.gradle.kts"
           root_groovy = "android/build.gradle"
           if os.path.exists(root_kts):
               with open(root_kts, "r", encoding="utf-8") as f:
                   rcontent = f.read()
-              if "plugins.withId(\"com.android.library\")" not in rcontent:
+              if "project.name != \"app\"" not in rcontent:
                   block = (
                       nl + "subprojects {" + nl +
-                      "    plugins.withId(\"com.android.library\") {" + nl +
-                      "        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)" + nl +
-                      "    }" + nl +
-                      "    plugins.withId(\"com.android.application\") {" + nl +
-                      "        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)" + nl +
+                      "    if (project.name != \"app\") {" + nl +
+                      "        project.afterEvaluate {" + nl +
+                      "            extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)" + nl +
+                      "        }" + nl +
                       "    }" + nl +
                       "}" + nl
                   )
@@ -93,17 +94,21 @@ jobs:
           elif os.path.exists(root_groovy):
               with open(root_groovy, "r", encoding="utf-8") as f:
                   rcontent = f.read()
-              if "plugins.withId(\"com.android.library\")" not in rcontent:
+              if "project.name != \"app\"" not in rcontent:
                   block = (
                       nl + "subprojects {" + nl +
-                      "    plugins.withId(\"com.android.library\") { android.compileSdkVersion 36 }" + nl +
-                      "    plugins.withId(\"com.android.application\") { android.compileSdkVersion 36 }" + nl +
+                      "    if (project.name != \"app\") {" + nl +
+                      "        project.afterEvaluate { p ->" + nl +
+                      "            if (p.hasProperty(\"android\")) { p.android.compileSdkVersion 36 }" + nl +
+                      "        }" + nl +
+                      "    }" + nl +
                       "}" + nl
                   )
                   rcontent += block
                   with open(root_groovy, "w", encoding="utf-8") as f:
                       f.write(rcontent)
 
+          # 3. تحديث android/app/build.gradle.kts أو build.gradle
           kts_path = "android/app/build.gradle.kts"
           groovy_path = "android/app/build.gradle"
 
