@@ -87,7 +87,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
   void _openUnifiedAttendance(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => const AttendanceRadarScreen(),
+        builder: (_) => AttendanceRadarScreen(),
       ),
     );
   }
@@ -120,7 +120,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
       // مسارات التنقل للشاشات الفرعية القديمة والجديدة
       routes: {
         '/admin': (_) => const AdminPanelSelectorScreen(),
-        '/attendance': (_) => const AttendanceRadarScreen(),
+        '/attendance': (_) => AttendanceRadarScreen(),
         '/gpa': (_) => const GpaScreen(),
         '/directory': (_) => const DirectoryScreen(),
       },
