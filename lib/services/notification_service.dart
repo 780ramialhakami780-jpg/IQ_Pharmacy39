@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// خدمة الإشعارات المحلية والتذكيرات التلقائية والتوجيه الذكي عند النقر
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
@@ -17,7 +16,6 @@ class NotificationService {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
-  /// قائمة الأذكار والأدعية والصلاة على النبي ﷺ (كل 15 دقيقة أثناء الاستخدام)
   static const List<String> _periodicReminders = [
     'اذكر الله: سبحان الله وبحمده، سبحان الله العظيم 🌿',
     'صلِّ على النبي: اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ 🤍',
@@ -29,8 +27,34 @@ class NotificationService {
     'دعاء: اللهم بارك لنا في أوقاتنا وجهودنا واجعلنا من صناع الدواء النافعين لأمتهم 💊🤲',
   ];
 
-  /// استدعاء خارجي للتوجيه حسب الحمولة (يُستخدم للإشعارات المحلية و OneSignal)
   void Function(Map<String, dynamic> payload)? onDeepLinkTriggered;
+
+  static Future<void> showLocalAlert({
+    required String title,
+    required String body,
+    String? payload,
+  }) async {
+    await instance.showInstantLocalNotification(
+      id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
+      title: title,
+      body: body,
+      payload: payload != null ? {'raw': payload} : {'route': 'radar_alert'},
+    );
+  }
+
+  static Future<void> sendPushNotification({
+    required String title,
+    required String body,
+    String? targetGender,
+    Map<String, dynamic>? data,
+  }) async {
+    await instance.showInstantLocalNotification(
+      id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
+      title: title,
+      body: body,
+      payload: data ?? {'route': 'push_alert'},
+    );
+  }
 
   Future<void> initialize() async {
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -49,7 +73,6 @@ class NotificationService {
       },
     );
 
-    // التحقق من إطلاق التطبيق عبر إشعار في شريط الحالة
     final launchDetails =
         await _localPlugin.getNotificationAppLaunchDetails();
     if (launchDetails?.didNotificationLaunchApp == true &&
@@ -61,14 +84,12 @@ class NotificationService {
     }
   }
 
-  /// بدء مؤقت التذكير التلقائي كل 15 دقيقة أثناء استخدام التطبيق
   void startPeriodicDhikrReminder({BuildContext? context}) {
     _dhikrTimer?.cancel();
     _dhikrTimer = Timer.periodic(const Duration(minutes: 15), (_) async {
       final randomText =
           _periodicReminders[Random().nextInt(_periodicReminders.length)];
 
-      // إظهار إشعار محلي لطيف + شريط تنبيه داخل التطبيق إن أمكن
       await showInstantLocalNotification(
         id: 3915,
         title: 'تذكير • صناع الدواء',
@@ -107,7 +128,6 @@ class NotificationService {
     _dhikrTimer = null;
   }
 
-  /// عرض إشعار محلي فوري (يعمل بدون إنترنت 100%)
   Future<void> showInstantLocalNotification({
     required int id,
     required String title,
@@ -135,7 +155,6 @@ class NotificationService {
     );
   }
 
-  /// إشعار بدء وقت التحضير (يوجه المشرف للرادار والطالب لأداة التحضير الموحدة)
   Future<void> triggerAttendanceWindowNotification({
     required String sessionId,
     required String subjectName,
@@ -152,7 +171,6 @@ class NotificationService {
     );
   }
 
-  /// إشعار تأكيد التحضير وقفل الجلسة على جهاز الطالب لمنع التكرار
   Future<void> triggerStudentCheckedInNotification({
     required String sessionId,
     required String subjectName,
@@ -177,7 +195,6 @@ class NotificationService {
     );
   }
 
-  /// تحليل حمولة الإشعار (المحلي أو OneSignal) والتوجيه المباشر لغرض الإشعار
   Future<void> handleNotificationPayload(String rawPayload) async {
     try {
       final Map<String, dynamic> data = jsonDecode(rawPayload);
@@ -192,7 +209,6 @@ class NotificationService {
 
     final enrichedPayload = Map<String, dynamic>.from(data);
     if (route == 'attendance_open') {
-      // التفريق الذكي بين المشرف والطالب عند النقر على إشعار بدء وقت التحضير
       enrichedPayload['resolved_target'] =
           isAdmin ? 'admin_radar_screen' : 'student_fast_attendance_sheet';
     }
