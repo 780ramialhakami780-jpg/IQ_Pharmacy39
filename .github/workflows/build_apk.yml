@@ -28,11 +28,46 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Ensure Android platform files exist
+      - name: Ensure Android platform & Desugaring are configured
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --project-name sonaa_aldawa_batch39 .
           fi
+
+          python3 - << 'EOF'
+          import os, re
+
+          kts_path = "android/app/build.gradle.kts"
+          groovy_path = "android/app/build.gradle"
+
+          if os.path.exists(kts_path):
+              with open(kts_path, "r") as f:
+                  content = f.read()
+              content = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 21', content)
+              if "isCoreLibraryDesugaringEnabled" not in content:
+                  content = content.replace(
+                      "compileOptions {",
+                      "compileOptions {\n        isCoreLibraryDesugaringEnabled = true"
+                  )
+              if "desugar_jdk_libs" not in content:
+                  content += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              with open(kts_path, "w") as f:
+                  f.write(content)
+
+          elif os.path.exists(groovy_path):
+              with open(groovy_path, "r") as f:
+                  content = f.read()
+              content = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 21', content)
+              if "coreLibraryDesugaringEnabled" not in content:
+                  content = content.replace(
+                      "compileOptions {",
+                      "compileOptions {\n        coreLibraryDesugaringEnabled true"
+                  )
+              if "desugar_jdk_libs" not in content:
+                  content += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
+              with open(groovy_path, "w") as f:
+                  f.write(content)
+          EOF
 
       - name: Install dependencies
         run: flutter pub get
