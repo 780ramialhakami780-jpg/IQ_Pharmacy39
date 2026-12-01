@@ -42,7 +42,6 @@ jobs:
           import os, re
           nl = chr(10)
 
-          # 1. تحديث AndroidManifest.xml
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
@@ -72,7 +71,6 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
-          # 2. ضبط compileSdk = 35 لكل المكتبات بدون afterEvaluate
           root_kts = "android/build.gradle.kts"
           root_groovy = "android/build.gradle"
           if os.path.exists(root_kts):
@@ -82,10 +80,10 @@ jobs:
                   block = (
                       nl + "subprojects {" + nl +
                       "    plugins.withId(\"com.android.library\") {" + nl +
-                      "        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(35)" + nl +
+                      "        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)" + nl +
                       "    }" + nl +
                       "    plugins.withId(\"com.android.application\") {" + nl +
-                      "        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(35)" + nl +
+                      "        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)" + nl +
                       "    }" + nl +
                       "}" + nl
                   )
@@ -98,22 +96,21 @@ jobs:
               if "plugins.withId(\"com.android.library\")" not in rcontent:
                   block = (
                       nl + "subprojects {" + nl +
-                      "    plugins.withId(\"com.android.library\") { android.compileSdkVersion 35 }" + nl +
-                      "    plugins.withId(\"com.android.application\") { android.compileSdkVersion 35 }" + nl +
+                      "    plugins.withId(\"com.android.library\") { android.compileSdkVersion 36 }" + nl +
+                      "    plugins.withId(\"com.android.application\") { android.compileSdkVersion 36 }" + nl +
                       "}" + nl
                   )
                   rcontent += block
                   with open(root_groovy, "w", encoding="utf-8") as f:
                       f.write(rcontent)
 
-          # 3. تحديث android/app/build.gradle.kts أو build.gradle
           kts_path = "android/app/build.gradle.kts"
           groovy_path = "android/app/build.gradle"
 
           if os.path.exists(kts_path):
               with open(kts_path, "r", encoding="utf-8") as f:
                   content = f.read()
-              content = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", content)
+              content = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", content)
               content = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 21", content)
               content = re.sub(r"targetSdk\s*=\s*flutter\.targetSdkVersion", "targetSdk = 34", content)
               if "isCoreLibraryDesugaringEnabled" not in content:
@@ -121,7 +118,12 @@ jobs:
               signing_block = "    signingConfigs {" + nl + "        create(\"release\") {" + nl + "            storeFile = file(\"sonaa-release.jks\")" + nl + "            storePassword = \"SonaaAlDawa39\"" + nl + "            keyAlias = \"sonaa_key\"" + nl + "            keyPassword = \"SonaaAlDawa39\"" + nl + "        }" + nl + "    }" + nl
               if "create(\"release\")" not in content:
                   content = content.replace("buildTypes {", signing_block + nl + "    buildTypes {")
-                  content = content.replace("signingConfig = signingConfigs.getByName(\"debug\")", "signingConfig = signingConfigs.getByName(\"release\")")
+                  content = content.replace(
+                      "signingConfig = signingConfigs.getByName(\"debug\")",
+                      "signingConfig = signingConfigs.getByName(\"release\")" + nl +
+                      "            isMinifyEnabled = false" + nl +
+                      "            isShrinkResources = false"
+                  )
               if "desugar_jdk_libs" not in content:
                   content += nl + "dependencies {" + nl + "    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\")" + nl + "}" + nl
               with open(kts_path, "w", encoding="utf-8") as f:
@@ -130,7 +132,7 @@ jobs:
           elif os.path.exists(groovy_path):
               with open(groovy_path, "r", encoding="utf-8") as f:
                   content = f.read()
-              content = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", content)
+              content = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", content)
               content = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 21", content)
               content = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 34", content)
               if "coreLibraryDesugaringEnabled" not in content:
@@ -138,7 +140,12 @@ jobs:
               signing_block = "    signingConfigs {" + nl + "        release {" + nl + "            storeFile file(\"sonaa-release.jks\")" + nl + "            storePassword \"SonaaAlDawa39\"" + nl + "            keyAlias \"sonaa_key\"" + nl + "            keyPassword \"SonaaAlDawa39\"" + nl + "        }" + nl + "    }" + nl
               if "signingConfigs {" not in content:
                   content = content.replace("buildTypes {", signing_block + nl + "    buildTypes {")
-                  content = content.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
+                  content = content.replace(
+                      "signingConfig signingConfigs.debug",
+                      "signingConfig signingConfigs.release" + nl +
+                      "            minifyEnabled false" + nl +
+                      "            shrinkResources false"
+                  )
               if "desugar_jdk_libs" not in content:
                   content += nl + "dependencies {" + nl + "    coreLibraryDesugaring \"com.android.tools:desugar_jdk_libs:2.1.4\"" + nl + "}" + nl
               with open(groovy_path, "w", encoding="utf-8") as f:
@@ -149,7 +156,7 @@ jobs:
         run: flutter pub get
 
       - name: Build Signed Release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --no-shrink
 
       - name: Rename APK with version
         run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
