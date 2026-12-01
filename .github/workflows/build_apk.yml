@@ -34,6 +34,7 @@ jobs:
       - name: Configure Android Platform, Previous App Icon, Name, Signing and Desugaring
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org com.sonaa.aldawa --project-name sonaa_aldawa_batch39 .
@@ -43,17 +44,20 @@ jobs:
             keytool -genkeypair -v -keystore android/app/sonaa-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias sonaa_key -storepass SonaaAlDawa39 -keypass SonaaAlDawa39 -dname "CN=Sonaa Al-Dawa Batch 39, OU=Pharmacy, O=Sanaa University, L=Sanaa, S=Sanaa, C=YE"
           fi
 
-          python3 -c '
+          python3 << 'EOF'
           import os, re, shutil, glob, json, zipfile, urllib.request
           nl = chr(10)
 
           # 1. استخراج أيقونة التطبيق السابق تلقائياً من IQ_Pharmacy39.apk في Releases
           extracted_icon = None
           try:
+              token = os.environ.get("GH_TOKEN", "")
+              repo = os.environ.get("GH_REPO", "")
+              api_url = "https://api.github.com/repos/" + repo + "/releases"
               req = urllib.request.Request(
-                  "https://api.github.com/repos/${{ github.repository }}/releases",
+                  api_url,
                   headers={
-                      "Authorization": f"Bearer {os.environ.get(\"GH_TOKEN\", \"\")}",
+                      "Authorization": "Bearer " + token,
                       "Accept": "application/vnd.github+json"
                   }
               )
@@ -73,7 +77,7 @@ jobs:
               if prev_apk_url:
                   dl_req = urllib.request.Request(
                       prev_apk_url,
-                      headers={"Authorization": f"Bearer {os.environ.get(\"GH_TOKEN\", \"\")}"}
+                      headers={"Authorization": "Bearer " + token}
                   )
                   with urllib.request.urlopen(dl_req, timeout=60) as dl_resp, open("/tmp/prev_app.apk", "wb") as out_f:
                       shutil.copyfileobj(dl_resp, out_f)
@@ -83,7 +87,6 @@ jobs:
                           n for n in zf.namelist()
                           if n.startswith("res/mipmap") and "ic_launcher" in n and n.endswith(".png")
                       ]
-                      # اختيار أعلى دقة متوفرة (xxxhdpi ثم xxhdpi ثم البقية)
                       priority = ["xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi"]
                       icon_entries.sort(
                           key=lambda x: next((i for i, p in enumerate(priority) if p in x), 99)
@@ -95,7 +98,6 @@ jobs:
           except Exception as e:
               print("Icon extraction note:", e)
 
-          # في حال وجود صورة في المستودع ولم تتوفر النسخة السابقة
           if not extracted_icon:
               repo_icons = glob.glob("assets/**/*.png", recursive=True) + glob.glob("*.png")
               if repo_icons:
@@ -113,29 +115,29 @@ jobs:
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
                   manifest = f.read()
-              manifest = re.sub(r"android:label=\"[^\"]*\"", "android:label=\"صناع الدواء\"", manifest)
+              manifest = re.sub(r'android:label="[^"]*"', 'android:label="صناع الدواء"', manifest)
               perms = nl.join([
-                  "<uses-permission android:name=\"android.permission.INTERNET\"/>",
-                  "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
-                  "<uses-permission android:name=\"android.permission.BLUETOOTH\"/>",
-                  "<uses-permission android:name=\"android.permission.BLUETOOTH_ADMIN\"/>",
-                  "<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\" android:usesPermissionFlags=\"neverForLocation\"/>",
-                  "<uses-permission android:name=\"android.permission.BLUETOOTH_ADVERTISE\"/>",
-                  "<uses-permission android:name=\"android.permission.BLUETOOTH_CONNECT\"/>",
-                  "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\"/>",
-                  "<uses-permission android:name=\"android.permission.ACCESS_COARSE_LOCATION\"/>",
-                  "<uses-permission android:name=\"android.permission.CAMERA\"/>",
-                  "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
-                  "<uses-permission android:name=\"android.permission.RECEIVE_BOOT_COMPLETED\"/>",
-                  "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
-                  "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\"/>",
-                  "<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\"/>",
-                  "<uses-permission android:name=\"android.permission.USE_BIOMETRIC\"/>"
+                  '<uses-permission android:name="android.permission.INTERNET"/>',
+                  '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>',
+                  '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
+                  '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
+                  '<uses-permission android:name="android.permission.CAMERA"/>',
+                  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+                  '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
+                  '<uses-permission android:name="android.permission.VIBRATE"/>',
+                  '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>',
+                  '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>',
+                  '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>'
               ])
               if "android.permission.BLUETOOTH_SCAN" not in manifest:
                   manifest = manifest.replace("<application", perms + nl + "    <application")
               if "android:usesCleartextTraffic" not in manifest:
-                  manifest = manifest.replace("<application", "<application android:usesCleartextTraffic=\"true\"")
+                  manifest = manifest.replace("<application", '<application android:usesCleartextTraffic="true"')
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
@@ -145,15 +147,15 @@ jobs:
           if os.path.exists(root_kts):
               with open(root_kts, "r", encoding="utf-8") as f:
                   rcontent = f.read()
-              if "project.name != \"app\"" not in rcontent:
+              if 'project.name != "app"' not in rcontent:
                   block = (
-                      nl + "subprojects {" + nl +
-                      "    if (project.name != \"app\") {" + nl +
-                      "        project.afterEvaluate {" + nl +
-                      "            extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)" + nl +
-                      "        }" + nl +
-                      "    }" + nl +
-                      "}" + nl
+                      nl + 'subprojects {' + nl +
+                      '    if (project.name != "app") {' + nl +
+                      '        project.afterEvaluate {' + nl +
+                      '            extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)' + nl +
+                      '        }' + nl +
+                      '    }' + nl +
+                      '}' + nl
                   )
                   rcontent += block
                   with open(root_kts, "w", encoding="utf-8") as f:
@@ -161,15 +163,15 @@ jobs:
           elif os.path.exists(root_groovy):
               with open(root_groovy, "r", encoding="utf-8") as f:
                   rcontent = f.read()
-              if "project.name != \"app\"" not in rcontent:
+              if 'project.name != "app"' not in rcontent:
                   block = (
-                      nl + "subprojects {" + nl +
-                      "    if (project.name != \"app\") {" + nl +
-                      "        project.afterEvaluate { p ->" + nl +
-                      "            if (p.hasProperty(\"android\")) { p.android.compileSdkVersion 36 }" + nl +
-                      "        }" + nl +
-                      "    }" + nl +
-                      "}" + nl
+                      nl + 'subprojects {' + nl +
+                      '    if (project.name != "app") {' + nl +
+                      '        project.afterEvaluate { p ->' + nl +
+                      '            if (p.hasProperty("android")) { p.android.compileSdkVersion 36 }' + nl +
+                      '        }' + nl +
+                      '    }' + nl +
+                      '}' + nl
                   )
                   rcontent += block
                   with open(root_groovy, "w", encoding="utf-8") as f:
@@ -182,67 +184,67 @@ jobs:
           if os.path.exists(kts_path):
               with open(kts_path, "r", encoding="utf-8") as f:
                   content = f.read()
-              content = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", content)
-              content = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 21", content)
-              content = re.sub(r"targetSdk\s*=\s*flutter\.targetSdkVersion", "targetSdk = 34", content)
+              content = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 36', content)
+              content = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 21', content)
+              content = re.sub(r'targetSdk\s*=\s*flutter\.targetSdkVersion', 'targetSdk = 34', content)
               if "isCoreLibraryDesugaringEnabled" not in content:
                   content = content.replace("compileOptions {", "compileOptions {" + nl + "        isCoreLibraryDesugaringEnabled = true")
               signing_block = (
-                  "    signingConfigs {" + nl +
-                  "        create(\"release\") {" + nl +
-                  "            storeFile = file(\"sonaa-release.jks\")" + nl +
-                  "            storePassword = \"SonaaAlDawa39\"" + nl +
-                  "            keyAlias = \"sonaa_key\"" + nl +
-                  "            keyPassword = \"SonaaAlDawa39\"" + nl +
-                  "        }" + nl +
-                  "    }" + nl
+                  '    signingConfigs {' + nl +
+                  '        create("release") {' + nl +
+                  '            storeFile = file("sonaa-release.jks")' + nl +
+                  '            storePassword = "SonaaAlDawa39"' + nl +
+                  '            keyAlias = "sonaa_key"' + nl +
+                  '            keyPassword = "SonaaAlDawa39"' + nl +
+                  '        }' + nl +
+                  '    }' + nl
               )
-              if "create(\"release\")" not in content:
+              if 'create("release")' not in content:
                   content = content.replace("buildTypes {", signing_block + nl + "    buildTypes {")
                   content = re.sub(
-                      r"signingConfig\s*=\s*signingConfigs(?:\.getByName\(\"debug\"\)|\ [\"debug\"\])",
-                      "signingConfig = signingConfigs.getByName(\"release\")" + nl +
-                      "            isMinifyEnabled = false" + nl +
-                      "            isShrinkResources = false",
+                      r'signingConfig\s*=\s*signingConfigs(?:\.getByName\("debug"\)|\["debug"\])',
+                      'signingConfig = signingConfigs.getByName("release")' + nl +
+                      '            isMinifyEnabled = false' + nl +
+                      '            isShrinkResources = false',
                       content
                   )
               if "desugar_jdk_libs" not in content:
-                  content += nl + "dependencies {" + nl + "    coreLibraryDesugaring(\"com.android.tools:desugar_jdk_libs:2.1.4\")" + nl + "}" + nl
+                  content += nl + 'dependencies {' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + nl + '}' + nl
               with open(kts_path, "w", encoding="utf-8") as f:
                   f.write(content)
 
           elif os.path.exists(groovy_path):
               with open(groovy_path, "r", encoding="utf-8") as f:
                   content = f.read()
-              content = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", content)
-              content = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 21", content)
-              content = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 34", content)
+              content = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 36', content)
+              content = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 21', content)
+              content = re.sub(r'targetSdkVersion\s+flutter\.targetSdkVersion', 'targetSdkVersion 34', content)
               if "coreLibraryDesugaringEnabled" not in content:
                   content = content.replace("compileOptions {", "compileOptions {" + nl + "        coreLibraryDesugaringEnabled true")
               signing_block = (
-                  "    signingConfigs {" + nl +
-                  "        release {" + nl +
-                  "            storeFile file(\"sonaa-release.jks\")" + nl +
-                  "            storePassword \"SonaaAlDawa39\"" + nl +
-                  "            keyAlias \"sonaa_key\"" + nl +
-                  "            keyPassword \"SonaaAlDawa39\"" + nl +
-                  "        }" + nl +
-                  "    }" + nl
+                  '    signingConfigs {' + nl +
+                  '        release {' + nl +
+                  '            storeFile file("sonaa-release.jks")' + nl +
+                  '            storePassword "SonaaAlDawa39"' + nl +
+                  '            keyAlias "sonaa_key"' + nl +
+                  '            keyPassword "SonaaAlDawa39"' + nl +
+                  '        }' + nl +
+                  '    }' + nl
               )
               if "signingConfigs {" not in content:
                   content = content.replace("buildTypes {", signing_block + nl + "    buildTypes {")
                   content = re.sub(
-                      r"signingConfig\s+signingConfigs\.debug",
-                      "signingConfig signingConfigs.release" + nl +
-                      "            minifyEnabled false" + nl +
-                      "            shrinkResources false",
+                      r'signingConfig\s+signingConfigs\.debug',
+                      'signingConfig signingConfigs.release' + nl +
+                      '            minifyEnabled false' + nl +
+                      '            shrinkResources false',
                       content
                   )
               if "desugar_jdk_libs" not in content:
-                  content += nl + "dependencies {" + nl + "    coreLibraryDesugaring \"com.android.tools:desugar_jdk_libs:2.1.4\"" + nl + "}" + nl
+                  content += nl + 'dependencies {' + nl + '    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"' + nl + '}' + nl
               with open(groovy_path, "w", encoding="utf-8") as f:
                   f.write(content)
-          '
+          EOF
 
       - name: Install dependencies
         run: flutter pub get
