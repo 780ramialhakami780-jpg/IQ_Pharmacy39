@@ -45,11 +45,11 @@ jobs:
           fi
 
           python3 << 'EOF'
-          import os, re, shutil, glob, json, zipfile, urllib.request
+          import os, re, shutil, glob, json, zipfile, urllib.request, subprocess
           nl = chr(10)
 
-          # 1. استخراج أيقونة التطبيق السابق تلقائياً من IQ_Pharmacy39.apk في Releases
-          extracted_icon = None
+          # 1. استخراج أيقونة التطبيق السابق وتحويلها إلى PNG قياسي يقبله AAPT2
+          raw_icon = None
           try:
               token = os.environ.get("GH_TOKEN", "")
               repo = os.environ.get("GH_REPO", "")
@@ -85,30 +85,44 @@ jobs:
                   with zipfile.ZipFile("/tmp/prev_app.apk", "r") as zf:
                       icon_entries = [
                           n for n in zf.namelist()
-                          if n.startswith("res/mipmap") and "ic_launcher" in n and n.endswith(".png")
+                          if n.startswith("res/mipmap") and "ic_launcher" in n and (n.endswith(".png") or n.endswith(".webp"))
                       ]
                       priority = ["xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi"]
                       icon_entries.sort(
                           key=lambda x: next((i for i, p in enumerate(priority) if p in x), 99)
                       )
                       if icon_entries:
-                          with zf.open(icon_entries[0]) as src, open("/tmp/restored_icon.png", "wb") as dst:
+                          with zf.open(icon_entries[0]) as src, open("/tmp/raw_icon", "wb") as dst:
                               shutil.copyfileobj(src, dst)
-                          extracted_icon = "/tmp/restored_icon.png"
+                          raw_icon = "/tmp/raw_icon"
           except Exception as e:
               print("Icon extraction note:", e)
 
-          if not extracted_icon:
+          if not raw_icon:
               repo_icons = glob.glob("assets/**/*.png", recursive=True) + glob.glob("*.png")
               if repo_icons:
-                  extracted_icon = repo_icons[0]
+                  raw_icon = repo_icons[0]
 
-          if extracted_icon and os.path.exists(extracted_icon):
+          clean_icon = "/tmp/clean_ic_launcher.png"
+          icon_ready = False
+          if raw_icon and os.path.exists(raw_icon):
+              # تحويل الصورة إلى PNG32 قياسي لتجنب فشل AAPT2
+              res = subprocess.run(["convert", raw_icon, "PNG32:" + clean_icon], capture_output=True)
+              if res.returncode == 0 and os.path.exists(clean_icon):
+                  icon_ready = True
+              else:
+                  with open(raw_icon, "rb") as f:
+                      sig = f.read(8)
+                  if sig == b'\x89PNG\r\n\x1a\n':
+                      shutil.copyfile(raw_icon, clean_icon)
+                      icon_ready = True
+
+          if icon_ready:
               for anydpi in glob.glob("android/app/src/main/res/mipmap-anydpi*"):
                   shutil.rmtree(anydpi, ignore_errors=True)
               for mipmap_dir in glob.glob("android/app/src/main/res/mipmap-*"):
                   if os.path.isdir(mipmap_dir):
-                      shutil.copyfile(extracted_icon, os.path.join(mipmap_dir, "ic_launcher.png"))
+                      shutil.copyfile(clean_icon, os.path.join(mipmap_dir, "ic_launcher.png"))
 
           # 2. تحديث AndroidManifest.xml (الاسم بالعربية + الأذونات)
           manifest_path = "android/app/src/main/AndroidManifest.xml"
