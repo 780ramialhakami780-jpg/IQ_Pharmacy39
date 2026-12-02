@@ -31,10 +31,7 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Configure Android Platform, Previous App Icon, Name, Signing and Desugaring
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Configure Android Platform, Icon, Name, Signing and Desugaring
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org com.sonaa.aldawa --project-name sonaa_aldawa_batch39 .
@@ -45,79 +42,48 @@ jobs:
           fi
 
           python3 << 'EOF'
-          import os, re, shutil, glob, json, zipfile, urllib.request, subprocess
+          import os, re, shutil, glob, subprocess
           nl = chr(10)
 
-          # 1. استخراج أيقونة التطبيق السابق وتحويلها إلى PNG قياسي يقبله AAPT2
-          raw_icon = None
-          try:
-              token = os.environ.get("GH_TOKEN", "")
-              repo = os.environ.get("GH_REPO", "")
-              api_url = "https://api.github.com/repos/" + repo + "/releases"
-              req = urllib.request.Request(
-                  api_url,
-                  headers={
-                      "Authorization": "Bearer " + token,
-                      "Accept": "application/vnd.github+json"
-                  }
-              )
-              with urllib.request.urlopen(req, timeout=20) as resp:
-                  releases = json.loads(resp.read().decode("utf-8"))
-
-              prev_apk_url = None
-              for rel in releases:
-                  for asset in rel.get("assets", []):
-                      aname = asset.get("name", "")
-                      if aname.startswith("IQ_Pharmacy39") and aname.endswith(".apk"):
-                          prev_apk_url = asset.get("browser_download_url")
-                          break
-                  if prev_apk_url:
-                      break
-
-              if prev_apk_url:
-                  dl_req = urllib.request.Request(
-                      prev_apk_url,
-                      headers={"Authorization": "Bearer " + token}
-                  )
-                  with urllib.request.urlopen(dl_req, timeout=60) as dl_resp, open("/tmp/prev_app.apk", "wb") as out_f:
-                      shutil.copyfileobj(dl_resp, out_f)
-
-                  with zipfile.ZipFile("/tmp/prev_app.apk", "r") as zf:
-                      icon_entries = [
-                          n for n in zf.namelist()
-                          if n.startswith("res/mipmap") and "ic_launcher" in n and (n.endswith(".png") or n.endswith(".webp"))
-                      ]
-                      priority = ["xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi"]
-                      icon_entries.sort(
-                          key=lambda x: next((i for i, p in enumerate(priority) if p in x), 99)
-                      )
-                      if icon_entries:
-                          with zf.open(icon_entries[0]) as src, open("/tmp/raw_icon", "wb") as dst:
-                              shutil.copyfileobj(src, dst)
-                          raw_icon = "/tmp/raw_icon"
-          except Exception as e:
-              print("Icon extraction note:", e)
-
-          if not raw_icon:
-              repo_icons = glob.glob("assets/**/*.png", recursive=True) + glob.glob("*.png")
-              if repo_icons:
-                  raw_icon = repo_icons[0]
+          # 1. البحث عن صورة الأيقونة وتحويلها إلى PNG قياسي بأمان تام
+          repo_icons = (
+              glob.glob("icon.png")
+              + glob.glob("icon.jpg")
+              + glob.glob("icon.jpeg")
+              + glob.glob("icon.webp")
+              + glob.glob("assets/icon.*")
+              + glob.glob("assets/**/*.png", recursive=True)
+              + glob.glob("*.png")
+          )
+          raw_icon = repo_icons[0] if repo_icons else None
 
           clean_icon = "/tmp/clean_ic_launcher.png"
           icon_ready = False
           if raw_icon and os.path.exists(raw_icon):
-              # تحويل الصورة إلى PNG32 قياسي لتجنب فشل AAPT2
-              res = subprocess.run(["convert", raw_icon, "PNG32:" + clean_icon], capture_output=True)
-              if res.returncode == 0 and os.path.exists(clean_icon):
+              try:
+                  from PIL import Image
+                  with Image.open(raw_icon) as img:
+                      img.convert("RGBA").save(clean_icon, format="PNG")
                   icon_ready = True
-              else:
+              except Exception:
+                  pass
+
+              if not icon_ready:
+                  try:
+                      res = subprocess.run(["ffmpeg", "-y", "-i", raw_icon, clean_icon], capture_output=True)
+                      if res.returncode == 0 and os.path.exists(clean_icon):
+                          icon_ready = True
+                  except Exception:
+                      pass
+
+              if not icon_ready:
                   with open(raw_icon, "rb") as f:
                       sig = f.read(8)
                   if sig == b'\x89PNG\r\n\x1a\n':
                       shutil.copyfile(raw_icon, clean_icon)
                       icon_ready = True
 
-          if icon_ready:
+          if icon_ready and os.path.exists(clean_icon):
               for anydpi in glob.glob("android/app/src/main/res/mipmap-anydpi*"):
                   shutil.rmtree(anydpi, ignore_errors=True)
               for mipmap_dir in glob.glob("android/app/src/main/res/mipmap-*"):
