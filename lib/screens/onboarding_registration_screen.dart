@@ -39,7 +39,7 @@ class _OnboardingRegistrationScreenState
   bool _enableAppLock = false;
   String _selectedPracticalGroup = 'A';
 
-  final List<Map<String, dynamic>> _esIntroSlides = [
+  final List> _esIntroSlides = [
     {
       'icon': Icons.medication_liquid_rounded,
       'title': 'مرحباً بك في تطبيق صناع الدواء',
@@ -67,6 +67,11 @@ class _OnboardingRegistrationScreenState
         .replaceAll(RegExp(r'[أإآ]'), 'ا')
         .replaceAll('ة', 'ه')
         .replaceAll('ى', 'ي');
+  }
+
+  String _getStudentName(Map<String, dynamic>? student) {
+    if (student == null) return '';
+    return (student['full_name'] ?? student['name'] ?? '').toString().trim();
   }
 
   Future<void> _onToggleTermsAndPermissions(bool? value) async {
@@ -195,12 +200,12 @@ class _OnboardingRegistrationScreenState
         return;
       }
 
-      final dbName = (response['name'] ?? '').toString();
+      final dbName = _getStudentName(response);
       if (_normalizeArabicName(dbName) != _normalizeArabicName(fullName)) {
         setState(() {
           _isVerifying = false;
           _authErrorMessage =
-              'الاسم الكامل المدخل لا يطابق الاسم المسجل في البطاقة الجامعية لهذا الرقم.';
+              'الاسم الكامل المدخل لا يطابق الاسم المسجل في البطاقة الجامعية لهذا الرقم ($dbName).';
         });
         return;
       }
@@ -223,11 +228,16 @@ class _OnboardingRegistrationScreenState
         _uniEmailPrefixController.text = studentId;
         _currentPhaseStep = 2;
       });
+    } on PostgrestException catch (e) {
+      setState(() {
+        _isVerifying = false;
+        _authErrorMessage = 'خطأ من قاعدة البيانات: ${e.message}';
+      });
     } catch (e) {
       setState(() {
         _isVerifying = false;
         _authErrorMessage =
-            'تعذر الاتصال بالخادم للتحقق من الهوية. تأكد من اتصالك بالإنترنت.';
+            'تعذر الاتصال بالخادم للتحقق من الهوية. تأكد من اتصالك بالإنترنت أو جرّب تبديل الشبكة.\n($e)';
       });
     }
   }
@@ -239,7 +249,7 @@ class _OnboardingRegistrationScreenState
       final currentDeviceId = prefs.getString('local_device_uuid') ?? 'UNKNOWN';
       await Supabase.instance.client.from('device_unlock_requests').insert({
         'student_id': _matchedStudent!['student_id'],
-        'student_name': _matchedStudent!['name'],
+        'student_name': _getStudentName(_matchedStudent),
         'old_device_id': _matchedStudent!['device_id'],
         'new_device_id': currentDeviceId,
         'status': 'pending',
@@ -264,6 +274,7 @@ class _OnboardingRegistrationScreenState
   }
 
   Future<void> _confirmAccountOwnership() async {
+    final studentName = _getStudentName(_matchedStudent);
     final isOwner = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -274,7 +285,7 @@ class _OnboardingRegistrationScreenState
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           title: const Text('تأكيد ملكية الحساب'),
           content: Text(
-            'هل أنت متأكد أن هذا الحساب (${_matchedStudent?['name']}) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
+            'هل أنت متأكد أن هذا الحساب ($studentName) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
           ),
           actions: [
             TextButton(
@@ -309,6 +320,7 @@ class _OnboardingRegistrationScreenState
         'DEV_${DateTime.now().millisecondsSinceEpoch}';
     final prefix = _uniEmailPrefixController.text.trim();
     final fullUniEmail = prefix.isNotEmpty ? '$prefix@su.edu.ye' : '';
+    final studentName = _getStudentName(_matchedStudent);
 
     try {
       await Supabase.instance.client.from('students').update({
@@ -322,7 +334,7 @@ class _OnboardingRegistrationScreenState
     await prefs.setBool('is_logged_in', true);
     await prefs.setString(
         'student_id', _matchedStudent!['student_id'].toString());
-    await prefs.setString('student_name', _matchedStudent!['name'].toString());
+    await prefs.setString('student_name', studentName);
     await prefs.setString(
         'student_gender', (_matchedStudent!['gender'] ?? 'male').toString());
     await prefs.setBool('is_admin', _matchedStudent!['is_admin'] == true);
@@ -702,6 +714,7 @@ class _OnboardingRegistrationScreenState
   Widget _buildProfileCardStep() {
     final student = _matchedStudent ?? {};
     final isFemale = student['gender'] == 'female';
+    final studentName = _getStudentName(student);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -734,7 +747,7 @@ class _OnboardingRegistrationScreenState
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    student['name']?.toString() ?? '',
+                    studentName,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 18,
