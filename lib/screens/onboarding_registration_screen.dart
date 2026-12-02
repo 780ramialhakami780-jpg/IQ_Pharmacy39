@@ -30,7 +30,7 @@ class _OnboardingRegistrationScreenState
   bool _isVerifying = false;
   String? _authErrorMessage;
   bool _isDeviceLockedError = false;
-  Map<String, dynamic>? _matchedStudent;
+  Map? _matchedStudent;
 
   final TextEditingController _uniEmailPrefixController = TextEditingController();
 
@@ -39,7 +39,7 @@ class _OnboardingRegistrationScreenState
   bool _enableAppLock = false;
   String _selectedPracticalGroup = 'A';
 
-  final List> _esIntroSlides = [
+  final List _esIntroSlides = [
     {
       'icon': Icons.medication_liquid_rounded,
       'title': 'مرحباً بك في تطبيق صناع الدواء',
@@ -69,7 +69,7 @@ class _OnboardingRegistrationScreenState
         .replaceAll('ى', 'ي');
   }
 
-  String _getStudentName(Map<String, dynamic>? student) {
+  String _getStudentName(Map? student) {
     if (student == null) return '';
     return (student['full_name'] ?? student['name'] ?? '').toString().trim();
   }
@@ -80,7 +80,7 @@ class _OnboardingRegistrationScreenState
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => Directionality(
@@ -275,7 +275,7 @@ class _OnboardingRegistrationScreenState
 
   Future<void> _confirmAccountOwnership() async {
     final studentName = _getStudentName(_matchedStudent);
-    final isOwner = await showDialog<bool>(
+    final isOwner = await showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => Directionality(
@@ -840,21 +840,21 @@ class _OnboardingRegistrationScreenState
           ListTile(
             leading: const Icon(Icons.language_rounded),
             title: const Text('لغة الواجهة'),
-            trailing: DropdownButton<String>(
+            trailing: DropdownButton(
               value: _selectedLanguage,
               items: const [
                 DropdownMenuItem(value: 'ar', child: Text('العربية')),
                 DropdownMenuItem(value: 'en', child: Text('English')),
               ],
               onChanged: (v) {
-                if (v != null) setState(() => _selectedLanguage = v);
+                if (v != null) setState(() => _selectedLanguage = v.toString());
               },
             ),
           ),
           ListTile(
             leading: const Icon(Icons.science_rounded),
             title: const Text('مجموعة العملي'),
-            trailing: DropdownButton<String>(
+            trailing: DropdownButton(
               value: _selectedPracticalGroup,
               items: ['A', 'B', 'C', 'D']
                   .map((g) => DropdownMenuItem(
@@ -863,7 +863,9 @@ class _OnboardingRegistrationScreenState
                       ))
                   .toList(),
               onChanged: (v) {
-                if (v != null) setState(() => _selectedPracticalGroup = v);
+                if (v != null) {
+                  setState(() => _selectedPracticalGroup = v.toString());
+                }
               },
             ),
           ),
