@@ -8,7 +8,6 @@ class LocalStorageManager {
   LocalStorageManager._();
   static final LocalStorageManager instance = LocalStorageManager._();
 
-  /// الحصول على مجلد التخزين الدائم الخاص بالتطبيق (لا يُحذف تلقائياً من النظام)
   Future<Directory> _getMaterialsDirectory() async {
     final baseDir = await getApplicationDocumentsDirectory();
     final materialsDir = Directory('${baseDir.path}/sonaa_aldawa_materials');
@@ -18,7 +17,6 @@ class LocalStorageManager {
     return materialsDir;
   }
 
-  /// 1. التحقق هل الملف محفوظ محلياً على هاتف الطالب أم لا
   Future<File?> getLocalMaterialFile(String fileName) async {
     final dir = await _getMaterialsDirectory();
     final sanitizedName = fileName.replaceAll(RegExp(r'[^\w\.\-\u0600-\u06FF]'), '_');
@@ -29,7 +27,6 @@ class LocalStorageManager {
     return null;
   }
 
-  /// 2. فتح الملف من الهاتف مباشرة، أو تحميله وحفظه محلياً لمرة واحدة فقط
   Future<File> getOrDownloadMaterial({
     required String url,
     required String fileName,
@@ -70,8 +67,7 @@ class LocalStorageManager {
     return targetFile;
   }
 
-  /// 3. حفظ البيانات النصية (المواد، الجدول، الإعلانات) محلياً للعمل بدون إنترنت
-  Future<void> saveJsonCache(String cacheKey, List> data) async {
+  Future<void> saveJsonCache(String cacheKey, List<Map<String, dynamic>> data) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('offline_cache_$cacheKey', jsonEncode(data));
     await prefs.setString(
@@ -80,8 +76,7 @@ class LocalStorageManager {
     );
   }
 
-  /// 4. قراءة البيانات المحفوظة محلياً فوراً عند فتح الشاشة
-  Future<List>> readJsonCache(String cacheKey) async {
+  Future<List<Map<String, dynamic>>> readJsonCache(String cacheKey) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('offline_cache_$cacheKey');
     if (raw == null || raw.isEmpty) return [];
@@ -89,7 +84,6 @@ class LocalStorageManager {
     return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
-  /// 5. حساب إجمالي مساحة الملفات المحفوظة على هاتف الطالب بالميجابايت
   Future<double> getUsedStorageInMB() async {
     final dir = await _getMaterialsDirectory();
     int totalBytes = 0;
@@ -101,7 +95,6 @@ class LocalStorageManager {
     return totalBytes / (1024 * 1024);
   }
 
-  /// 6. حذف ملف محدد أو تنظيف جميع الملفات المحفوظة لتحرير مساحة الهاتف
   Future<void> deleteLocalMaterial(String fileName) async {
     final file = await getLocalMaterialFile(fileName);
     if (file != null && await file.exists()) {
