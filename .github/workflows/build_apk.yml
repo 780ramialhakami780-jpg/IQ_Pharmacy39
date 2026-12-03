@@ -46,7 +46,7 @@ jobs:
               "Accept": "application/vnd.github+json"
           })
 
-          max_minor = 4  # البداية بعد v1.4.0 لتصبح v1.5.0 ثم v1.6.0...
+          max_minor = 4
           try:
               with urllib.request.urlopen(req, timeout=15) as resp:
                   releases = json.loads(resp.read().decode("utf-8"))
@@ -90,6 +90,7 @@ jobs:
           import os, re, shutil, glob, subprocess
           nl = chr(10)
 
+          # 1. تحويل أيقونة التطبيق إلى PNG قياسي بأمان تام
           repo_icons = (
               glob.glob("icon.png")
               + glob.glob("icon.jpg")
@@ -111,9 +112,28 @@ jobs:
                   icon_ready = True
               except Exception:
                   pass
+
               if not icon_ready:
-                  res = subprocess.run(["ffmpeg", "-y", "-i", raw_icon, clean_icon], capture_output=True)
-                  if res.returncode == 0 and os.path.exists(clean_icon):
+                  try:
+                      res = subprocess.run(["ffmpeg", "-y", "-i", raw_icon, clean_icon], capture_output=True)
+                      if res.returncode == 0 and os.path.exists(clean_icon):
+                          icon_ready = True
+                  except Exception:
+                      pass
+
+              if not icon_ready:
+                  try:
+                      res = subprocess.run(["convert", raw_icon, f"PNG32:{clean_icon}"], capture_output=True)
+                      if res.returncode == 0 and os.path.exists(clean_icon):
+                          icon_ready = True
+                  except Exception:
+                      pass
+
+              if not icon_ready:
+                  with open(raw_icon, "rb") as f:
+                      sig = f.read(8)
+                  if sig == b'\x89PNG\r\n\x1a\n':
+                      shutil.copyfile(raw_icon, clean_icon)
                       icon_ready = True
 
           if icon_ready and os.path.exists(clean_icon):
@@ -123,6 +143,7 @@ jobs:
                   if os.path.isdir(mipmap_dir):
                       shutil.copyfile(clean_icon, os.path.join(mipmap_dir, "ic_launcher.png"))
 
+          # 2. تحديث AndroidManifest.xml
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
@@ -154,6 +175,7 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
+          # 3. ضبط compileSdk 36 للمكتبات الفرعية
           root_kts = "android/build.gradle.kts"
           if os.path.exists(root_kts):
               with open(root_kts, "r", encoding="utf-8") as f:
@@ -171,6 +193,7 @@ jobs:
                   with open(root_kts, "w", encoding="utf-8") as f:
                       f.write(rcontent)
 
+          # 4. ضبط build.gradle.kts بالتوقيع الثابت ومعرف الحزمة الأصلي
           kts_path = "android/app/build.gradle.kts"
           if os.path.exists(kts_path):
               with open(kts_path, "r", encoding="utf-8") as f:
