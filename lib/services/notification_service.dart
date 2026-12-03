@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../app_prefs.dart';
 
 class NotificationService {
   NotificationService._();
@@ -16,7 +18,7 @@ class NotificationService {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
-  static const List<String> _periodicReminders = [
+  static List<String> customDhikrList = [
     'اذكر الله: سبحان الله وبحمده، سبحان الله العظيم 🌿',
     'صلِّ على النبي: اللهم صلِّ وسلم وبارك على نبينا محمد ﷺ 🤍',
     'دعاء: اللهم علمنا ما ينفعنا، وانفعنا بما علمتنا، وزدنا علماً 🤲',
@@ -59,7 +61,7 @@ class NotificationService {
       body: body,
       payload: {
         ...?data,
-        'route': 'push_alert',
+        'route': data?['route'] ?? 'push_alert',
         if (category != null) 'category': category,
         if (targetExternalId != null) 'target_external_id': targetExternalId,
       },
@@ -96,9 +98,15 @@ class NotificationService {
 
   void startPeriodicDhikrReminder({BuildContext? context}) {
     _dhikrTimer?.cancel();
-    _dhikrTimer = Timer.periodic(const Duration(minutes: 15), (_) async {
-      final randomText =
-          _periodicReminders[Random().nextInt(_periodicReminders.length)];
+    final mins = AppPrefs.dhikrIntervalMinutes;
+    if (mins <= 0) return;
+
+    _dhikrTimer = Timer.periodic(Duration(minutes: mins), (_) async {
+      if (!AppPrefs.notifyAll) return;
+      final list = customDhikrList.isNotEmpty
+          ? customDhikrList
+          : ['سبحان الله وبحمده، سبحان الله العظيم 🌿'];
+      final randomText = list[Random().nextInt(list.length)];
 
       await showInstantLocalNotification(
         id: 3915,
@@ -138,22 +146,47 @@ class NotificationService {
     _dhikrTimer = null;
   }
 
+  Future<void> playSelectedTonePreview(String soundKey) async {
+    if (soundKey == 'silent') {
+      HapticFeedback.mediumImpact();
+      return;
+    }
+    await SystemSound.play(SystemSoundType.alert);
+    if (AppPrefs.vibrationEnabled) {
+      HapticFeedback.lightImpact();
+    }
+  }
+
   Future<void> showInstantLocalNotification({
     required int id,
     required String title,
     required String body,
     required Map<String, dynamic> payload,
   }) async {
-    const androidDetails = AndroidNotificationDetails(
-      'sonaa_aldawa_offline_channel',
+    if (!AppPrefs.notifyAll) return;
+    final cat = payload['category']?.toString() ?? '';
+    if (cat == 'academic' && !AppPrefs.notifyAcademic) return;
+    if (cat == 'private' && !AppPrefs.notifyPrivate) return;
+    if (cat == 'chat' && AppPrefs.muteBatchChat) return;
+
+    final isSilent = AppPrefs.notificationSound == 'silent';
+    final channelId = isSilent
+        ? 'sonaa_aldawa_silent_v2'
+        : 'sonaa_aldawa_${AppPrefs.notificationSound}_v2';
+
+    final androidDetails = AndroidNotificationDetails(
+      channelId,
       'إشعارات صناع الدواء',
       channelDescription: 'إشعارات المحاضرات والتحضير والتذكيرات المحلية',
       importance: Importance.max,
       priority: Priority.high,
+      playSound: !isSilent,
+      enableVibration: AppPrefs.vibrationEnabled,
     );
-    const details = NotificationDetails(
+    const iosDetails = DarwinNotificationDetails();
+    final details = NotificationDetails(
       android: androidDetails,
-      iOS: DarwinNotificationDetails(),
+      iOS: iosDetails,
     );
 
     await _localPlugin.show(
@@ -175,6 +208,7 @@ class NotificationService {
       body: 'محاضرة $subjectName — اضغط لفتح أداة التحضير مباشرة',
       payload: {
         'route': 'attendance_open',
+        'category': 'academic',
         'session_id': sessionId,
         'subject_name': subjectName,
       },
@@ -200,6 +234,7 @@ class NotificationService {
           'تم تسجيل حضورك في ($subjectName) بواسطة: $supervisorName. تم قفل التحضير لهذه الجلسة.',
       payload: {
         'route': 'attendance_confirmed',
+        'category': 'academic',
         'session_id': sessionId,
       },
     );
