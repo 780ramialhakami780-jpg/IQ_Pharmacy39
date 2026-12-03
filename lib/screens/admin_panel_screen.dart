@@ -1,12 +1,15 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../app_prefs.dart';
+import '../attendance_radar.dart';
+import '../services/notification_service.dart';
+import '../services/offline_attendance_service.dart';
 
-/// لوحة إدارة الدفعة:
-/// - فصل صارم للرتب واللوحات الثلاث:
-///   1. لوحة شطر الطلاب (PIN: 3939)
-///   2. لوحة شطر الطالبات (PIN: 3999)
-///   3. لوحة الإدارة العامة VIP (PIN: 3900) -> مخفية تماماً إلا لحاملي رتبة is_vip_admin
-/// - إلغاء الفتح التلقائي لأي لوحة: يتطلب اختيار اللوحة وإدخال الرمز يدوياً في كل مرة
 class AdminPanelSelectorScreen extends StatefulWidget {
   const AdminPanelSelectorScreen({super.key});
 
@@ -16,25 +19,59 @@ class AdminPanelSelectorScreen extends StatefulWidget {
 }
 
 class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
+  String _studentId = '';
+  String _adminName = '';
   String _gender = 'male';
   bool _isAdmin = false;
   bool _isVipAdmin = false;
+
   String? _unlockedPanelType; // null | 'male' | 'female' | 'vip'
+  String _pinMale = '3939';
+  String _pinFemale = '3999';
+  String _pinVip = '3900';
 
   @override
   void initState() {
     super.initState();
-    _loadRoleState();
+    _loadRoleAndPins();
   }
 
-  Future<void> _loadRoleState() async {
+  Future<void> _loadRoleAndPins() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
+      _studentId = prefs.getString('student_id') ?? '';
+      _adminName = prefs.getString('student_name') ?? 'مشرف الدفعة';
       _gender = prefs.getString('student_gender') ?? 'male';
       _isAdmin = prefs.getBool('is_admin') ?? false;
       _isVipAdmin = prefs.getBool('is_vip_admin') ?? false;
+      _pinMale = prefs.getString('cache_pin_male') ?? '3939';
+      _pinFemale = prefs.getString('cache_pin_female') ?? '3999';
+      _pinVip = prefs.getString('cache_pin_vip') ?? '3900';
       _unlockedPanelType = null; // لا فتح تلقائي نهائياً
     });
+
+    // جلب رموز الدخول مباشرة من Supabase (يتم التحكم بها من قاعدة البيانات)
+    try {
+      final rows = await Supabase.instance.client
+          .from('app_settings')
+          .select('key, value')
+          .inFilter('key', ['admin_pin_male', 'admin_pin_female', 'admin_pin_vip']);
+      for (final r in rows) {
+        final k = (r['key'] ?? '').toString();
+        final v = (r['value'] ?? '').toString().trim();
+        if (k == 'admin_pin_male' && v.isNotEmpty) {
+          _pinMale = v;
+          await prefs.setString('cache_pin_male', v);
+        } else if (k == 'admin_pin_female' && v.isNotEmpty) {
+          _pinFemale = v;
+          await prefs.setString('cache_pin_female', v);
+        } else if (k == 'admin_pin_vip' && v.isNotEmpty) {
+          _pinVip = v;
+          await prefs.setString('cache_pin_vip', v);
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
   }
 
   Future<void> _promptPinForPanel({
@@ -42,23 +79,28 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
     required String panelTitle,
     required String expectedPin,
   }) async {
+    // التحقق المزدوج من الصلاحية والرمز معاً
+    if (panelType == 'vip' && !_isVipAdmin) return;
+    if (panelType == 'male' && !_isVipAdmin && !(_isAdmin && _gender == 'male')) return;
+    if (panelType == 'female' && !_isVipAdmin && !(_isAdmin && _gender == 'female')) return;
+
     final pinController = TextEditingController();
     final verified = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: Text('دخول $panelTitle'),
           content: TextField(
             controller: pinController,
             keyboardType: TextInputType.number,
             obscureText: true,
-            maxLength: 6,
+            maxLength: 8,
             decoration: const InputDecoration(
               labelText: 'أدخل رمز الدخول الخاص باللوحة (PIN)',
               prefixIcon: Icon(Icons.pin_rounded),
+              border: OutlineInputBorder(),
             ),
           ),
           actions: [
@@ -67,6 +109,10 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
               child: const Text('إلغاء'),
             ),
             ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppPrefs.pharmaPrimary,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () {
                 if (pinController.text.trim() == expectedPin) {
                   Navigator.pop(ctx, true);
@@ -99,127 +145,1806 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
       );
     }
 
+    if (_unlockedPanelType != null) {
+      return _AdminWorkspaceScaffold(
+        panelType: _unlockedPanelType!,
+        adminId: _studentId,
+        adminName: _adminName,
+        isVipAdmin: _isVipAdmin,
+        onLockBack: () => setState(() => _unlockedPanelType = null),
+      );
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final canSeeVip = _isVipAdmin; // مخفية تماماً لغير أصحاب VIP
+    final canSeeMale = _isVipAdmin || (_isAdmin && _gender == 'male');
+    final canSeeFemale = _isVipAdmin || (_isAdmin && _gender == 'female');
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
+        backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
         appBar: AppBar(
-          title: Text(_unlockedPanelType == null
-              ? 'بوابة إدارة دفعة 39 (صناع الدواء)'
-              : _unlockedPanelType == 'vip'
-                  ? 'لوحة الإدارة العامة VIP'
-                  : _unlockedPanelType == 'female'
-                      ? 'لوحة إدارة شطر الطالبات'
-                      : 'لوحة إدارة شطر الطلاب'),
-          actions: [
-            if (_unlockedPanelType != null)
-              IconButton(
-                icon: const Icon(Icons.lock_outline_rounded),
-                tooltip: 'قفل اللوحة والعودة للاختيار',
-                onPressed: () => setState(() => _unlockedPanelType = null),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          title: const Text(
+            'بوابة إدارة دفعة 39 (صناع الدواء)',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: Text(
+                'اختر لوحة الإدارة المطلوبة وأدخل رمزها الخاص:',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
               ),
+            ),
+            const SizedBox(height: 8),
+            // نفس تنسيق بطاقات إعدادات التطبيق تماماً
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? AppPrefs.darkCardBg : Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.22 : 0.04),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  if (canSeeVip) ...[
+                    _portalTile(
+                      icon: Icons.workspace_premium_rounded,
+                      iconBg: Colors.amber.shade700,
+                      title: 'لوحة إدارة الدفعة العامة (VIP)',
+                      subtitle: 'النشر العام للشطرين، التحديثات، الدعم، والأجهزة',
+                      onTap: () => _promptPinForPanel(
+                        panelType: 'vip',
+                        panelTitle: 'لوحة الإدارة العامة VIP',
+                        expectedPin: _pinVip,
+                      ),
+                    ),
+                    if (canSeeMale || canSeeFemale)
+                      Divider(height: 1, indent: 64, endIndent: 16, color: Colors.grey.withOpacity(0.16)),
+                  ],
+                  if (canSeeMale) ...[
+                    _portalTile(
+                      icon: Icons.school_rounded,
+                      iconBg: AppPrefs.pharmaPrimary,
+                      title: 'لوحة إدارة شطر الطلاب (بنين)',
+                      subtitle: 'إعلانات ومواد وجدول وتحضير شطر الطلاب',
+                      onTap: () => _promptPinForPanel(
+                        panelType: 'male',
+                        panelTitle: 'لوحة شطر الطلاب',
+                        expectedPin: _pinMale,
+                      ),
+                    ),
+                    if (canSeeFemale)
+                      Divider(height: 1, indent: 64, endIndent: 16, color: Colors.grey.withOpacity(0.16)),
+                  ],
+                  if (canSeeFemale)
+                    _portalTile(
+                      icon: Icons.female_rounded,
+                      iconBg: Colors.pink.shade600,
+                      title: 'لوحة إدارة شطر الطالبات (بنات)',
+                      subtitle: 'إعلانات ومواد وجدول وتحضير شطر الطالبات',
+                      onTap: () => _promptPinForPanel(
+                        panelType: 'female',
+                        panelTitle: 'لوحة شطر الطالبات',
+                        expectedPin: _pinFemale,
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ],
         ),
-        body: _unlockedPanelType == null
-            ? _buildPanelSelectionList()
-            : _buildUnlockedWorkspace(_unlockedPanelType!),
       ),
     );
   }
 
-  Widget _buildPanelSelectionList() {
-    final canSeeMale = _isVipAdmin || (_isAdmin && _gender == 'male');
-    final canSeeFemale = _isVipAdmin || (_isAdmin && _gender == 'female');
-    final canSeeVip = _isVipAdmin; // مخفية تماماً لغير أصحاب VIP
-
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const Text(
-          'اختر لوحة الإدارة المطلوبة وأدخل رمزها الخاص:',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+  Widget _portalTile({
+    required IconData icon,
+    required Color iconBg,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      leading: Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: iconBg,
+          borderRadius: BorderRadius.circular(13),
         ),
-        const SizedBox(height: 16),
-        if (canSeeMale)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.male_rounded, color: Colors.blue),
-              title: const Text('لوحة إدارة شطر الطلاب'),
-              subtitle: const Text('إدارة مواد وجدول وتحـضير شطر الطلاب'),
-              trailing: const Icon(Icons.lock_rounded),
-              onTap: () => _promptPinForPanel(
-                panelType: 'male',
-                panelTitle: 'لوحة شطر الطلاب',
-                expectedPin: '3939',
+        child: Icon(icon, color: Colors.white, size: 22),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+      trailing: const Icon(Icons.lock_outline_rounded, color: Colors.grey),
+      onTap: onTap,
+    );
+  }
+}
+
+/// ============================================================================
+/// مساحة عمل لوحة الإدارة الكاملة بالتبويبات
+/// ============================================================================
+class _AdminWorkspaceScaffold extends StatefulWidget {
+  final String panelType; // 'male' | 'female' | 'vip'
+  final String adminId;
+  final String adminName;
+  final bool isVipAdmin;
+  final VoidCallback onLockBack;
+
+  const _AdminWorkspaceScaffold({
+    required this.panelType,
+    required this.adminId,
+    required this.adminName,
+    required this.isVipAdmin,
+    required this.onLockBack,
+  });
+
+  @override
+  State<_AdminWorkspaceScaffold> createState() => _AdminWorkspaceScaffoldState();
+}
+
+class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabCtrl;
+  bool _loading = false;
+
+  // نطاق النشر: مقفل على 'male' أو 'female' لمشرفي الشطرين، وقابل للاختيار في لوحة VIP
+  late String _targetScope;
+
+  List<Map<String, dynamic>> _subjects = [];
+  List<Map<String, dynamic>> _announcements = [];
+  List<Map<String, dynamic>> _materials = [];
+  List<Map<String, dynamic>> _inquiries = [];
+  List<Map<String, dynamic>> _calendarEvents = [];
+  List<Map<String, dynamic>> _supportContacts = [];
+  List<Map<String, dynamic>> _directoryItems = [];
+  Map<String, dynamic> _localOfflineSessions = {};
+
+  // وحدات التحكم بالنماذج
+  final _pollTitleCtrl = TextEditingController();
+  final _pollOptionsCtrl = TextEditingController();
+  final _pollDescCtrl = TextEditingController();
+  final _pollImageCtrl = TextEditingController();
+  final _pollLinkCtrl = TextEditingController();
+
+  final _calDateCtrl = TextEditingController();
+  final _calTitleCtrl = TextEditingController();
+  final _urgentCtrl = TextEditingController();
+
+  final _notifTitleCtrl = TextEditingController();
+  final _notifBodyCtrl = TextEditingController();
+
+  final _assignSubCtrl = TextEditingController();
+  final _assignTitleCtrl = TextEditingController();
+  final _assignDetailsCtrl = TextEditingController();
+  final _assignDueCtrl = TextEditingController();
+
+  final _subNameCtrl = TextEditingController();
+  final _subDescCtrl = TextEditingController();
+
+  String? _selectedSubjectId;
+  final _lecNumCtrl = TextEditingController(text: '1');
+  final _matTitleCtrl = TextEditingController();
+  String _matType = 'PDF';
+  final _matUrlCtrl = TextEditingController();
+
+  final _refTitleCtrl = TextEditingController();
+  final _refContentCtrl = TextEditingController();
+
+  final _qTextCtrl = TextEditingController();
+  final _qOptACtrl = TextEditingController();
+  final _qOptBCtrl = TextEditingController();
+  final _qOptCCtrl = TextEditingController();
+  final _qOptDCtrl = TextEditingController();
+  int _qCorrectIdx = 0;
+  final _qExplCtrl = TextEditingController();
+
+  String _schDay = 'السبت';
+  final _schSlotCtrl = TextEditingController(text: 'المحاضرة الأولى');
+  final _schTimeCtrl = TextEditingController(text: '08:00 - 10:00');
+  final _schSubCtrl = TextEditingController();
+  final _schHallCtrl = TextEditingController();
+  final _schDocCtrl = TextEditingController();
+
+  // VIP controls
+  final _latestVerCtrl = TextEditingController();
+  final _minVerCtrl = TextEditingController();
+  final _pracDurCtrl = TextEditingController(text: '15');
+  final _apkUrlCtrl = TextEditingController();
+  final _releaseNotesCtrl = TextEditingController();
+
+  final _toneNameCtrl = TextEditingController();
+  final _toneUrlCtrl = TextEditingController();
+  final _wpNameCtrl = TextEditingController();
+  final _wpUrlCtrl = TextEditingController();
+  final _fontNameCtrl = TextEditingController();
+  final _fontUrlCtrl = TextEditingController();
+  final _activeLevelCtrl = TextEditingController();
+  final _dhikrTextCtrl = TextEditingController();
+
+  final _devIdCtrl = TextEditingController();
+  final _devNameCtrl = TextEditingController();
+  final _devRoleCtrl = TextEditingController();
+
+  final _bioTextCtrl = TextEditingController();
+  final _bioTeamCtrl = TextEditingController();
+  final _bioWaCtrl = TextEditingController();
+  final _bioTgCtrl = TextEditingController();
+
+  final _unbindSearchCtrl = TextEditingController();
+  Map<String, dynamic>? _foundStudentForUnbind;
+
+  final _dirTitleCtrl = TextEditingController();
+  final _dirValCtrl = TextEditingController();
+  String _dirType = 'رابط';
+  String _dirGender = 'all';
+
+  bool get _isVipPanel => widget.panelType == 'vip' && widget.isVipAdmin;
+
+  @override
+  void initState() {
+    super.initState();
+    _targetScope = _isVipPanel ? 'all' : widget.panelType;
+    _tabCtrl = TabController(length: _isVipPanel ? 6 : 5, vsync: this);
+    _loadAdminData();
+  }
+
+  @override
+  void dispose() {
+    _tabCtrl.dispose();
+    super.dispose();
+  }
+
+  bool _matchesPanelScope(Map<String, dynamic> item) {
+    if (_isVipPanel) return true;
+    final t = (item['target_gender'] ?? 'all').toString().trim().toLowerCase();
+    return t == widget.panelType || t == 'all';
+  }
+
+  Future<void> _loadAdminData() async {
+    setState(() => _loading = true);
+    final client = Supabase.instance.client;
+
+    try {
+      final subs = await client.from('subjects').select().order('id');
+      _subjects = subs.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
+      if (_subjects.isNotEmpty && _selectedSubjectId == null) {
+        _selectedSubjectId = _subjects.first['id'].toString();
+      }
+    } catch (_) {}
+
+    try {
+      final anns = await client.from('announcements').select().order('id', ascending: false);
+      _announcements = anns.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
+    } catch (_) {}
+
+    try {
+      final mats = await client.from('materials').select().order('id', ascending: false).limit(15);
+      _materials = mats.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
+    } catch (_) {}
+
+    try {
+      final inqs = await client.from('assistant_inquiries').select().order('id', ascending: false);
+      _inquiries = inqs.map((e) => Map<String, dynamic>.from(e)).where((item) {
+        if (_isVipPanel) return true;
+        return (item['gender'] ?? 'male').toString() == widget.panelType;
+      }).toList();
+    } catch (_) {}
+
+    try {
+      final settings = await client.from('app_settings').select('key, value');
+      final Map<String, String> map = {
+        for (final r in settings) (r['key'] ?? '').toString(): (r['value'] ?? '').toString()
+      };
+      _urgentCtrl.text = map['urgent_banner'] ?? '';
+      _latestVerCtrl.text = map['latest_version'] ?? '1.5.0';
+      _minVerCtrl.text = map['min_required_version'] ?? '1.4.0';
+      _pracDurCtrl.text = map['practical_duration_minutes'] ?? '15';
+      _apkUrlCtrl.text = map['apk_download_url'] ?? '';
+      _releaseNotesCtrl.text = map['release_notes'] ?? '';
+      _activeLevelCtrl.text = map['active_level_label'] ?? AppPrefs.activeLevelLabel;
+
+      try {
+        _calendarEvents = List<Map<String, dynamic>>.from(
+          (jsonDecode(map['calendar_events'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
+        );
+      } catch (_) {}
+
+      try {
+        _supportContacts = List<Map<String, dynamic>>.from(
+          (jsonDecode(map['support_contacts'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
+        );
+      } catch (_) {}
+
+      try {
+        _directoryItems = List<Map<String, dynamic>>.from(
+          (jsonDecode(map['batch_directory'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
+        );
+      } catch (_) {}
+    } catch (_) {}
+
+    _localOfflineSessions = await OfflineAttendanceService.instance.getAllLocalSessions();
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _upsertAppSetting(String key, String value) async {
+    await Supabase.instance.client.from('app_settings').upsert({
+      'key': key,
+      'value': value,
+    }, onConflict: 'key');
+  }
+
+  Future<String?> _pickAndUploadToStorage(String folder, List<String>? extensions) async {
+    final res = await FilePicker.platform.pickFiles(
+      type: extensions != null ? FileType.custom : FileType.any,
+      allowedExtensions: extensions,
+    );
+    if (res == null || res.files.single.path == null) return null;
+
+    final file = File(res.files.single.path!);
+    final ext = file.path.split('.').last;
+    final fileName = '${DateTime.now().millisecondsSinceEpoch}.$ext';
+    final storagePath = '$folder/$fileName';
+
+    await Supabase.instance.client.storage.from('materials').upload(storagePath, file);
+    return Supabase.instance.client.storage.from('materials').getPublicUrl(storagePath);
+  }
+
+  void _snack(String msg, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? Colors.red : AppPrefs.pharmaPrimary,
+      ),
+    );
+  }
+
+  Widget _scopeBadgeOrSelector() {
+    if (!_isVipPanel) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppPrefs.pharmaPrimary.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.lock_outline_rounded, size: 18, color: AppPrefs.pharmaPrimary),
+            const SizedBox(width: 8),
+            Text(
+              widget.panelType == 'female'
+                  ? 'النطاق: خاص بشطر الطالبات فقط'
+                  : 'النطاق: خاص بشطر الطلاب فقط',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return DropdownButtonFormField<String>(
+      value: _targetScope,
+      decoration: const InputDecoration(
+        labelText: 'نطاق الظهور',
+        border: OutlineInputBorder(),
+      ),
+      items: const [
+        DropdownMenuItem(value: 'all', child: Text('عام للشطرين (طلاب وطالبات)')),
+        DropdownMenuItem(value: 'male', child: Text('شطر الطلاب فقط')),
+        DropdownMenuItem(value: 'female', child: Text('شطر الطالبات فقط')),
+      ],
+      onChanged: (v) {
+        if (v != null) setState(() => _targetScope = v);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final title = _isVipPanel
+        ? '👑 لوحة إدارة الدفعة العامة (VIP)'
+        : (widget.panelType == 'female'
+            ? 'لوحة إدارة شطر الطالبات'
+            : 'لوحة إدارة شطر الطلاب');
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        appBar: AppBar(
+          backgroundColor: AppPrefs.pharmaPrimary,
+          foregroundColor: Colors.white,
+          title: Text(title, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold)),
+          actions: [
+            IconButton(
+              tooltip: 'تحديث البيانات',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: _loadAdminData,
+            ),
+            IconButton(
+              tooltip: 'قفل اللوحة والعودة للاختيار',
+              icon: const Icon(Icons.lock_rounded),
+              onPressed: widget.onLockBack,
+            ),
+          ],
+          bottom: TabBar(
+            controller: _tabCtrl,
+            isScrollable: true,
+            indicatorColor: Colors.amberAccent,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            tabs: [
+              const Tab(text: 'الإعلانات والتصويت'),
+              const Tab(text: 'المواد والمرجع العام'),
+              const Tab(text: 'بنك الأسئلة'),
+              const Tab(text: 'الجدول وكشف الحضور'),
+              const Tab(text: 'المساعد الذكي'),
+              if (_isVipPanel) const Tab(text: 'التحديث والدعم والأجهزة'),
+            ],
+          ),
+        ),
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : TabBarView(
+                controller: _tabCtrl,
+                children: [
+                  _buildAnnouncementsAndPollsTab(),
+                  _buildSubjectsAndMaterialsTab(),
+                  _buildQuestionBankTab(),
+                  _buildScheduleAndAttendanceTab(),
+                  _buildSmartAssistantTab(),
+                  if (_isVipPanel) _buildVipSystemTab(),
+                ],
+              ),
+      ),
+    );
+  }
+
+  /// 1. تبويب الإعلانات والتصويت + المناسبات + الشريط العاجل + الإشعارات + التكاليف
+  Widget _buildAnnouncementsAndPollsTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _sectionCard(
+          title: '📊 نشر إعلان أو تصويت دفعة في الشريط العلوي',
+          children: [
+            TextField(
+              controller: _pollTitleCtrl,
+              decoration: const InputDecoration(labelText: 'عنوان الإعلان أو سؤال التصويت (إلزامي)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _pollOptionsCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'خيارات التصويت (اختياري - اكتب كل خيار في سطر مستقل)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _pollDescCtrl,
+              decoration: const InputDecoration(labelText: 'وصف تفصيلي (اختياري)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _pollImageCtrl,
+                    decoration: const InputDecoration(labelText: 'رابط الصورة (اختياري)', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.upload_rounded, size: 18),
+                  label: const Text('رفع صورة'),
+                  onPressed: () async {
+                    final url = await _pickAndUploadToStorage('polls', ['png', 'jpg', 'jpeg', 'webp']);
+                    if (url != null) setState(() => _pollImageCtrl.text = url);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _pollLinkCtrl,
+              decoration: const InputDecoration(labelText: 'رابط خارجي لزر "فتح الرابط" (اختياري)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            _scopeBadgeOrSelector(),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                icon: const Icon(Icons.publish_rounded),
+                label: const Text('نشر الإعلان / التصويت الآن', style: TextStyle(fontWeight: FontWeight.bold)),
+                onPressed: () async {
+                  if (_pollTitleCtrl.text.trim().isEmpty) return;
+                  await Supabase.instance.client.from('announcements').insert({
+                    'title': _pollTitleCtrl.text.trim(),
+                    'poll_options': _pollOptionsCtrl.text.trim(),
+                    'description': _pollDescCtrl.text.trim(),
+                    'image_url': _pollImageCtrl.text.trim(),
+                    'external_link': _pollLinkCtrl.text.trim(),
+                    'target_gender': _targetScope,
+                  });
+                  _pollTitleCtrl.clear();
+                  _pollOptionsCtrl.clear();
+                  _pollDescCtrl.clear();
+                  _snack('✅ تم نشر الإعلان / التصويت بنجاح');
+                  _loadAdminData();
+                },
               ),
             ),
-          ),
-        if (canSeeFemale)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.female_rounded, color: Colors.pink),
-              title: const Text('لوحة إدارة شطر الطالبات'),
-              subtitle: const Text('إدارة مواد وجدول وتحضير شطر الطالبات'),
-              trailing: const Icon(Icons.lock_rounded),
-              onTap: () => _promptPinForPanel(
-                panelType: 'female',
-                panelTitle: 'لوحة شطر الطالبات',
-                expectedPin: '3999',
+            if (_announcements.isNotEmpty) ...[
+              const Divider(height: 24),
+              const Text('الإعلانات والتصويتات النشطة حالياً:', style: TextStyle(fontWeight: FontWeight.bold)),
+              ..._announcements.map((a) => ListTile(
+                    title: Text((a['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                      onPressed: () async {
+                        await Supabase.instance.client.from('announcements').delete().eq('id', a['id']);
+                        _loadAdminData();
+                      },
+                    ),
+                  )),
+            ],
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        _sectionCard(
+          title: '🎉 إضافة مناسبة للتقويم الميلادي (تظهر مكان الترحيب)',
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _calDateCtrl,
+                    decoration: const InputDecoration(labelText: 'التاريخ (DD-MM-YYYY)', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _calTitleCtrl,
+                    decoration: const InputDecoration(labelText: 'نص المناسبة', border: OutlineInputBorder()),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.event_available_rounded),
+              label: const Text('حفظ المناسبة في تقويم التطبيق'),
+              onPressed: () async {
+                if (_calDateCtrl.text.trim().isEmpty || _calTitleCtrl.text.trim().isEmpty) return;
+                _calendarEvents.add({'date': _calDateCtrl.text.trim(), 'title': _calTitleCtrl.text.trim()});
+                await _upsertAppSetting('calendar_events', jsonEncode(_calendarEvents));
+                _calDateCtrl.clear();
+                _calTitleCtrl.clear();
+                _snack('✅ تم حفظ المناسبة في التقويم');
+                setState(() {});
+              },
+            ),
+            ..._calendarEvents.map((ev) => ListTile(
+                  title: Text(ev['title'] ?? ''),
+                  subtitle: Text('التاريخ: ${ev['date']}'),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    onPressed: () async {
+                      _calendarEvents.remove(ev);
+                      await _upsertAppSetting('calendar_events', jsonEncode(_calendarEvents));
+                      setState(() {});
+                    },
+                  ),
+                )),
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        _sectionCard(
+          title: '🚨 شريط التنبيه العاجل أعلى الرئيسية',
+          children: [
+            TextField(
+              controller: _urgentCtrl,
+              decoration: const InputDecoration(labelText: 'نص التنبيه العاجل', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+                    icon: const Icon(Icons.campaign_rounded),
+                    label: const Text('تثبيت التنبيه'),
+                    onPressed: () async {
+                      await _upsertAppSetting('urgent_banner', _urgentCtrl.text.trim());
+                      _snack('✅ تم تثبيت شريط التنبيه العاجل');
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.visibility_off_rounded),
+                  label: const Text('إخفاء الشريط'),
+                  onPressed: () async {
+                    _urgentCtrl.clear();
+                    await _upsertAppSetting('urgent_banner', '');
+                    _snack('تم إخفاء شريط التنبيه');
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        _sectionCard(
+          title: '📢 إرسال إشعار عام للدفعة (مع ربط التحضير)',
+          children: [
+            TextField(
+              controller: _notifTitleCtrl,
+              decoration: const InputDecoration(labelText: 'عنوان الإشعار', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _notifBodyCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(labelText: 'نص الإشعار', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            _scopeBadgeOrSelector(),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                icon: const Icon(Icons.send_rounded),
+                label: const Text('نشر الإشعار الآن'),
+                onPressed: () async {
+                  if (_notifTitleCtrl.text.trim().isEmpty) return;
+                  final title = _notifTitleCtrl.text.trim();
+                  final body = _notifBodyCtrl.text.trim();
+                  final isRadarAlert = title.contains('تحضير') || body.contains('تحضير');
+                  await NotificationService.sendPushNotification(
+                    title: title,
+                    body: body,
+                    targetGender: _targetScope,
+                    category: 'academic',
+                    data: isRadarAlert ? {'route': 'attendance_open'} : null,
+                  );
+                  _notifTitleCtrl.clear();
+                  _notifBodyCtrl.clear();
+                  _snack('✅ تم إرسال الإشعار بنجاح');
+                },
               ),
             ),
-          ),
-        if (canSeeVip)
-          Card(
-            color: Colors.amber.shade50,
-            child: ListTile(
-              leading: const Icon(Icons.workspace_premium_rounded,
-                  color: Colors.amber),
-              title: const Text('لوحة الإدارة العامة VIP'),
-              subtitle: const Text(
-                  'صلاحيات شاملة، التحديثات، فك ارتباط الأجهزة، وإدارة الرتب'),
-              trailing: const Icon(Icons.lock_rounded),
-              onTap: () => _promptPinForPanel(
-                panelType: 'vip',
-                panelTitle: 'لوحة الإدارة العامة VIP',
-                expectedPin: '3900',
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        _sectionCard(
+          title: '📌 إضافة تكليف / واجب جديد',
+          children: [
+            TextField(controller: _assignSubCtrl, decoration: const InputDecoration(labelText: 'اسم المادة', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _assignTitleCtrl, decoration: const InputDecoration(labelText: 'عنوان التكليف', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _assignDetailsCtrl, decoration: const InputDecoration(labelText: 'التفاصيل المطلوبة', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _assignDueCtrl, decoration: const InputDecoration(labelText: 'موعد التسليم (YYYY-MM-DD)', border: OutlineInputBorder())),
+            const SizedBox(height: 10),
+            _scopeBadgeOrSelector(),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.assignment_turned_in_rounded),
+                label: const Text('حفظ التكليف'),
+                onPressed: () async {
+                  if (_assignTitleCtrl.text.trim().isEmpty) return;
+                  await Supabase.instance.client.from('assignments').insert({
+                    'subject_name': _assignSubCtrl.text.trim(),
+                    'title': _assignTitleCtrl.text.trim(),
+                    'details': _assignDetailsCtrl.text.trim(),
+                    'due_date': _assignDueCtrl.text.trim(),
+                    'target_gender': _targetScope,
+                  });
+                  _assignTitleCtrl.clear();
+                  _assignDetailsCtrl.clear();
+                  _snack('✅ تم حفظ التكليف');
+                },
               ),
             ),
-          ),
+          ],
+        ),
       ],
     );
   }
 
-  Widget _buildUnlockedWorkspace(String panelType) {
+  /// 2. تبويب المواد والملفات وبطاقات المرجع العام
+  Widget _buildSubjectsAndMaterialsTab() {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ListTile(
-          leading: const Icon(Icons.radar_rounded, color: Colors.green),
-          title: const Text('بدء جلسة تحضير أوفلاين (تحضير تلقائي للمشرف)'),
-          subtitle: const Text(
-              'يعمل محلياً 100% دون إنترنت مع إمكانية توحيد الكشف ومشاركته مع الدكتور'),
-          onTap: () {},
+        _sectionCard(
+          title: '📚 إضافة مادة دراسية جديدة',
+          children: [
+            TextField(controller: _subNameCtrl, decoration: const InputDecoration(labelText: 'اسم المادة (مثلاً: Pharmacology)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _subDescCtrl, decoration: const InputDecoration(labelText: 'وصف مختصر أو اسم الدكتور', border: OutlineInputBorder())),
+            const SizedBox(height: 10),
+            _scopeBadgeOrSelector(),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.add_circle_outline_rounded),
+                label: const Text('إضافة المادة'),
+                onPressed: () async {
+                  if (_subNameCtrl.text.trim().isEmpty) return;
+                  await Supabase.instance.client.from('subjects').insert({
+                    'name': _subNameCtrl.text.trim(),
+                    'description': _subDescCtrl.text.trim(),
+                    'target_gender': _targetScope,
+                  });
+                  _subNameCtrl.clear();
+                  _subDescCtrl.clear();
+                  _snack('✅ تمت إضافة المادة بنجاح');
+                  _loadAdminData();
+                },
+              ),
+            ),
+          ],
         ),
-        ListTile(
-          leading: const Icon(Icons.merge_type_rounded, color: Colors.indigo),
-          title: const Text('توحيد كشف الجلسة بين المشرفين ومشاركته'),
-          subtitle: const Text('دمج كشوف المشرفين دون تكرار وتنسيقه لـ Excel'),
-          onTap: () {},
+
+        const SizedBox(height: 14),
+        _sectionCard(
+          title: '📂 إضافة ملف أو محاضرة لمادة',
+          children: [
+            if (_subjects.isNotEmpty)
+              DropdownButtonFormField<String>(
+                value: _selectedSubjectId,
+                decoration: const InputDecoration(labelText: 'اختر المادة', border: OutlineInputBorder()),
+                items: _subjects.map((s) => DropdownMenuItem(value: s['id'].toString(), child: Text((s['name'] ?? '').toString()))).toList(),
+                onChanged: (v) => setState(() => _selectedSubjectId = v),
+              ),
+            const SizedBox(height: 8),
+            TextField(controller: _lecNumCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رقم المحاضرة', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _matTitleCtrl, decoration: const InputDecoration(labelText: 'عنوان الملف أو المحاضرة', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: _matType,
+              decoration: const InputDecoration(labelText: 'نوع الملف (الامتداد)', border: OutlineInputBorder()),
+              items: ['PDF', 'DOCX', 'PPTX', 'XLSX', 'MP3', 'MP4', 'JPG'].map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _matType = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(controller: _matUrlCtrl, decoration: const InputDecoration(labelText: 'رابط الملف المباشر أو ارفعه', border: OutlineInputBorder())),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.upload_file_rounded, size: 18),
+                  label: const Text('رفع ملف'),
+                  onPressed: () async {
+                    final url = await _pickAndUploadToStorage('lectures', null);
+                    if (url != null) setState(() => _matUrlCtrl.text = url);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                icon: const Icon(Icons.save_rounded),
+                label: const Text('حفظ الملف في المادة'),
+                onPressed: () async {
+                  if (_selectedSubjectId == null || _matTitleCtrl.text.trim().isEmpty) return;
+                  await Supabase.instance.client.from('materials').insert({
+                    'subject_id': int.tryParse(_selectedSubjectId!) ?? _selectedSubjectId,
+                    'lecture_number': int.tryParse(_lecNumCtrl.text.trim()) ?? 1,
+                    'title': _matTitleCtrl.text.trim(),
+                    'file_type': _matType,
+                    'file_url': _matUrlCtrl.text.trim(),
+                    'target_gender': _targetScope,
+                  });
+                  _matTitleCtrl.clear();
+                  _matUrlCtrl.clear();
+                  _snack('✅ تم حفظ الملف في المادة');
+                  _loadAdminData();
+                },
+              ),
+            ),
+            if (_materials.isNotEmpty) ...[
+              const Divider(height: 24),
+              const Text('آخر الملفات المرفوعة في المواد:', style: TextStyle(fontWeight: FontWeight.bold)),
+              ..._materials.map((m) => ListTile(
+                    title: Text((m['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text('محاضرة ${m['lecture_number'] ?? 1} • ${m['file_type'] ?? ''}'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () async {
+                        await Supabase.instance.client.from('materials').delete().eq('id', m['id']);
+                        _loadAdminData();
+                      },
+                    ),
+                  )),
+            ],
+          ],
         ),
-        ListTile(
-          leading: const Icon(Icons.support_agent_rounded, color: Colors.teal),
-          title: Text(panelType == 'female'
-              ? 'استفسارات المساعد الذكي (شطر الطالبات)'
-              : 'استفسارات المساعد الذكي (شطر الطلاب)'),
-          onTap: () {},
+
+        const SizedBox(height: 14),
+        _sectionCard(
+          title: '📕 إضافة بطاقة مرجع سريع لمادة (حقيبة ليلة الامتحان)',
+          children: [
+            TextField(controller: _refTitleCtrl, decoration: const InputDecoration(labelText: 'عنوان البطاقة (مثلاً: تصنيف أدوية الضغط)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _refContentCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'المحتوى المختصر والقوانين أو الملاحظات', border: OutlineInputBorder())),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                icon: const Icon(Icons.bookmark_add_rounded),
+                label: const Text('حفظ البطاقة في مرجع المادة'),
+                onPressed: () async {
+                  if (_refTitleCtrl.text.trim().isEmpty) return;
+                  await Supabase.instance.client.from('reference_cards').insert({
+                    'title': _refTitleCtrl.text.trim(),
+                    'content': _refContentCtrl.text.trim(),
+                    'target_gender': _targetScope,
+                  });
+                  _refTitleCtrl.clear();
+                  _refContentCtrl.clear();
+                  _snack('✅ تم حفظ بطاقة المرجع السريع');
+                },
+              ),
+            ),
+          ],
         ),
-        if (panelType == 'vip')
-          ListTile(
-            leading:
-                const Icon(Icons.phonelink_lock_rounded, color: Colors.deepOrange),
-            title: const Text('طلبات فك ارتباط الأجهزة وإدارة المشرفين'),
-            onTap: () {},
-          ),
       ],
+    );
+  }
+
+  /// 3. تبويب بنك الأسئلة
+  Widget _buildQuestionBankTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _sectionCard(
+          title: '❓ إضافة سؤال جديد لبنك الأسئلة',
+          children: [
+            if (_subjects.isNotEmpty)
+              DropdownButtonFormField<String>(
+                value: _selectedSubjectId,
+                decoration: const InputDecoration(labelText: 'اختر المادة', border: OutlineInputBorder()),
+                items: _subjects.map((s) => DropdownMenuItem(value: s['id'].toString(), child: Text((s['name'] ?? '').toString()))).toList(),
+                onChanged: (v) => setState(() => _selectedSubjectId = v),
+              ),
+            const SizedBox(height: 8),
+            TextField(controller: _qTextCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'نص السؤال', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _qOptACtrl, decoration: const InputDecoration(labelText: 'الخيار الأول (A)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _qOptBCtrl, decoration: const InputDecoration(labelText: 'الخيار الثاني (B)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _qOptCCtrl, decoration: const InputDecoration(labelText: 'الخيار الثالث (C)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _qOptDCtrl, decoration: const InputDecoration(labelText: 'الخيار الرابع (D)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              value: _qCorrectIdx,
+              decoration: const InputDecoration(labelText: 'الإجابة الصحيحة', border: OutlineInputBorder()),
+              items: const [
+                DropdownMenuItem(value: 0, child: Text('الخيار الأول (A)')),
+                DropdownMenuItem(value: 1, child: Text('الخيار الثاني (B)')),
+                DropdownMenuItem(value: 2, child: Text('الخيار الثالث (C)')),
+                DropdownMenuItem(value: 3, child: Text('الخيار الرابع (D)')),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _qCorrectIdx = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(controller: _qExplCtrl, decoration: const InputDecoration(labelText: 'توضيح الإجابة (اختياري)', border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                icon: const Icon(Icons.check_circle_rounded),
+                label: const Text('حفظ السؤال في البنك', style: TextStyle(fontWeight: FontWeight.bold)),
+                onPressed: () async {
+                  if (_selectedSubjectId == null || _qTextCtrl.text.trim().isEmpty) return;
+                  await Supabase.instance.client.from('questions').insert({
+                    'subject_id': int.tryParse(_selectedSubjectId!) ?? _selectedSubjectId,
+                    'question_text': _qTextCtrl.text.trim(),
+                    'options': [
+                      _qOptACtrl.text.trim(),
+                      _qOptBCtrl.text.trim(),
+                      _qOptCCtrl.text.trim(),
+                      _qOptDCtrl.text.trim(),
+                    ],
+                    'correct_index': _qCorrectIdx,
+                    'explanation': _qExplCtrl.text.trim(),
+                    'target_gender': _targetScope,
+                  });
+                  _qTextCtrl.clear();
+                  _qOptACtrl.clear();
+                  _qOptBCtrl.clear();
+                  _qOptCCtrl.clear();
+                  _qOptDCtrl.clear();
+                  _qExplCtrl.clear();
+                  _snack('✅ تم حفظ السؤال في بنك الأسئلة');
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// 4. تبويب الجدول وكشف الحضور الأوفلاين 100% + ترتيب مجموعات العملي
+  Widget _buildScheduleAndAttendanceTab() {
+    final targetSection = _isVipPanel ? 'male' : widget.panelType;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // بطاقة تشغيل رادار التحضير الموحد (أوفلاين 100% مع تحضير المشرف تلقائياً)
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF0A2E2A), Color(0xFF0F4C45)]),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.radar_rounded, color: Colors.tealAccent, size: 26),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'رادار التحضير السريع (نظري + مجموعات العملي A-D)',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'يعمل محلياً 100% بدون إنترنت • يسجل المشرف كحاضر تلقائياً • يدعم توحيد كشوف المشرفين ومشاركتها لـ Excel.',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: Colors.tealAccent, foregroundColor: Colors.black),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('فتح رادار التحضير الآن', style: TextStyle(fontWeight: FontWeight.bold)),
+                  onPressed: () async {
+                    // تسجيل المشرف تلقائياً كحاضر في الجلسة المحلية عند الفتح
+                    final todayId = 'SESSION_${targetSection}_${DateTime.now().year}_${DateTime.now().month}_${DateTime.now().day}';
+                    await OfflineAttendanceService.instance.startSupervisorSession(
+                      sessionId: todayId,
+                      subjectName: 'جلسة تحضير القاعة',
+                      lectureType: 'نظري',
+                      supervisorId: widget.adminId,
+                      supervisorName: widget.adminName,
+                      gender: targetSection,
+                    );
+                    if (!mounted) return;
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AdminRadarScreen(
+                          adminName: widget.adminName,
+                          targetSection: targetSection,
+                        ),
+                      ),
+                    );
+                    _loadAdminData();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+        // بطاقة ترتيب مجموعات العملي ووقت المحاضرة التفاعلي
+        _sectionCard(
+          title: '📋 ترتيب مجموعات العملي ووقت المحاضرة',
+          children: [
+            const Text(
+              'رتّب مجموعات العملي (A/B/C/D) ومدة المحاضرة (ساعة، ساعة ونصف، ساعتين أو وقت مخصص) واحفظها مباشرة في الجدول.',
+              style: TextStyle(fontSize: 12.5, color: Colors.grey),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.sort_rounded),
+                label: const Text('ترتيب مجموعات العملي والوقت الآن'),
+                onPressed: _showPracticalGroupOrderDialog,
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        _sectionCard(
+          title: '📅 إضافة محاضرة إلى الجدول',
+          children: [
+            DropdownButtonFormField<String>(
+              value: _schDay,
+              decoration: const InputDecoration(labelText: 'اليوم', border: OutlineInputBorder()),
+              items: ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']
+                  .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _schDay = v);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(controller: _schSlotCtrl, decoration: const InputDecoration(labelText: 'ترتيب المحاضرة أو رمز المجموعة (A/B/C/D)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _schTimeCtrl, decoration: const InputDecoration(labelText: 'الوقت', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _schSubCtrl, decoration: const InputDecoration(labelText: 'اسم المادة', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _schHallCtrl, decoration: const InputDecoration(labelText: 'القاعة', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _schDocCtrl, decoration: const InputDecoration(labelText: 'اسم الدكتور', border: OutlineInputBorder())),
+            const SizedBox(height: 10),
+            _scopeBadgeOrSelector(),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                icon: const Icon(Icons.add_task_rounded),
+                label: const Text('إضافة للجدول'),
+                onPressed: () async {
+                  if (_schSubCtrl.text.trim().isEmpty) return;
+                  await Supabase.instance.client.from('schedules').insert({
+                    'day_name': _schDay,
+                    'slot_label': _schSlotCtrl.text.trim(),
+                    'time_range': _schTimeCtrl.text.trim(),
+                    'subject_name': _schSubCtrl.text.trim(),
+                    'hall': _schHallCtrl.text.trim(),
+                    'doctor_name': _schDocCtrl.text.trim(),
+                    'target_gender': _targetScope,
+                  });
+                  _schSubCtrl.clear();
+                  _snack('✅ تمت إضافة المحاضرة إلى الجدول');
+                },
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        // كشف الحضور المحلي + توحيد الكشف بين المشرفين + التصدير لـ Excel
+        _sectionCard(
+          title: '✅ كشوف الحضور المحلية وتوحيد الجلسات (أوفلاين 100%)',
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.merge_type_rounded, size: 18),
+                    label: const Text('دمج كشف مشرف', style: TextStyle(fontSize: 12)),
+                    onPressed: _showMergeSupervisorDialog,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                    icon: const Icon(Icons.copy_all_rounded, size: 18),
+                    label: const Text('نسخ لـ Excel', style: TextStyle(fontSize: 12)),
+                    onPressed: () async {
+                      if (_localOfflineSessions.isEmpty) {
+                        _snack('لا توجد جلسات حضور محلية بعد', error: true);
+                        return;
+                      }
+                      final lastKey = _localOfflineSessions.keys.last;
+                      final formatted = await OfflineAttendanceService.instance.formatUnifiedSheetForDoctor(lastKey);
+                      await Clipboard.setData(ClipboardData(text: formatted));
+                      _snack('✅ تم نسخ الكشف الموحد بصيغة جاهزة لـ Excel');
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_localOfflineSessions.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('لا توجد سجلات حضور محلية مسجلة حالياً.', style: TextStyle(color: Colors.grey)),
+              )
+            else
+              ..._localOfflineSessions.entries.map((entry) {
+                final session = Map<String, dynamic>.from(entry.value as Map);
+                final attendees = Map<String, dynamic>.from(session['attendees'] as Map? ?? {});
+                return ListTile(
+                  leading: const Icon(Icons.fact_check_rounded, color: Colors.green),
+                  title: Text((session['subject_name'] ?? entry.key).toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
+                  subtitle: Text('عدد الحضور: ${attendees.length} طالب • محلي 100%'),
+                  trailing: IconButton(
+                    tooltip: 'مشاركة حزمة الجلسة للدمج',
+                    icon: const Icon(Icons.share_rounded, color: AppPrefs.pharmaPrimary),
+                    onPressed: () async {
+                      final pkg = await OfflineAttendanceService.instance.exportSessionPackageForMerge(entry.key);
+                      await Clipboard.setData(ClipboardData(text: pkg));
+                      _snack('✅ تم نسخ حزمة الجلسة لمشاركتها مع المشرف الآخر');
+                    },
+                  ),
+                );
+              }),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showPracticalGroupOrderDialog() async {
+    final groups = ['A', 'B', 'C', 'D'];
+    String selectedDay = 'السبت';
+    String duration = 'ساعة (60 دقيقة)';
+    final subCtrl = TextEditingController();
+    final hallCtrl = TextEditingController();
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('ترتيب مجموعات العملي ومدة المحاضرة'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: selectedDay,
+                    decoration: const InputDecoration(labelText: 'اليوم'),
+                    items: ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']
+                        .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => selectedDay = v!),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: duration,
+                    decoration: const InputDecoration(labelText: 'مدة كل مجموعة'),
+                    items: ['ساعة (60 دقيقة)', 'ساعة ونصف (90 دقيقة)', 'ساعتين (120 دقيقة)']
+                        .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => duration = v!),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(controller: subCtrl, decoration: const InputDecoration(labelText: 'اسم مادة العملي')),
+                  const SizedBox(height: 8),
+                  TextField(controller: hallCtrl, decoration: const InputDecoration(labelText: 'المعمل / القاعة')),
+                  const SizedBox(height: 10),
+                  const Text('اضغط بالأسهم لتغيير ترتيب المجموعات:', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  ...List.generate(groups.length, (i) {
+                    return ListTile(
+                      dense: true,
+                      title: Text('الفترة ${i + 1}: مجموعة ${groups[i]} ($duration)'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (i > 0)
+                            IconButton(
+                              icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                              onPressed: () {
+                                setDlg(() {
+                                  final tmp = groups[i - 1];
+                                  groups[i - 1] = groups[i];
+                                  groups[i] = tmp;
+                                });
+                              },
+                            ),
+                          if (i < groups.length - 1)
+                            IconButton(
+                              icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                              onPressed: () {
+                                setDlg(() {
+                                  final tmp = groups[i + 1];
+                                  groups[i + 1] = groups[i];
+                                  groups[i] = tmp;
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+              ElevatedButton(
+                onPressed: () async {
+                  for (int i = 0; i < groups.length; i++) {
+                    await Supabase.instance.client.from('schedules').insert({
+                      'day_name': selectedDay,
+                      'slot_label': 'مجموعة ${groups[i]} (الفترة ${i + 1})',
+                      'time_range': duration,
+                      'subject_name': subCtrl.text.trim().isEmpty ? 'معمل عملي' : subCtrl.text.trim(),
+                      'hall': hallCtrl.text.trim(),
+                      'target_gender': _targetScope,
+                    });
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _snack('✅ تم حفظ ترتيب مجموعات العملي في الجدول');
+                },
+                child: const Text('حفظ الترتيب'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMergeSupervisorDialog() async {
+    final jsonCtrl = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('توحيد كشف الجلسة (دمج كشف مشرف آخر)'),
+          content: TextField(
+            controller: jsonCtrl,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              hintText: 'الصق هنا كود حزمة الجلسة المنسوخة من هاتف المشرف الآخر...',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: () async {
+                try {
+                  final added = await OfflineAttendanceService.instance
+                      .mergeSupervisorSessionPayload(jsonCtrl.text.trim());
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _snack('✅ تم دمج الكشف بنجاح (أُضيف $added طالب دون تكرار)');
+                  _loadAdminData();
+                } catch (_) {
+                  _snack('❌ صيغة حزمة الجلسة غير صالحة', error: true);
+                }
+              },
+              child: const Text('دمج وتوحيد الآن'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 5. تبويب استفسارات المساعد الذكي
+  Widget _buildSmartAssistantTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _sectionCard(
+          title: _isVipPanel
+              ? '🤖 استفسارات المساعد الذكي (جميع الشطرين)'
+              : (widget.panelType == 'female'
+                  ? '🤖 استفسارات المساعد الذكي (شطر الطالبات)'
+                  : '🤖 استفسارات المساعد الذكي (شطر الطلاب)'),
+          children: [
+            if (_inquiries.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('لا توجد استفسارات واردة حالياً.', style: TextStyle(color: Colors.grey)),
+              )
+            else
+              ..._inquiries.map((inq) {
+                final replyCtrl = TextEditingController(text: (inq['admin_reply'] ?? '').toString());
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${inq['student_name']} (${inq['student_id']})',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: AppPrefs.pharmaPrimary),
+                        ),
+                        const SizedBox(height: 6),
+                        Text((inq['question_text'] ?? '').toString(), style: const TextStyle(fontSize: 14)),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: replyCtrl,
+                                decoration: const InputDecoration(
+                                  hintText: 'اكتب رد المشرف على الاستفسار...',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                              icon: const Icon(Icons.reply_rounded, size: 18),
+                              label: const Text('رد'),
+                              onPressed: () async {
+                                await Supabase.instance.client.from('assistant_inquiries').update({
+                                  'admin_reply': replyCtrl.text.trim(),
+                                  'status': 'answered',
+                                }).eq('id', inq['id']);
+                                _snack('✅ تم إرسال الرد للطالب');
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// 6. تبويب التحديث والدعم والأجهزة (حصري لـ VIP فقط)
+  Widget _buildVipSystemTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // شعار الترويسة PNG
+        _sectionCard(
+          title: '🎨 شعار الترويسة المطبوع في وسط الشاشة الرئيسية',
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                    icon: const Icon(Icons.upload_rounded),
+                    label: const Text('اختيار ورفع شعار جديد (PNG شفاف)'),
+                    onPressed: () async {
+                      final url = await _pickAndUploadToStorage('branding', ['png']);
+                      if (url != null) {
+                        await _upsertAppSetting('header_logo_url', url);
+                        _snack('✅ تم تحديث شعار الترويسة لجميع الطلاب');
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: () async {
+                    await _upsertAppSetting('header_logo_url', '');
+                    _snack('تمت استعادة الشعار الافتراضي');
+                  },
+                  child: const Text('افتراضي'),
+                ),
+              ],
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        // إدارة تحديثات البرنامج (التحديث الداخلي Snaptube)
+        _sectionCard(
+          title: '🚀 إدارة تحديثات البرنامج (التحديث الداخلي)',
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(controller: _latestVerCtrl, decoration: const InputDecoration(labelText: 'أحدث إصدار متاح', border: OutlineInputBorder())),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(controller: _minVerCtrl, decoration: const InputDecoration(labelText: 'الحد الأدنى الإجباري', border: OutlineInputBorder())),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(controller: _pracDurCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'مدة تحضير العملي بالدقائق', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _apkUrlCtrl, decoration: const InputDecoration(labelText: 'رابط تحميل التحديث المباشر (APK)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _releaseNotesCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'ملاحظات وما الجديد في هذا التحديث', border: OutlineInputBorder())),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                icon: const Icon(Icons.system_update_alt_rounded),
+                label: const Text('حفظ إعدادات التحديث'),
+                onPressed: () async {
+                  await _upsertAppSetting('latest_version', _latestVerCtrl.text.trim());
+                  await _upsertAppSetting('min_required_version', _minVerCtrl.text.trim());
+                  await _upsertAppSetting('practical_duration_minutes', _pracDurCtrl.text.trim());
+                  await _upsertAppSetting('apk_download_url', _apkUrlCtrl.text.trim());
+                  await _upsertAppSetting('release_notes', _releaseNotesCtrl.text.trim());
+                  _snack('✅ تم حفظ إعدادات التحديث الداخلي');
+                },
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        // إدارة النغمات والخلفيات والخطوط المخصصة للدفعة
+        _sectionCard(
+          title: '🎵 إدارة نغمات الإشعارات، الخلفيات، والخطوط المخصصة',
+          children: [
+            // إضافة نغمة
+            const Text('إضافة نغمة إشعارات جديدة للدفعة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _toneNameCtrl, decoration: const InputDecoration(labelText: 'اسم النغمة', border: OutlineInputBorder(), isDense: true))),
+                const SizedBox(width: 6),
+                ElevatedButton(
+                  onPressed: () async {
+                    final url = await _pickAndUploadToStorage('ringtones', ['mp3', 'ogg', 'wav', 'm4a']);
+                    if (url != null && _toneNameCtrl.text.trim().isNotEmpty) {
+                      final list = List<Map<String, dynamic>>.from(AppPrefs.customCloudRingtones);
+                      list.add({'id': DateTime.now().millisecondsSinceEpoch, 'name': _toneNameCtrl.text.trim(), 'url': url});
+                      await _upsertAppSetting('custom_ringtones', jsonEncode(list));
+                      await AppPrefs.updateCloudAssets(ringtones: list);
+                      _toneNameCtrl.clear();
+                      _snack('✅ تمت إضافة النغمة لإعدادات الطلاب');
+                      setState(() {});
+                    }
+                  },
+                  child: const Text('رفع نغمة'),
+                ),
+              ],
+            ),
+            const Divider(height: 22),
+
+            // إضافة خلفية
+            const Text('إضافة خلفية جديدة لإعدادات الطلاب:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _wpNameCtrl, decoration: const InputDecoration(labelText: 'اسم الخلفية', border: OutlineInputBorder(), isDense: true))),
+                const SizedBox(width: 6),
+                ElevatedButton(
+                  onPressed: () async {
+                    final url = await _pickAndUploadToStorage('wallpapers', ['png', 'jpg', 'jpeg', 'webp']);
+                    if (url != null) {
+                      final list = List<Map<String, dynamic>>.from(AppPrefs.customCloudWallpapers);
+                      list.add({
+                        'id': DateTime.now().millisecondsSinceEpoch,
+                        'name': _wpNameCtrl.text.trim().isEmpty ? 'خلفية الدفعة' : _wpNameCtrl.text.trim(),
+                        'url': url,
+                      });
+                      await _upsertAppSetting('custom_wallpapers', jsonEncode(list));
+                      await AppPrefs.updateCloudAssets(wallpapers: list);
+                      _wpNameCtrl.clear();
+                      _snack('✅ تمت إضافة الخلفية بنجاح');
+                      setState(() {});
+                    }
+                  },
+                  child: const Text('رفع خلفية'),
+                ),
+              ],
+            ),
+            const Divider(height: 22),
+
+            // إضافة خط Word (.ttf / .otf)
+            const Text('إضافة خط مخصص (.ttf / .otf مثل خطوط Word):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _fontNameCtrl, decoration: const InputDecoration(labelText: 'اسم الخط الظاهر للطلاب', border: OutlineInputBorder(), isDense: true))),
+                const SizedBox(width: 6),
+                ElevatedButton(
+                  onPressed: () async {
+                    final url = await _pickAndUploadToStorage('fonts', ['ttf', 'otf']);
+                    if (url != null && _fontNameCtrl.text.trim().isNotEmpty) {
+                      final list = List<Map<String, dynamic>>.from(AppPrefs.customCloudFonts);
+                      list.add({'id': DateTime.now().millisecondsSinceEpoch, 'name': _fontNameCtrl.text.trim(), 'url': url});
+                      await _upsertAppSetting('custom_fonts', jsonEncode(list));
+                      await AppPrefs.updateCloudAssets(fonts: list);
+                      _fontNameCtrl.clear();
+                      _snack('✅ تم رفع الخط وإتاحته في إعدادات الخطوط');
+                      setState(() {});
+                    }
+                  },
+                  child: const Text('رفع خط'),
+                ),
+              ],
+            ),
+            const Divider(height: 22),
+
+            // المستوى النشط والأذكار
+            TextField(controller: _activeLevelCtrl, decoration: const InputDecoration(labelText: 'اسم المستوى والفصل الدراسي النشط', border: OutlineInputBorder(), isDense: true)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: TextField(controller: _dhikrTextCtrl, decoration: const InputDecoration(labelText: 'إضافة ذكر أو دعاء للتنبيه الدوري', border: OutlineInputBorder(), isDense: true))),
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  onPressed: () async {
+                    await _upsertAppSetting('active_level_label', _activeLevelCtrl.text.trim());
+                    if (_dhikrTextCtrl.text.trim().isNotEmpty) {
+                      NotificationService.customDhikrList.add(_dhikrTextCtrl.text.trim());
+                      final serialized = NotificationService.customDhikrList.map((t) => {'text': t}).toList();
+                      await _upsertAppSetting('custom_dhikr_list', jsonEncode(serialized));
+                      _dhikrTextCtrl.clear();
+                    }
+                    _snack('✅ تم تحديث المستوى وباقة الأذكار');
+                  },
+                  child: const Text('حفظ'),
+                ),
+              ],
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        // فك ارتباط هاتف طالب (محمي بكلمة مرور + يمنع فك ارتباط أي مشرف/ة)
+        _sectionCard(
+          title: '📱 فك ارتباط هاتف طالب (محمي بكلمة مرور)',
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _unbindSearchCtrl,
+                    decoration: const InputDecoration(labelText: 'رقم القيد أو اسم الطالب', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                  onPressed: () async {
+                    final q = _unbindSearchCtrl.text.trim();
+                    if (q.isEmpty) return;
+                    final res = await Supabase.instance.client
+                        .from('students')
+                        .select()
+                        .or('student_id.eq.$q,full_name.ilike.%$q%')
+                        .limit(1)
+                        .maybeSingle();
+                    setState(() => _foundStudentForUnbind = res);
+                    if (res == null) {
+                      _snack('لم يتم العثور على طالب مطابق', error: true);
+                    }
+                  },
+                  child: const Text('بحث'),
+                ),
+              ],
+            ),
+            if (_foundStudentForUnbind != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.grey.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_foundStudentForUnbind!['full_name'] ?? _foundStudentForUnbind!['name'] ?? ''}',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                    Text('رقم القيد: ${_foundStudentForUnbind!['student_id']}'),
+                    const SizedBox(height: 10),
+                    if (_foundStudentForUnbind!['is_admin'] == true ||
+                        _foundStudentForUnbind!['is_vip_admin'] == true)
+                      const Text(
+                        '⛔ حساب مشرف/ة محمي: لا يمكن فك ارتباط أي مشرف أو مشرفة من هذه الواجهة.',
+                        style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 12.5),
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+                          icon: const Icon(Icons.lock_open_rounded),
+                          label: const Text('فك ارتباط الجهاز (يتطلب كلمة المرور)'),
+                          onPressed: () => _confirmPasswordAndUnbindStudent(_foundStudentForUnbind!),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+
+        const SizedBox(height: 14),
+        // إضافة عنصر لدليل المناديب والروابط
+        _sectionCard(
+          title: '🔗 إضافة عنصر لدليل المناديب والروابط',
+          children: [
+            TextField(controller: _dirTitleCtrl, decoration: const InputDecoration(labelText: 'العنوان (مثلاً: مندوب مادة العقاقير / رابط القناة)', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _dirValCtrl, decoration: const InputDecoration(labelText: 'الرقم أو الرابط', border: OutlineInputBorder())),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: _dirType,
+              decoration: const InputDecoration(labelText: 'النوع', border: OutlineInputBorder()),
+              items: const [
+                DropdownMenuItem(value: 'رابط', child: Text('رابط إلكتروني')),
+                DropdownMenuItem(value: 'هاتف', child: Text('رقم تواصل')),
+              ],
+              onChanged: (v) => setState(() => _dirType = v!),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              value: _dirGender,
+              decoration: const InputDecoration(labelText: 'يظهر لـ', border: OutlineInputBorder()),
+              items: const [
+                DropdownMenuItem(value: 'all', child: Text('الجميع (طلاب وطالبات)')),
+                DropdownMenuItem(value: 'male', child: Text('شطر الطلاب فقط')),
+                DropdownMenuItem(value: 'female', child: Text('شطر الطالبات فقط')),
+              ],
+              onChanged: (v) => setState(() => _dirGender = v!),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.add_link_rounded),
+                label: const Text('إضافة إلى الدليل'),
+                onPressed: () async {
+                  if (_dirTitleCtrl.text.trim().isEmpty || _dirValCtrl.text.trim().isEmpty) return;
+                  _directoryItems.add({
+                    'title': _dirTitleCtrl.text.trim(),
+                    'value': _dirValCtrl.text.trim(),
+                    'type': _dirType,
+                    'target_gender': _dirGender,
+                  });
+                  await _upsertAppSetting('batch_directory', jsonEncode(_directoryItems));
+                  _dirTitleCtrl.clear();
+                  _dirValCtrl.clear();
+                  _snack('✅ تمت الإضافة إلى دليل الطلاب والروابط');
+                  setState(() {});
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _confirmPasswordAndUnbindStudent(Map<String, dynamic> student) async {
+    // حماية إضافية: منع فك ارتباط أي مشرف/ة
+    if (student['is_admin'] == true || student['is_vip_admin'] == true) {
+      _snack('⛔ لا يمكن فك ارتباط حساب مشرف أو مشرفة.', error: true);
+      return;
+    }
+
+    String expectedPass = '3900VIP';
+    try {
+      final row = await Supabase.instance.client
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'unbind_password')
+          .maybeSingle();
+      final dbPass = (row?['value'] ?? '').toString().trim();
+      if (dbPass.isNotEmpty) expectedPass = dbPass;
+    } catch (_) {}
+
+    if (!mounted) return;
+    final passCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تأكيد كلمة مرور فك الارتباط'),
+          content: TextField(
+            controller: passCtrl,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'أدخل كلمة المرور الخاصة بفك ارتباط الأجهزة',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+              onPressed: () {
+                if (passCtrl.text.trim() == expectedPass) {
+                  Navigator.pop(ctx, true);
+                } else {
+                  _snack('❌ كلمة مرور فك الارتباط غير صحيحة', error: true);
+                }
+              },
+              child: const Text('فك الارتباط الآن'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (ok == true) {
+      await Supabase.instance.client
+          .from('students')
+          .update({'device_id': null})
+          .eq('student_id', student['student_id']);
+      setState(() => _foundStudentForUnbind = null);
+      _snack('✅ تم فك ارتباط هاتف الطالب بنجاح');
+    }
+  }
+
+  Widget _sectionCard({required String title, required List<Widget> children}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? AppPrefs.darkCardBg : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(isDark ? 0.2 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppPrefs.pharmaPrimary)),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
     );
   }
 }

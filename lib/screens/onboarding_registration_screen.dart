@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../app_prefs.dart';
 
 class OnboardingRegistrationScreen extends StatefulWidget {
   final VoidCallback onCompleted;
@@ -39,6 +41,9 @@ class _OnboardingRegistrationScreenState
   bool _enableAppLock = false;
   String _selectedPracticalGroup = 'A';
 
+  String _customAboutBio =
+      'بُني هذا التطبيق بجهود متواصلة وساعات طويلة من العمل والحرص ليكون عوناً حقيقياً لكم في مسيرتكم الدراسية في دفعة 39 صيدلة (صناع الدواء)، ولتسهيل الوصول إلى المحاضرات والجداول والتكاليف والتحضير والمراجعة في كل وقت.\nلا تنسونا من الدعاء بارك الله فيكم.';
+
   final List _esIntroSlides = [
     {
       'icon': Icons.medication_liquid_rounded,
@@ -59,6 +64,33 @@ class _OnboardingRegistrationScreenState
           'حمّل ملفاتك ومراجعك وصدّر أرشيف مستواك الدراسي كاملاً لتبقى موادك متاحة دائماً في كل الأعوام.',
     },
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDynamicBio();
+  }
+
+  Future<void> _loadDynamicBio() async {
+    try {
+      final row = await Supabase.instance.client
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'login_about_info')
+          .maybeSingle();
+      final val = (row?['value'] ?? '').toString().trim();
+      if (val.isNotEmpty && mounted) {
+        try {
+          final parsed = jsonDecode(val);
+          if (parsed is Map && (parsed['bio'] ?? '').toString().isNotEmpty) {
+            setState(() => _customAboutBio = parsed['bio'].toString());
+          }
+        } catch (_) {
+          setState(() => _customAboutBio = val);
+        }
+      }
+    } catch (_) {}
+  }
 
   String _normalizeArabicName(String input) {
     return input
@@ -86,11 +118,10 @@ class _OnboardingRegistrationScreenState
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Row(
             children: [
-              Icon(Icons.verified_user_rounded, color: Color(0xFF1565C0)),
+              Icon(Icons.verified_user_rounded, color: AppPrefs.pharmaPrimary),
               SizedBox(width: 8),
               Text('الأذونات المطلوبة للتطبيق'),
             ],
@@ -134,7 +165,7 @@ class _OnboardingRegistrationScreenState
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1565C0),
+                backgroundColor: AppPrefs.pharmaPrimary,
                 foregroundColor: Colors.white,
               ),
               child: const Text('السماح والمتابعة'),
@@ -154,9 +185,7 @@ class _OnboardingRegistrationScreenState
         Permission.storage,
       ].request();
 
-      setState(() {
-        _acceptedTerms = true;
-      });
+      setState(() => _acceptedTerms = true);
     }
   }
 
@@ -281,8 +310,7 @@ class _OnboardingRegistrationScreenState
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           title: const Text('تأكيد ملكية الحساب'),
           content: Text(
             'هل أنت متأكد أن هذا الحساب ($studentName) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
@@ -342,10 +370,12 @@ class _OnboardingRegistrationScreenState
         'is_vip_admin', _matchedStudent!['is_vip_admin'] == true);
     await prefs.setString('university_email', fullUniEmail);
     await prefs.setString('practical_group', _selectedPracticalGroup);
-    await prefs.setBool('dark_mode', _isDarkMode);
-    await prefs.setString('app_language', _selectedLanguage);
-    await prefs.setBool('app_lock_enabled', _enableAppLock);
-    await prefs.setBool('show_first_time_tutorial', true);
+
+    await AppPrefs.setThemePreset(_isDarkMode ? 'dark' : 'light');
+    await AppPrefs.setLang(_selectedLanguage);
+    if (_enableAppLock) {
+      await AppPrefs.setAppLockConfig(lockType: 'biometric');
+    }
 
     setState(() => _isVerifying = false);
     widget.onCompleted();
@@ -386,7 +416,7 @@ class _OnboardingRegistrationScreenState
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFFE3F2FD), Color(0xFFFFFFFF)],
+          colors: [Color(0xFFE0F2F1), Color(0xFFF4F8F7)],
         ),
       ),
       padding: const EdgeInsets.all(20),
@@ -406,13 +436,13 @@ class _OnboardingRegistrationScreenState
                     Container(
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1565C0).withOpacity(0.12),
+                        color: AppPrefs.pharmaPrimary.withOpacity(0.12),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
                         slide['icon'] as IconData,
                         size: 72,
-                        color: const Color(0xFF1565C0),
+                        color: AppPrefs.pharmaPrimary,
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -422,7 +452,7 @@ class _OnboardingRegistrationScreenState
                       style: const TextStyle(
                         fontSize: 21,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF0D47A1),
+                        color: Color(0xFF004D40),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -450,7 +480,7 @@ class _OnboardingRegistrationScreenState
                 height: 8,
                 decoration: BoxDecoration(
                   color: _introSlideIndex == i
-                      ? const Color(0xFF1565C0)
+                      ? AppPrefs.pharmaPrimary
                       : Colors.blueGrey.shade200,
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -465,42 +495,41 @@ class _OnboardingRegistrationScreenState
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.blue.shade100),
+                border: Border.all(color: Colors.teal.shade100),
               ),
-              child: const SingleChildScrollView(
+              child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'الشروط والأحكام وسياسة الاستخدام:',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
-                        color: Color(0xFF0D47A1),
+                        color: Color(0xFF004D40),
                       ),
                     ),
-                    SizedBox(height: 6),
-                    Text(
+                    const SizedBox(height: 6),
+                    const Text(
                       '''1. التطبيق مخصص حصرياً لطلاب وطالبات دفعة 39 صيدلة (صناع الدواء).
 2. يُربط الحساب بهاتف واحد فقط لضمان مصداقية التحضير وحماية المحتوى.
 3. يُمنع مشاركة الحسابات أو محاولة التلاعب بسجلات الحضور المحلية.
 4. البيانات الدراسية والمحاضرات محفوظة لدعم مسيرتكم التعليمية.''',
                       style: TextStyle(fontSize: 12.5, height: 1.5),
                     ),
-                    Divider(height: 20),
-                    Text(
+                    const Divider(height: 20),
+                    const Text(
                       'كلمة شكر وتقدير:',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13.5,
-                        color: Color(0xFF1565C0),
+                        color: AppPrefs.pharmaPrimary,
                       ),
                     ),
-                    SizedBox(height: 4),
+                    const SizedBox(height: 4),
                     Text(
-                      '''بُني هذا التطبيق بجهود متواصلة وساعات طويلة من العمل والحرص ليكون عوناً حقيقياً لكم في مسيرتكم الدراسية في دفعة 39 صيدلة (صناع الدواء)، ولتسهيل الوصول إلى المحاضرات والجداول والتكاليف والتحضير والمراجعة في كل وقت.
-لا تنسونا من الدعاء بارك الله فيكم.''',
-                      style: TextStyle(
+                      _customAboutBio,
+                      style: const TextStyle(
                         fontSize: 12.5,
                         height: 1.5,
                         fontWeight: FontWeight.w600,
@@ -526,10 +555,10 @@ class _OnboardingRegistrationScreenState
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: _acceptedTerms
-                          ? const Color(0xFF1565C0)
+                          ? AppPrefs.pharmaPrimary
                           : Colors.transparent,
                       border: Border.all(
-                        color: const Color(0xFF1565C0),
+                        color: AppPrefs.pharmaPrimary,
                         width: 2,
                       ),
                     ),
@@ -560,7 +589,7 @@ class _OnboardingRegistrationScreenState
                   ? () => setState(() => _currentPhaseStep = 1)
                   : null,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1565C0),
+                backgroundColor: AppPrefs.pharmaPrimary,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(25),
@@ -588,13 +617,13 @@ class _OnboardingRegistrationScreenState
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: const Color(0xFF1565C0).withOpacity(0.1),
+                color: AppPrefs.pharmaPrimary.withOpacity(0.1),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.account_circle_rounded,
                 size: 56,
-                color: Color(0xFF1565C0),
+                color: AppPrefs.pharmaPrimary,
               ),
             ),
           ),
@@ -691,7 +720,7 @@ class _OnboardingRegistrationScreenState
             child: ElevatedButton(
               onPressed: _isVerifying ? null : _verifyUniversityIdentity,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1565C0),
+                backgroundColor: AppPrefs.pharmaPrimary,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -738,11 +767,11 @@ class _OnboardingRegistrationScreenState
                 children: [
                   CircleAvatar(
                     radius: 36,
-                    backgroundColor: const Color(0xFF1565C0).withOpacity(0.15),
+                    backgroundColor: AppPrefs.pharmaPrimary.withOpacity(0.15),
                     child: Icon(
                       isFemale ? Icons.face_3_rounded : Icons.face_rounded,
                       size: 40,
-                      color: const Color(0xFF1565C0),
+                      color: AppPrefs.pharmaPrimary,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -762,7 +791,7 @@ class _OnboardingRegistrationScreenState
                   const Text(
                     'الدفعة 39 — صيدلة (صناع الدواء)',
                     style: TextStyle(
-                      color: Color(0xFF1565C0),
+                      color: AppPrefs.pharmaPrimary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -784,7 +813,7 @@ class _OnboardingRegistrationScreenState
                         suffixText: '@su.edu.ye',
                         suffixStyle: const TextStyle(
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF1565C0),
+                          color: AppPrefs.pharmaPrimary,
                         ),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -802,7 +831,7 @@ class _OnboardingRegistrationScreenState
             child: ElevatedButton(
               onPressed: _confirmAccountOwnership,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1565C0),
+                backgroundColor: AppPrefs.pharmaPrimary,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -886,7 +915,7 @@ class _OnboardingRegistrationScreenState
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1565C0),
+                backgroundColor: AppPrefs.pharmaPrimary,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -918,7 +947,7 @@ class _PermissionRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: const Color(0xFF1565C0)),
+          Icon(icon, size: 20, color: AppPrefs.pharmaPrimary),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
