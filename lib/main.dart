@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -87,7 +86,6 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
     final navCtx = NotificationService.navigatorKey.currentContext;
     if (navCtx == null) return;
 
-    // 1. التحقق من قفل التطبيق إن كان مفعلاً
     if (_isLoggedIn && !_appUnlocked && AppPrefs.appLockType != 'none') {
       final ok = await AppLockVerifier.verifyUserLock(navCtx);
       if (mounted && ok) {
@@ -95,19 +93,25 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
       }
     }
 
-    // 2. فحص التحديث الإجباري الداخلي (نموذج Snaptube)
     try {
       final rows = await Supabase.instance.client
           .from('app_settings')
           .select('key, value')
-          .inFilter('key', ['latest_version', 'min_required_version', 'apk_download_url', 'release_notes']);
+          .inFilter('key', [
+            'latest_version',
+            'min_required_version',
+            'apk_download_url',
+            'release_notes',
+          ]);
       final Map<String, String> map = {
-        for (final r in rows) (r['key'] ?? '').toString(): (r['value'] ?? '').toString()
+        for (final r in rows)
+          (r['key'] ?? '').toString(): (r['value'] ?? '').toString()
       };
       final minVer = map['min_required_version'] ?? '';
       final latestVer = map['latest_version'] ?? '';
       final apkUrl = map['apk_download_url'] ?? '';
-      final notes = map['release_notes'] ?? 'يتوفر تحديث إجباري جديد لتطبيق صناع الدواء.';
+      final notes = map['release_notes'] ??
+          'يتوفر تحديث إجباري جديد لتطبيق صناع الدواء.';
 
       if (apkUrl.isNotEmpty && _isVersionLower(_currentAppVersion, minVer)) {
         final ctx = NotificationService.navigatorKey.currentContext;
@@ -120,8 +124,10 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
 
   bool _isVersionLower(String current, String minReq) {
     if (minReq.trim().isEmpty) return false;
-    final cParts = current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final mParts = minReq.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final cParts =
+        current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final mParts =
+        minReq.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     for (int i = 0; i < 3; i++) {
       final c = i < cParts.length ? cParts[i] : 0;
       final m = i < mParts.length ? mParts[i] : 0;
@@ -147,7 +153,8 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
         builder: (ctx, setDlg) => Directionality(
           textDirection: TextDirection.rtl,
           child: AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(22)),
             title: Text('تحديث إجباري جديد (v$targetVer)'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -156,9 +163,11 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
                 Text(notes),
                 if (downloading) ...[
                   const SizedBox(height: 16),
-                  LinearProgressIndicator(value: progress, color: AppPrefs.pharmaPrimary),
+                  LinearProgressIndicator(
+                      value: progress, color: AppPrefs.pharmaPrimary),
                   const SizedBox(height: 6),
-                  Text('جاري التحميل داخل التطبيق: ${(progress * 100).round()}%'),
+                  Text(
+                      'جاري التحميل داخل التطبيق: ${(progress * 100).round()}%'),
                 ],
               ],
             ),
@@ -173,12 +182,13 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
                   label: const Text('تحديث الآن'),
                   onPressed: () async {
                     setDlg(() => downloading = true);
-                    final client = http.Client();
+                    final client = HttpClient();
                     try {
                       final req = await client.getUrl(Uri.parse(apkUrl));
                       final resp = await req.close();
                       final dir = await getTemporaryDirectory();
-                      final file = File('${dir.path}/Sonaa-AlDawa-v$targetVer.apk');
+                      final file = File(
+                          '${dir.path}/Sonaa-AlDawa-v$targetVer.apk');
                       final sink = file.openWrite();
                       final total = resp.contentLength;
                       int rec = 0;
@@ -186,12 +196,14 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
                         sink.add(chunk);
                         rec += chunk.length;
                         if (total > 0) {
-                          setDlg(() => progress = (rec / total).clamp(0.02, 0.99));
+                          setDlg(() =>
+                              progress = (rec / total).clamp(0.02, 0.99));
                         }
                       }
                       await sink.flush();
                       await sink.close();
-                      await Share.shareXFiles([XFile(file.path)], text: 'تثبيت تحديث صناع الدواء v$targetVer');
+                      await Share.shareXFiles([XFile(file.path)],
+                          text: 'تثبيت تحديث صناع الدواء v$targetVer');
                     } catch (_) {
                       setDlg(() => downloading = false);
                     } finally {
@@ -329,10 +341,12 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
                     )
                   : Builder(
                       builder: (innerContext) => HomeScreen(
-                        onOpenAdminPanel: () => _openAdminPanel(innerContext),
+                        onOpenAdminPanel: () =>
+                            _openAdminPanel(innerContext),
                         onOpenUnifiedAttendance: () =>
                             _openUnifiedAttendance(innerContext),
-                        onOpenAdminRadar: () => _openAdminRadar(innerContext),
+                        onOpenAdminRadar: () =>
+                            _openAdminRadar(innerContext),
                       ),
                     ),
         );
