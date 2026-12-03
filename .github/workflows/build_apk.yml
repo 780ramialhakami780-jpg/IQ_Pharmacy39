@@ -3,8 +3,6 @@ name: Build Sonaa Al-Dawa Release APK
 on:
   push:
     branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK (v2.0.0)
+    name: Build & Publish Auto-Versioned APK
     runs-on: ubuntu-latest
 
     steps:
@@ -31,10 +29,57 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Configure Android Platform, Icon, Name, Signing and Desugaring
+      - name: Calculate Next Semantic Version (v1.5.0, v1.6.0...)
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 << 'EOF'
+          import os, re, json, urllib.request
+
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          url = f"https://api.github.com/repos/{repo}/releases"
+          req = urllib.request.Request(url, headers={
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json"
+          })
+
+          max_minor = 4  # البداية بعد v1.4.0 لتصبح v1.5.0 ثم v1.6.0...
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  releases = json.loads(resp.read().decode("utf-8"))
+                  for rel in releases:
+                      tag = rel.get("tag_name", "")
+                      m = re.match(r'^v?1\.(\d+)\.0$', tag.strip())
+                      if m:
+                          minor = int(m.group(1))
+                          if minor > max_minor:
+                              max_minor = minor
+          except Exception as e:
+              print("Fallback version detection:", e)
+
+          next_minor = max_minor + 1
+          next_ver = f"1.{next_minor}.0"
+          build_code = 10 + next_minor
+
+          with open("pubspec.yaml", "r", encoding="utf-8") as f:
+              pub = f.read()
+          pub = re.sub(r'version:\s*[^\s]+', f'version: {next_ver}+{build_code}', pub)
+          with open("pubspec.yaml", "w", encoding="utf-8") as f:
+              f.write(pub)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"ver={next_ver}\n")
+              out.write(f"tag=v{next_ver}\n")
+          print(f"Next release version: v{next_ver}+{build_code}")
+          EOF
+
+      - name: Configure Android Platform, Package ID, Icon, Signing and Permissions
         run: |
           if [ ! -d "android" ]; then
-            flutter create --platforms=android --org com.sonaa.aldawa --project-name sonaa_aldawa_batch39 .
+            flutter create --platforms=android --project-name iq_pharmacy39 .
           fi
 
           if [ ! -f "android/app/sonaa-release.jks" ]; then
@@ -45,7 +90,6 @@ jobs:
           import os, re, shutil, glob, subprocess
           nl = chr(10)
 
-          # 1. البحث عن صورة الأيقونة وتحويلها إلى PNG قياسي بأمان تام
           repo_icons = (
               glob.glob("icon.png")
               + glob.glob("icon.jpg")
@@ -56,9 +100,9 @@ jobs:
               + glob.glob("*.png")
           )
           raw_icon = repo_icons[0] if repo_icons else None
-
           clean_icon = "/tmp/clean_ic_launcher.png"
           icon_ready = False
+
           if raw_icon and os.path.exists(raw_icon):
               try:
                   from PIL import Image
@@ -67,20 +111,9 @@ jobs:
                   icon_ready = True
               except Exception:
                   pass
-
               if not icon_ready:
-                  try:
-                      res = subprocess.run(["ffmpeg", "-y", "-i", raw_icon, clean_icon], capture_output=True)
-                      if res.returncode == 0 and os.path.exists(clean_icon):
-                          icon_ready = True
-                  except Exception:
-                      pass
-
-              if not icon_ready:
-                  with open(raw_icon, "rb") as f:
-                      sig = f.read(8)
-                  if sig == b'\x89PNG\r\n\x1a\n':
-                      shutil.copyfile(raw_icon, clean_icon)
+                  res = subprocess.run(["ffmpeg", "-y", "-i", raw_icon, clean_icon], capture_output=True)
+                  if res.returncode == 0 and os.path.exists(clean_icon):
                       icon_ready = True
 
           if icon_ready and os.path.exists(clean_icon):
@@ -90,7 +123,6 @@ jobs:
                   if os.path.isdir(mipmap_dir):
                       shutil.copyfile(clean_icon, os.path.join(mipmap_dir, "ic_launcher.png"))
 
-          # 2. تحديث AndroidManifest.xml (الاسم بالعربية + الأذونات)
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
@@ -99,6 +131,7 @@ jobs:
               perms = nl.join([
                   '<uses-permission android:name="android.permission.INTERNET"/>',
                   '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
+                  '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
                   '<uses-permission android:name="android.permission.BLUETOOTH"/>',
                   '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>',
                   '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>',
@@ -121,14 +154,12 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
-          # 3. تجاوز compileSdk 31 في مكتبات الإضافات
           root_kts = "android/build.gradle.kts"
-          root_groovy = "android/build.gradle"
           if os.path.exists(root_kts):
               with open(root_kts, "r", encoding="utf-8") as f:
                   rcontent = f.read()
               if 'project.name != "app"' not in rcontent:
-                  block = (
+                  rcontent += (
                       nl + 'subprojects {' + nl +
                       '    if (project.name != "app") {' + nl +
                       '        project.afterEvaluate {' + nl +
@@ -137,30 +168,10 @@ jobs:
                       '    }' + nl +
                       '}' + nl
                   )
-                  rcontent += block
                   with open(root_kts, "w", encoding="utf-8") as f:
                       f.write(rcontent)
-          elif os.path.exists(root_groovy):
-              with open(root_groovy, "r", encoding="utf-8") as f:
-                  rcontent = f.read()
-              if 'project.name != "app"' not in rcontent:
-                  block = (
-                      nl + 'subprojects {' + nl +
-                      '    if (project.name != "app") {' + nl +
-                      '        project.afterEvaluate { p ->' + nl +
-                      '            if (p.hasProperty("android")) { p.android.compileSdkVersion 36 }' + nl +
-                      '        }' + nl +
-                      '    }' + nl +
-                      '}' + nl
-                  )
-                  rcontent += block
-                  with open(root_groovy, "w", encoding="utf-8") as f:
-                      f.write(rcontent)
 
-          # 4. ضبط build.gradle.kts أو build.gradle بالتوقيع الصحيح
           kts_path = "android/app/build.gradle.kts"
-          groovy_path = "android/app/build.gradle"
-
           if os.path.exists(kts_path):
               with open(kts_path, "r", encoding="utf-8") as f:
                   content = f.read()
@@ -192,38 +203,6 @@ jobs:
                   content += nl + 'dependencies {' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + nl + '}' + nl
               with open(kts_path, "w", encoding="utf-8") as f:
                   f.write(content)
-
-          elif os.path.exists(groovy_path):
-              with open(groovy_path, "r", encoding="utf-8") as f:
-                  content = f.read()
-              content = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 36', content)
-              content = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 21', content)
-              content = re.sub(r'targetSdkVersion\s+flutter\.targetSdkVersion', 'targetSdkVersion 34', content)
-              if "coreLibraryDesugaringEnabled" not in content:
-                  content = content.replace("compileOptions {", "compileOptions {" + nl + "        coreLibraryDesugaringEnabled true")
-              signing_block = (
-                  '    signingConfigs {' + nl +
-                  '        release {' + nl +
-                  '            storeFile file("sonaa-release.jks")' + nl +
-                  '            storePassword "SonaaAlDawa39"' + nl +
-                  '            keyAlias "sonaa_key"' + nl +
-                  '            keyPassword "SonaaAlDawa39"' + nl +
-                  '        }' + nl +
-                  '    }' + nl
-              )
-              if "signingConfigs {" not in content:
-                  content = content.replace("buildTypes {", signing_block + nl + "    buildTypes {")
-                  content = re.sub(
-                      r'signingConfig\s+signingConfigs\.debug',
-                      'signingConfig signingConfigs.release' + nl +
-                      '            minifyEnabled false' + nl +
-                      '            shrinkResources false',
-                      content
-                  )
-              if "desugar_jdk_libs" not in content:
-                  content += nl + 'dependencies {' + nl + '    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"' + nl + '}' + nl
-              with open(groovy_path, "w", encoding="utf-8") as f:
-                  f.write(content)
           EOF
 
       - name: Install dependencies
@@ -234,23 +213,16 @@ jobs:
 
       - name: Rename and Verify APK Signature
         run: |
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
+          APK_NAME="Sonaa-AlDawa-${{ steps.version.outputs.tag }}.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "build/app/outputs/flutter-apk/$APK_NAME"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Sonaa-AlDawa-v2.0.0-APK
-          path: build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
-          retention-days: 30
+          "$APKSIGNER" verify --verbose "build/app/outputs/flutter-apk/$APK_NAME"
 
       - name: Publish APK to GitHub Releases
-        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: "صناع الدواء v2.0.0 (Build #${{ github.run_number }})"
-          body: "الإصدار الرسمي v2.0.0 من تطبيق دفعة 39 صيدلة (صناع الدواء) مع نظام التحضير الأوفلاين 100% والتخزين المحلي للملفات."
-          files: build/app/outputs/flutter-apk/Sonaa-AlDawa-v2.0.0.apk
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: "صناع الدواء ${{ steps.version.outputs.tag }}"
+          body: "تحديث تطبيق دفعة 39 صيدلة (صناع الدواء) — الإصدار ${{ steps.version.outputs.tag }}."
+          files: build/app/outputs/flutter-apk/Sonaa-AlDawa-${{ steps.version.outputs.tag }}.apk
           overwrite_files: true
