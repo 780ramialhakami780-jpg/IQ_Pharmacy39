@@ -2,7 +2,7 @@ name: iq_pharmacy39
 description: "تطبيق دفعة 39 صيدلة (صناع الدواء)"
 publish_to: 'none'
 
-version: 1.5.0+15
+version: 1.6.0+16
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -18,7 +18,9 @@ dependencies:
   http: ^1.2.2
 
   flutter_local_notifications: ^17.2.2
+  timezone: ^0.9.4
   permission_handler: ^11.3.1
+  audioplayers: ^6.1.0
 
   syncfusion_flutter_pdfviewer: ^27.1.58
   google_fonts: ^6.2.1
