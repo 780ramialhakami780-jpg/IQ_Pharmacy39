@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:local_auth/local_auth.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -28,7 +27,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _studentGender = 'male';
   String _uniEmail = '';
   String _practicalGroup = 'A';
+  String _roleLabel = '';
+  String _avatarPath = '';
   String _lastSync = 'الآن';
+
+  bool _isSearching = false;
+  String _searchQuery = '';
+  final TextEditingController _searchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -36,8 +41,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadAccountInfo();
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadAccountInfo() async {
     final prefs = await SharedPreferences.getInstance();
+    final isAdmin = prefs.getBool('is_admin') ?? false;
+    final isVip = prefs.getBool('is_vip_admin') ?? false;
     if (!mounted) return;
     setState(() {
       _studentName = prefs.getString('student_name') ?? 'طالب صناع الدواء';
@@ -45,11 +58,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _studentGender = prefs.getString('student_gender') ?? 'male';
       _uniEmail = prefs.getString('university_email') ?? '';
       _practicalGroup = prefs.getString('practical_group') ?? 'A';
+      _avatarPath = prefs.getString('student_avatar_path') ?? '';
       _lastSync = prefs.getString('last_sync_label') ?? 'متزامن';
+      if (isVip) {
+        _roleLabel = AppPrefs.tr('إدارة VIP / مطور التطبيق', 'VIP Admin / Developer');
+      } else if (isAdmin) {
+        _roleLabel = AppPrefs.tr('مشرف / مندوب الدفعة', 'Batch Admin / Representative');
+      } else {
+        _roleLabel = AppPrefs.tr('طالب / طالبة — دفعة 39', 'Student — Batch 39');
+      }
     });
   }
 
   Widget _samsungGroupCard(BuildContext context, List<Widget> children) {
+    if (children.isEmpty) return const SizedBox.shrink();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -89,6 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    Widget? trailingBadge,
   }) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -111,169 +134,325 @@ class _SettingsScreenState extends State<SettingsScreen> {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 12, color: Colors.grey),
       ),
-      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+      trailing: trailingBadge ??
+          Icon(
+            AppPrefs.isEnglish
+                ? Icons.chevron_right_rounded
+                : Icons.chevron_left_rounded,
+            color: Colors.grey,
+          ),
       onTap: onTap,
     );
+  }
+
+  bool _matchesSearch(String ar, String en, String subAr, String subEn) {
+    if (_searchQuery.isEmpty) return true;
+    final q = _searchQuery.toLowerCase();
+    return ar.toLowerCase().contains(q) ||
+        en.toLowerCase().contains(q) ||
+        subAr.toLowerCase().contains(q) ||
+        subEn.toLowerCase().contains(q);
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasAvatar = _avatarPath.isNotEmpty && File(_avatarPath).existsSync();
 
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
+        // قائمة عناصر الإعدادات مع دعم البحث المصغر
+        final List<Widget> notificationsGroup = [
+          if (_matchesSearch(
+            'الإشعارات',
+            'Notifications',
+            'إشعارات الدفعة، التكاليف، الاهتزاز، والأذكار',
+            'Batch, assignments, vibration & reminders',
+          ))
+            _samsungNavTile(
+              icon: Icons.notifications_active_rounded,
+              iconBg: const Color(0xFFEF5350),
+              title: AppPrefs.tr('الإشعارات', 'Notifications'),
+              subtitle: AppPrefs.tr(
+                'إشعارات الدفعة، التكاليف، الاهتزاز، والأذكار',
+                'Batch, assignments, vibration & reminders',
+              ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const _NotificationsSubPage()),
+              ),
+            ),
+        ];
+
+        final List<Widget> appearanceSecurityGroup = [
+          if (_matchesSearch(
+            'المظهر والخطوط',
+            'Appearance and fonts',
+            'الوضع الفاتح والداكن، الخلفيات، ونوع الخط',
+            'Theme, wallpapers, font & size',
+          ))
+            _samsungNavTile(
+              icon: Icons.palette_rounded,
+              iconBg: const Color(0xFF26A69A),
+              title: AppPrefs.tr('المظهر والخطوط', 'Appearance and fonts'),
+              subtitle: AppPrefs.tr(
+                'الوضع الفاتح والداكن، الخلفيات، ونوع الخط',
+                'Theme, wallpapers, font & size',
+              ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const _AppearanceAndFontsSubPage()),
+              ),
+            ),
+          if (_matchesSearch(
+            'القفل والحماية',
+            'Lock and security',
+            'البصمة، النمط، رمز PIN، وكلمة المرور',
+            'Biometrics, pattern, PIN & password',
+          ))
+            _samsungNavTile(
+              icon: Icons.lock_rounded,
+              iconBg: const Color(0xFF42A5F5),
+              title: AppPrefs.tr('القفل والحماية', 'Lock and security'),
+              subtitle: _lockTypeSubtitle(),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => const _SecurityLockSubPage()),
+              ),
+            ),
+        ];
+
+        final List<Widget> syncGeneralGroup = [
+          if (_matchesSearch(
+            'المزامنة والنسخ الاحتياطي وإعادة الضبط',
+            'Sync, backup and reset',
+            'مزامنة البيانات، النسخ الاحتياطي، وإعادة الضبط',
+            'Cloud sync, backup & factory reset',
+          ))
+            _samsungNavTile(
+              icon: Icons.sync_rounded,
+              iconBg: const Color(0xFF00897B),
+              title: AppPrefs.tr(
+                'المزامنة والنسخ الاحتياطي وإعادة الضبط',
+                'Sync, backup and reset',
+              ),
+              subtitle: '${AppPrefs.tr('آخر مزامنة:', 'Last sync:')} $_lastSync',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => _SyncAndResetSubPage(
+                    onSyncNow: () async {
+                      widget.onSyncNow();
+                      final now = DateTime.now();
+                      final lbl =
+                          '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.setString('last_sync_label', lbl);
+                      if (mounted) setState(() => _lastSync = lbl);
+                    },
+                  ),
+                ),
+              ),
+            ),
+          if (_matchesSearch(
+            'الإدارة العامة واللغة',
+            'General management and language',
+            'اللغة، مجموعة العملي، وعرض المواد',
+            'Language, practical group & layout',
+          ))
+            _samsungNavTile(
+              icon: Icons.tune_rounded,
+              iconBg: const Color(0xFF5C6BC0),
+              title: AppPrefs.tr(
+                'الإدارة العامة واللغة',
+                'General management and language',
+              ),
+              subtitle: AppPrefs.tr(
+                'اللغة، مجموعة العملي، وعرض المواد',
+                'Language, practical group & layout',
+              ),
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const _GeneralManagementSubPage()),
+                );
+                _loadAccountInfo();
+              },
+            ),
+        ];
+
+        // فصل إعداد تحديث التطبيق كخيار مستقل في القائمة الرئيسية للإعدادات
+        final List<Widget> updateAndAboutGroup = [
+          if (_matchesSearch(
+            'تحديث التطبيق',
+            'Software update',
+            'التحقق من وجود تحديثات وتثبيتها تلقائياً',
+            'Check for updates and install automatically',
+          ))
+            _samsungNavTile(
+              icon: Icons.system_update_rounded,
+              iconBg: const Color(0xFF1E88E5),
+              title: AppPrefs.tr('تحديث التطبيق', 'Software update'),
+              subtitle: AppPrefs.tr(
+                'التحقق من وجود تحديثات وتثبيتها مباشرة (v1.6.0)',
+                'Check for updates and install directly (v1.6.0)',
+              ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const _AppUpdateSubPage()),
+              ),
+            ),
+          if (_matchesSearch(
+            'حول التطبيق',
+            'About app',
+            'معلومات الإصدار ودليل الاستخدام والتعليمات',
+            'Version details & user guide',
+          ))
+            _samsungNavTile(
+              icon: Icons.info_rounded,
+              iconBg: const Color(0xFF00796B),
+              title: AppPrefs.tr('حول التطبيق', 'About app'),
+              subtitle: AppPrefs.tr(
+                'معلومات الإصدار ودليل الاستخدام والتعليمات',
+                'Version details & user guide',
+              ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const _AboutAppSubPage()),
+              ),
+            ),
+        ];
+
         return Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: AppPrefs.textDirection,
           child: AppWallpaperScaffold(
             child: Scaffold(
               backgroundColor: AppPrefs.hasActiveWallpaper
                   ? Colors.transparent
-                  : (isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg),
+                  : (isDark
+                      ? AppPrefs.darkScaffoldBg
+                      : AppPrefs.pharmaScaffoldBg),
               appBar: AppBar(
                 backgroundColor: Colors.transparent,
                 elevation: 0,
-                title: Text(
-                  AppPrefs.tr('إعدادات التطبيق', 'App Settings'),
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-                ),
+                title: _isSearching
+                    ? TextField(
+                        controller: _searchCtrl,
+                        autofocus: true,
+                        onChanged: (v) =>
+                            setState(() => _searchQuery = v.trim()),
+                        decoration: InputDecoration(
+                          hintText: AppPrefs.tr(
+                            'ابحث في الإعدادات...',
+                            'Search settings...',
+                          ),
+                          border: InputBorder.none,
+                        ),
+                      )
+                    : Text(
+                        AppPrefs.tr('إعدادات التطبيق', 'App Settings'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 20),
+                      ),
+                actions: [
+                  // أيقونة بحث مصغّرة في أعلى الإعدادات
+                  IconButton(
+                    tooltip: AppPrefs.tr('بحث في الإعدادات', 'Search settings'),
+                    icon: Icon(
+                      _isSearching ? Icons.close_rounded : Icons.search_rounded,
+                      size: 22,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        if (_isSearching) {
+                          _isSearching = false;
+                          _searchQuery = '';
+                          _searchCtrl.clear();
+                        } else {
+                          _isSearching = true;
+                        }
+                      });
+                    },
+                  ),
+                ],
               ),
               body: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
                 children: [
-                  _samsungGroupCard(context, [
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      leading: CircleAvatar(
-                        radius: 26,
-                        backgroundColor: AppPrefs.pharmaPrimary.withOpacity(0.15),
-                        child: Icon(
-                          _studentGender == 'female' ? Icons.face_3_rounded : Icons.face_rounded,
-                          color: AppPrefs.pharmaPrimary,
-                          size: 30,
+                  // بطاقة الحساب الجامعي في أعلى الإعدادات (تفتح صفحة مستقلة بسهم رجوع)
+                  if (_searchQuery.isEmpty)
+                    _samsungGroupCard(context, [
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                        leading: CircleAvatar(
+                          radius: 26,
+                          backgroundColor:
+                              AppPrefs.pharmaPrimary.withOpacity(0.15),
+                          backgroundImage:
+                              hasAvatar ? FileImage(File(_avatarPath)) : null,
+                          child: hasAvatar
+                              ? null
+                              : Icon(
+                                  _studentGender == 'female'
+                                      ? Icons.face_3_rounded
+                                      : Icons.face_rounded,
+                                  color: AppPrefs.pharmaPrimary,
+                                  size: 30,
+                                ),
                         ),
-                      ),
-                      title: Text(
-                        _studentName,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
-                      ),
-                      subtitle: Text(
-                        'رقم القيد: $_studentId • ${_studentGender == 'female' ? 'شطر الطالبات' : 'شطر الطلاب'}',
-                        style: const TextStyle(fontSize: 12, color: Colors.grey),
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => _AccountInfoSubPage(
-                              name: _studentName,
-                              studentId: _studentId,
-                              gender: _studentGender,
-                              uniEmail: _uniEmail,
-                              practicalGroup: _practicalGroup,
+                        title: Text(
+                          _studentName,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 15.5),
+                        ),
+                        subtitle: Text(
+                          '${AppPrefs.tr('رقم القيد:', 'ID:')} $_studentId • ${_studentGender == 'female' ? AppPrefs.tr('شطر الطالبات', 'Female Section') : AppPrefs.tr('شطر الطلاب', 'Male Section')}',
+                          style:
+                              const TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                        trailing: Icon(
+                          AppPrefs.isEnglish
+                              ? Icons.chevron_right_rounded
+                              : Icons.chevron_left_rounded,
+                          color: Colors.grey,
+                        ),
+                        onTap: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => _AccountInfoSubPage(
+                                name: _studentName,
+                                studentId: _studentId,
+                                gender: _studentGender,
+                                uniEmail: _uniEmail,
+                                practicalGroup: _practicalGroup,
+                                roleLabel: _roleLabel,
+                                initialAvatarPath: _avatarPath,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ]),
+                          );
+                          _loadAccountInfo();
+                        },
+                      ),
+                    ]),
 
-                  _samsungGroupCard(context, [
-                    _samsungNavTile(
-                      icon: Icons.volume_up_rounded,
-                      iconBg: const Color(0xFF7E57C2),
-                      title: AppPrefs.tr('الأصوات والاهتزاز', 'Sounds and vibration'),
-                      subtitle: AppPrefs.notificationSoundName,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const _SoundsSubPage()),
-                      ),
-                    ),
-                    _samsungNavTile(
-                      icon: Icons.notifications_active_rounded,
-                      iconBg: const Color(0xFFEF5350),
-                      title: AppPrefs.tr('الإشعارات', 'Notifications'),
-                      subtitle: AppPrefs.tr('إشعارات الدفعة، التكاليف، والأذكار', 'Batch, assignments & reminders'),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const _NotificationsSubPage()),
-                      ),
-                    ),
-                  ]),
+                  // الإشعارات (بعد حذف صفحة الأصوات المستقلة واعتماد النغمة الموحدة)
+                  _samsungGroupCard(context, notificationsGroup),
 
-                  _samsungGroupCard(context, [
-                    _samsungNavTile(
-                      icon: Icons.palette_rounded,
-                      iconBg: const Color(0xFF26A69A),
-                      title: AppPrefs.tr('المظهر والخطوط', 'Appearance and fonts'),
-                      subtitle: AppPrefs.tr('الوضع الفاتح والداكن، الخلفيات، ونوع الخط', 'Theme, wallpapers, font & size'),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const _AppearanceAndFontsSubPage()),
-                      ),
-                    ),
-                    _samsungNavTile(
-                      icon: Icons.lock_rounded,
-                      iconBg: const Color(0xFF42A5F5),
-                      title: AppPrefs.tr('القفل والحماية', 'Lock and security'),
-                      subtitle: _lockTypeSubtitle(),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const _SecurityLockSubPage()),
-                      ),
-                    ),
-                  ]),
+                  // المظهر والقفل والحماية
+                  _samsungGroupCard(context, appearanceSecurityGroup),
 
-                  _samsungGroupCard(context, [
-                    _samsungNavTile(
-                      icon: Icons.sync_rounded,
-                      iconBg: const Color(0xFF00897B),
-                      title: AppPrefs.tr('المزامنة والنسخ الاحتياطي وإعادة الضبط', 'Sync, backup and reset'),
-                      subtitle: '${AppPrefs.tr('آخر مزامنة:', 'Last sync:')} $_lastSync',
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => _SyncAndResetSubPage(
-                            onSyncNow: () async {
-                              widget.onSyncNow();
-                              final now = DateTime.now();
-                              final lbl = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-                              final prefs = await SharedPreferences.getInstance();
-                              await prefs.setString('last_sync_label', lbl);
-                              if (mounted) setState(() => _lastSync = lbl);
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                    _samsungNavTile(
-                      icon: Icons.tune_rounded,
-                      iconBg: const Color(0xFF5C6BC0),
-                      title: AppPrefs.tr('الإدارة العامة واللغة', 'General management and language'),
-                      subtitle: AppPrefs.tr('اللغة، مجموعة العملي، وعرض المواد', 'Language, practical group & layout'),
-                      onTap: () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const _GeneralManagementSubPage()),
-                        );
-                        _loadAccountInfo();
-                      },
-                    ),
-                  ]),
+                  // المزامنة والإدارة العامة
+                  _samsungGroupCard(context, syncGeneralGroup),
 
-                  _samsungGroupCard(context, [
-                    _samsungNavTile(
-                      icon: Icons.info_rounded,
-                      iconBg: const Color(0xFF00796B),
-                      title: AppPrefs.tr('حول التطبيق', 'About app'),
-                      subtitle: AppPrefs.tr('التحديث الداخلي، دليل الاستخدام PDF، والإصدار', 'In-app update, PDF guide & version'),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const _AboutAppSubPage()),
-                      ),
-                    ),
-                  ]),
+                  // تحديث التطبيق المستقل وحول التطبيق
+                  _samsungGroupCard(context, updateAndAboutGroup),
                 ],
               ),
             ),
@@ -286,7 +465,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _lockTypeSubtitle() {
     switch (AppPrefs.appLockType) {
       case 'biometric':
-        return AppPrefs.tr('مفعل: البصمة / التعرف الحيوي', 'Enabled: Biometric');
+        return AppPrefs.tr(
+            'مفعل: البصمة / قفل النظام الذكي', 'Enabled: Biometrics / Device Lock');
       case 'pin':
         return AppPrefs.tr('مفعل: رمز PIN رقمي', 'Enabled: Numeric PIN');
       case 'pattern':
@@ -299,12 +479,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-class _AccountInfoSubPage extends StatelessWidget {
+/// ----------------------------------------------------------------------------
+/// صفحة «معلومات الحساب الجامعي» المستقلة (v1.6.0):
+/// - تغيير الصورة الشخصية من معرض الهاتف وحفظها
+/// - الصندوق الداخلي المؤطّر باللون الأخضر المزرق الفاتح بكافة البيانات
+/// - تصحيح اتجاه البريد الجامعي (27094070@su.edu.ye) مع علامة التوثيق ✓
+/// - حقل ربط أو تحديث البريد الجامعي وحفظه في قاعدة البيانات
+/// ----------------------------------------------------------------------------
+class _AccountInfoSubPage extends StatefulWidget {
   final String name;
   final String studentId;
   final String gender;
   final String uniEmail;
   final String practicalGroup;
+  final String roleLabel;
+  final String initialAvatarPath;
 
   const _AccountInfoSubPage({
     required this.name,
@@ -312,43 +501,314 @@ class _AccountInfoSubPage extends StatelessWidget {
     required this.gender,
     required this.uniEmail,
     required this.practicalGroup,
+    required this.roleLabel,
+    required this.initialAvatarPath,
   });
+
+  @override
+  State<_AccountInfoSubPage> createState() => _AccountInfoSubPageState();
+}
+
+class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
+  late String _avatarPath;
+  late String _currentUniEmail;
+  late TextEditingController _emailCtrl;
+  bool _savingEmail = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _avatarPath = widget.initialAvatarPath;
+    _currentUniEmail = widget.uniEmail.trim().isEmpty
+        ? '${widget.studentId}@su.edu.ye'
+        : widget.uniEmail.trim();
+    _emailCtrl = TextEditingController(text: _currentUniEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickAndSaveProfilePhoto() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+    if (res != null && res.files.single.path != null) {
+      final src = File(res.files.single.path!);
+      final dir = await getApplicationDocumentsDirectory();
+      final dest = File(
+          '${dir.path}/student_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      await src.copy(dest.path);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('student_avatar_path', dest.path);
+      if (mounted) {
+        setState(() => _avatarPath = dest.path);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppPrefs.tr(
+                '✅ تم تحديث صورتك الشخصية وحفظها بنجاح.',
+                '✅ Profile photo updated and saved.',
+              ),
+            ),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _linkOrUpdateUniEmail() async {
+    String raw = _emailCtrl.text.trim();
+    if (raw.isEmpty) return;
+    if (!raw.contains('@')) {
+      raw = '$raw@su.edu.ye';
+    }
+    setState(() => _savingEmail = true);
+    try {
+      await Supabase.instance.client
+          .from('students')
+          .update({'university_email': raw}).eq('student_id', widget.studentId);
+    } catch (_) {}
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('university_email', raw);
+
+    if (mounted) {
+      setState(() {
+        _currentUniEmail = raw;
+        _emailCtrl.text = raw;
+        _savingEmail = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppPrefs.tr(
+              '✅ تم ربط وتحديث البريد الجامعي بنجاح.',
+              '✅ University email linked and updated.',
+            ),
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasAvatar = _avatarPath.isNotEmpty && File(_avatarPath).existsSync();
+
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-        appBar: AppBar(title: const Text('معلومات الحساب الجامعي')),
+        backgroundColor:
+            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        appBar: AppBar(
+          title: Text(
+            AppPrefs.tr('معلومات الحساب الجامعي', 'University Account Info'),
+          ),
+        ),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22)),
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   children: [
-                    CircleAvatar(
-                      radius: 38,
-                      backgroundColor: AppPrefs.pharmaPrimary.withOpacity(0.15),
-                      child: Icon(
-                        gender == 'female' ? Icons.face_3_rounded : Icons.face_rounded,
-                        size: 42,
-                        color: AppPrefs.pharmaPrimary,
-                      ),
+                    // الصورة الشخصية مع زر الكاميرا/التعديل
+                    Stack(
+                      alignment: Alignment.bottomRight,
+                      children: [
+                        CircleAvatar(
+                          radius: 44,
+                          backgroundColor:
+                              AppPrefs.pharmaPrimary.withOpacity(0.15),
+                          backgroundImage:
+                              hasAvatar ? FileImage(File(_avatarPath)) : null,
+                          child: hasAvatar
+                              ? null
+                              : Icon(
+                                  widget.gender == 'female'
+                                      ? Icons.face_3_rounded
+                                      : Icons.face_rounded,
+                                  size: 48,
+                                  color: AppPrefs.pharmaPrimary,
+                                ),
+                        ),
+                        InkWell(
+                          onTap: _pickAndSaveProfilePhoto,
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              color: AppPrefs.pharmaPrimary,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 2),
+                            ),
+                            child: const Icon(Icons.camera_alt_rounded,
+                                color: Colors.white, size: 16),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
-                    Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    Text(
+                      widget.name,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 4),
-                    const Text('دفعة 39 صيدلة (صناع الدواء) — جامعة صنعاء', style: TextStyle(color: AppPrefs.pharmaPrimary, fontWeight: FontWeight.w600)),
-                    const Divider(height: 28),
-                    _infoRow('رقم القيد الجامعي', studentId),
-                    _infoRow('الشطر', gender == 'female' ? 'شطر الطالبات' : 'شطر الطلاب'),
-                    _infoRow('مجموعة العملي', 'مجموعة $practicalGroup'),
-                    _infoRow('البريد الجامعي', uniEmail.isEmpty ? '$studentId@su.edu.ye' : uniEmail),
+                    Text(
+                      AppPrefs.tr(
+                        'دفعة 39 صيدلة (صناع الدواء) — جامعة صنعاء',
+                        'Batch 39 Pharmacy (Sonaa Al-Dawa) — Sanaa University',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: AppPrefs.pharmaPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // الصندوق الداخلي المؤطّر باللون الأخضر المزرق الفاتح
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF0F2926)
+                            : const Color(0xFFE0F2F1).withOpacity(0.55),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: const Color(0xFF80CBC4),
+                          width: 1.4,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          _infoRow(
+                            AppPrefs.tr('الاسم الكامل', 'Full Name'),
+                            widget.name,
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            AppPrefs.tr('رقم القيد الجامعي', 'Student ID'),
+                            widget.studentId,
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            AppPrefs.tr('الشطر الدراسي', 'Section'),
+                            widget.gender == 'female'
+                                ? AppPrefs.tr('شطر الطالبات', 'Female Section')
+                                : AppPrefs.tr('شطر الطلاب', 'Male Section'),
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            AppPrefs.tr('مجموعة العملي', 'Practical Group'),
+                            AppPrefs.tr('مجموعة ${widget.practicalGroup}',
+                                'Group ${widget.practicalGroup}'),
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            AppPrefs.tr('الصفة', 'Role'),
+                            widget.roleLabel,
+                          ),
+                          const Divider(height: 14),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                AppPrefs.tr(
+                                    'البريد الجامعي', 'University Email'),
+                                style: const TextStyle(
+                                    color: Colors.grey, fontSize: 13),
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Directionality(
+                                    textDirection: TextDirection.ltr,
+                                    child: Text(
+                                      _currentUniEmail,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13.5),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  const Icon(Icons.verified_rounded,
+                                      color: Colors.teal, size: 17),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 18),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        AppPrefs.tr(
+                          'ربط أو تحديث البريد الجامعي:',
+                          'Link or Update University Email:',
+                        ),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13.5),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: TextField(
+                              controller: _emailCtrl,
+                              decoration: InputDecoration(
+                                hintText: '27094070@su.edu.ye',
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 12),
+                                border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12)),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          height: 48,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppPrefs.pharmaPrimary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed:
+                                _savingEmail ? null : _linkOrUpdateUniEmail,
+                            child: _savingEmail
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2, color: Colors.white),
+                                  )
+                                : Text(
+                                    AppPrefs.tr('ربط', 'Link'),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -360,119 +820,26 @@ class _AccountInfoSubPage extends StatelessWidget {
   }
 
   Widget _infoRow(String label, String val) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(color: Colors.grey, fontSize: 13.5)),
-          Text(val, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        ],
-      ),
-    );
-  }
-}
-
-class _SoundsSubPage extends StatefulWidget {
-  const _SoundsSubPage();
-
-  @override
-  State<_SoundsSubPage> createState() => _SoundsSubPageState();
-}
-
-class _SoundsSubPageState extends State<_SoundsSubPage> {
-  final List<Map<String, String>> _builtInTones = const [
-    {'key': 'default', 'name': 'نغمة النظام الافتراضية', 'desc': 'نغمة إشعارات الهاتف الأساسية'},
-    {'key': 'calm_chime', 'name': 'رنين صيدلاني هادئ (Calm Chime)', 'desc': 'نغمة ناعمة للتكاليف والجدول'},
-    {'key': 'urgent_pulse', 'name': 'تنبيه عاجل (Urgent Pulse)', 'desc': 'نغمة واضحة لإعلانات الدفعة العاجلة'},
-    {'key': 'radar_ping', 'name': 'نبضة التحضير (Radar Ping)', 'desc': 'صوت خفيف لتأكيد تسجيل الحضور'},
-    {'key': 'silent', 'name': 'صامت (اهتزاز فقط)', 'desc': 'كتم الصوت والاكتفاء بالاهتزاز'},
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return ValueListenableBuilder<int>(
-      valueListenable: AppPrefs.settingsNotifier,
-      builder: (context, _, __) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: Scaffold(
-            backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-            appBar: AppBar(title: const Text('الأصوات والاهتزاز')),
-            body: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  child: SwitchListTile(
-                    title: const Text('الاهتزاز مع الإشعارات والتحضير', style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: const Text('اهتزاز خفيف عند تأكيد حضورك بالرادار أو وصول تنبيه'),
-                    value: AppPrefs.vibrationEnabled,
-                    activeColor: AppPrefs.pharmaPrimary,
-                    onChanged: (v) => AppPrefs.setTogglePref('vibration_enabled', v),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  child: Column(
-                    children: [
-                      ..._builtInTones.map((tone) {
-                        final selected = AppPrefs.notificationSound == tone['key'];
-                        return RadioListTile<String>(
-                          value: tone['key']!,
-                          groupValue: AppPrefs.notificationSound,
-                          activeColor: AppPrefs.pharmaPrimary,
-                          title: Text(tone['name']!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          subtitle: Text(tone['desc']!, style: const TextStyle(fontSize: 12)),
-                          secondary: IconButton(
-                            icon: Icon(Icons.play_circle_outline_rounded, color: selected ? AppPrefs.pharmaPrimary : Colors.grey),
-                            onPressed: () => NotificationService.instance.playSelectedTonePreview(tone['key']!),
-                          ),
-                          onChanged: (v) async {
-                            if (v != null) {
-                              await AppPrefs.setNotificationSound(v, tone['name']!);
-                              await NotificationService.instance.playSelectedTonePreview(v);
-                            }
-                          },
-                        );
-                      }),
-                      if (AppPrefs.customCloudRingtones.isNotEmpty) ...[
-                        const Divider(),
-                        ...AppPrefs.customCloudRingtones.map((rt) {
-                          final key = 'cloud_${rt['id'] ?? rt['name']}';
-                          final name = (rt['name'] ?? 'نغمة الدفعة').toString();
-                          return RadioListTile<String>(
-                            value: key,
-                            groupValue: AppPrefs.notificationSound,
-                            activeColor: AppPrefs.pharmaPrimary,
-                            title: Text('$name (معتمدة من الإدارة)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                            secondary: IconButton(
-                              icon: const Icon(Icons.play_circle_outline_rounded, color: AppPrefs.pharmaPrimary),
-                              onPressed: () => NotificationService.instance.playSelectedTonePreview(key),
-                            ),
-                            onChanged: (v) async {
-                              if (v != null) {
-                                await AppPrefs.setNotificationSound(v, name);
-                                await NotificationService.instance.playSelectedTonePreview(v);
-                              }
-                            },
-                          );
-                        }),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: const TextStyle(color: Colors.grey, fontSize: 13)),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            val,
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
 
+/// ----------------------------------------------------------------------------
+/// صفحة «الإشعارات» (تتضمن خيار الاهتزاز + نغمة التطبيق الموحدة التلقائية)
+/// ----------------------------------------------------------------------------
 class _NotificationsSubPage extends StatelessWidget {
   const _NotificationsSubPage();
 
@@ -483,64 +850,115 @@ class _NotificationsSubPage extends StatelessWidget {
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-            appBar: AppBar(title: const Text('الإشعارات')),
+            backgroundColor:
+                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            appBar: AppBar(title: Text(AppPrefs.tr('الإشعارات', 'Notifications'))),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                   child: Column(
                     children: [
                       SwitchListTile(
-                        title: const Text('تفعيل جميع إشعارات التطبيق', style: TextStyle(fontWeight: FontWeight.bold)),
+                        title: Text(
+                          AppPrefs.tr('تفعيل جميع إشعارات التطبيق',
+                              'Enable all app notifications'),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Text(
+                          AppPrefs.tr(
+                            'نغمة إشعارات موحّدة تلقائية لجميع التنبيهات',
+                            'Unified automatic tone for all notifications',
+                          ),
+                        ),
                         value: AppPrefs.notifyAll,
                         activeColor: AppPrefs.pharmaPrimary,
-                        onChanged: (v) => AppPrefs.setTogglePref('notify_all', v),
+                        onChanged: (v) =>
+                            AppPrefs.setTogglePref('notify_all', v),
                       ),
                       const Divider(height: 1),
                       SwitchListTile(
-                        title: const Text('إشعارات الدفعة والتكاليف والجدول والتحضير'),
+                        title: Text(
+                          AppPrefs.tr('الاهتزاز مع الإشعارات والتحضير',
+                              'Vibration with notifications & check-in'),
+                        ),
+                        value: AppPrefs.vibrationEnabled,
+                        activeColor: AppPrefs.pharmaPrimary,
+                        onChanged: (v) =>
+                            AppPrefs.setTogglePref('vibration_enabled', v),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        title: Text(
+                          AppPrefs.tr('إشعارات الدفعة والتكاليف والجدول والتحضير',
+                              'Batch, assignments, schedule & attendance alerts'),
+                        ),
                         value: AppPrefs.notifyAcademic,
                         activeColor: AppPrefs.pharmaPrimary,
-                        onChanged: AppPrefs.notifyAll ? (v) => AppPrefs.setTogglePref('notify_academic', v) : null,
+                        onChanged: AppPrefs.notifyAll
+                            ? (v) => AppPrefs.setTogglePref('notify_academic', v)
+                            : null,
                       ),
                       const Divider(height: 1),
                       SwitchListTile(
-                        title: const Text('إشعارات الرسائل الخاصة وردود الدعم'),
+                        title: Text(
+                          AppPrefs.tr('إشعارات الرسائل الخاصة وردود الدعم',
+                              'Private messages & support replies'),
+                        ),
                         value: AppPrefs.notifyPrivate,
                         activeColor: AppPrefs.pharmaPrimary,
-                        onChanged: AppPrefs.notifyAll ? (v) => AppPrefs.setTogglePref('notify_private', v) : null,
+                        onChanged: AppPrefs.notifyAll
+                            ? (v) => AppPrefs.setTogglePref('notify_private', v)
+                            : null,
                       ),
                       const Divider(height: 1),
                       SwitchListTile(
-                        title: const Text('كتم إشعارات دردشة الدفعة العامة'),
+                        title: Text(
+                          AppPrefs.tr('كتم إشعارات دردشة الدفعة العامة',
+                              'Mute public batch chat notifications'),
+                        ),
                         value: AppPrefs.muteBatchChat,
                         activeColor: AppPrefs.pharmaPrimary,
-                        onChanged: AppPrefs.notifyAll ? (v) => AppPrefs.setTogglePref('mute_batch_chat', v) : null,
+                        onChanged: AppPrefs.notifyAll
+                            ? (v) => AppPrefs.setTogglePref('mute_batch_chat', v)
+                            : null,
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 14),
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('تكرار تذكير الأذكار والأدعية الدراسية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
+                        Text(
+                          AppPrefs.tr(
+                            'تكرار تذكير الأذكار والأدعية الدراسية (يعمل أوفلاين)',
+                            'Periodic Dhikr Reminders (Works Offline)',
+                          ),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 14.5),
+                        ),
                         const SizedBox(height: 10),
                         Wrap(
                           spacing: 8,
                           children: [
-                            _intervalChip(context, 0, 'إيقاف'),
-                            _intervalChip(context, 15, 'كل 15 دقيقة'),
-                            _intervalChip(context, 30, 'كل 30 دقيقة'),
-                            _intervalChip(context, 60, 'كل ساعة'),
+                            _intervalChip(
+                                context, 0, AppPrefs.tr('إيقاف', 'Off')),
+                            _intervalChip(context, 15,
+                                AppPrefs.tr('كل 15 دقيقة', 'Every 15m')),
+                            _intervalChip(context, 30,
+                                AppPrefs.tr('كل 30 دقيقة', 'Every 30m')),
+                            _intervalChip(context, 60,
+                                AppPrefs.tr('كل ساعة', 'Every 1h')),
                           ],
                         ),
                       ],
@@ -558,13 +976,17 @@ class _NotificationsSubPage extends StatelessWidget {
   Widget _intervalChip(BuildContext context, int mins, String label) {
     final selected = AppPrefs.dhikrIntervalMinutes == mins;
     return ChoiceChip(
-      label: Text(label, style: TextStyle(color: selected ? Colors.white : null, fontWeight: FontWeight.bold)),
+      label: Text(label,
+          style: TextStyle(
+              color: selected ? Colors.white : null,
+              fontWeight: FontWeight.bold)),
       selected: selected,
       selectedColor: AppPrefs.pharmaPrimary,
       onSelected: (_) async {
         await AppPrefs.setDhikrInterval(mins);
         if (mins > 0) {
-          NotificationService.instance.startPeriodicDhikrReminder(context: context);
+          NotificationService.instance
+              .startPeriodicDhikrReminder(context: context);
         } else {
           NotificationService.instance.stopPeriodicDhikrReminder();
         }
@@ -583,22 +1005,26 @@ class _AppearanceAndFontsSubPage extends StatelessWidget {
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-            appBar: AppBar(title: const Text('المظهر والخطوط')),
+            backgroundColor:
+                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            appBar: AppBar(
+                title: Text(
+                    AppPrefs.tr('المظهر والخطوط', 'Appearance and fonts'))),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(22)),
                   child: Padding(
                     padding: const EdgeInsets.all(18),
                     child: Row(
                       children: [
                         Expanded(
                           child: _themeModeCard(
-                            title: 'فاتح (صيدلاني)',
+                            title: AppPrefs.tr('فاتح (صيدلاني)', 'Light'),
                             selected: !AppPrefs.isDark,
                             previewBg: const Color(0xFFF4F8F7),
                             previewCard: Colors.white,
@@ -608,7 +1034,7 @@ class _AppearanceAndFontsSubPage extends StatelessWidget {
                         const SizedBox(width: 14),
                         Expanded(
                           child: _themeModeCard(
-                            title: 'داكن (ليلي)',
+                            title: AppPrefs.tr('داكن (ليلي)', 'Dark'),
                             selected: AppPrefs.isDark,
                             previewBg: const Color(0xFF0F172A),
                             previewCard: const Color(0xFF1E293B),
@@ -621,36 +1047,58 @@ class _AppearanceAndFontsSubPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(22)),
                   child: Column(
                     children: [
                       ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 6),
                         leading: const CircleAvatar(
                           backgroundColor: Color(0xFFE0F2F1),
-                          child: Icon(Icons.wallpaper_rounded, color: AppPrefs.pharmaPrimary),
+                          child: Icon(Icons.wallpaper_rounded,
+                              color: AppPrefs.pharmaPrimary),
                         ),
-                        title: const Text('الخلفيات ودرجة التعتيم', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: const Text('اختيار خلفية الدفعة أو من المعرض وضبط التعتيم'),
-                        trailing: const Icon(Icons.chevron_right_rounded),
+                        title: Text(
+                            AppPrefs.tr('الخلفيات ودرجة التعتيم',
+                                'Wallpapers & Dimming'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(AppPrefs.tr(
+                            'اختيار خلفية الدفعة أو من المعرض وضبط التعتيم',
+                            'Choose batch or gallery wallpaper & dim level')),
+                        trailing: Icon(AppPrefs.isEnglish
+                            ? Icons.chevron_right_rounded
+                            : Icons.chevron_left_rounded),
                         onTap: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => const _WallpapersSubPage()),
+                          MaterialPageRoute(
+                              builder: (_) => const _WallpapersSubPage()),
                         ),
                       ),
                       const Divider(height: 1, indent: 64),
                       ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 6),
                         leading: const CircleAvatar(
                           backgroundColor: Color(0xFFE0F2F1),
-                          child: Icon(Icons.font_download_rounded, color: AppPrefs.pharmaPrimary),
+                          child: Icon(Icons.font_download_rounded,
+                              color: AppPrefs.pharmaPrimary),
                         ),
-                        title: const Text('نوع الخط وحجم النص', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('الخط الحالي: ${AppPrefs.fontFamily}'),
-                        trailing: const Icon(Icons.chevron_right_rounded),
+                        title: Text(
+                            AppPrefs.tr('نوع الخط وحجم النص',
+                                'Font Style & Text Size'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(
+                            '${AppPrefs.tr('الخط الحالي:', 'Current font:')} ${AppPrefs.fontFamily}'),
+                        trailing: Icon(AppPrefs.isEnglish
+                            ? Icons.chevron_right_rounded
+                            : Icons.chevron_left_rounded),
                         onTap: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => const _FontAndSizeSubPage()),
+                          MaterialPageRoute(
+                              builder: (_) => const _FontAndSizeSubPage()),
                         ),
                       ),
                     ],
@@ -682,7 +1130,9 @@ class _AppearanceAndFontsSubPage extends StatelessWidget {
               color: previewBg,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: selected ? AppPrefs.pharmaPrimary : Colors.grey.withOpacity(0.35),
+                color: selected
+                    ? AppPrefs.pharmaPrimary
+                    : Colors.grey.withOpacity(0.35),
                 width: selected ? 2.5 : 1,
               ),
             ),
@@ -691,12 +1141,16 @@ class _AppearanceAndFontsSubPage extends StatelessWidget {
               children: [
                 Container(
                   height: 22,
-                  decoration: BoxDecoration(color: previewCard, borderRadius: BorderRadius.circular(6)),
+                  decoration: BoxDecoration(
+                      color: previewCard,
+                      borderRadius: BorderRadius.circular(6)),
                 ),
                 const SizedBox(height: 8),
                 Container(
                   height: 22,
-                  decoration: BoxDecoration(color: previewCard, borderRadius: BorderRadius.circular(6)),
+                  decoration: BoxDecoration(
+                      color: previewCard,
+                      borderRadius: BorderRadius.circular(6)),
                 ),
               ],
             ),
@@ -706,12 +1160,17 @@ class _AppearanceAndFontsSubPage extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
-                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
                 color: selected ? AppPrefs.pharmaPrimary : Colors.grey,
                 size: 20,
               ),
               const SizedBox(width: 6),
-              Text(title, style: TextStyle(fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
+              Text(title,
+                  style: TextStyle(
+                      fontWeight:
+                          selected ? FontWeight.bold : FontWeight.normal)),
             ],
           ),
         ],
@@ -728,7 +1187,8 @@ class _WallpapersSubPage extends StatelessWidget {
     if (res != null && res.files.single.path != null) {
       final src = File(res.files.single.path!);
       final dir = await getApplicationDocumentsDirectory();
-      final dest = File('${dir.path}/user_custom_wallpaper_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      final dest = File(
+          '${dir.path}/user_custom_wallpaper_${DateTime.now().millisecondsSinceEpoch}.jpg');
       await src.copy(dest.path);
       await AppPrefs.setWallpaper('gallery', dest.path);
     }
@@ -741,25 +1201,31 @@ class _WallpapersSubPage extends StatelessWidget {
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: AppPrefs.textDirection,
           child: AppWallpaperScaffold(
             child: Scaffold(
               backgroundColor: AppPrefs.hasActiveWallpaper
                   ? Colors.transparent
-                  : (isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg),
-              appBar: AppBar(title: const Text('الخلفيات ودرجة التعتيم')),
+                  : (isDark
+                      ? AppPrefs.darkScaffoldBg
+                      : AppPrefs.pharmaScaffoldBg),
+              appBar: AppBar(
+                  title: Text(AppPrefs.tr(
+                      'الخلفيات ودرجة التعتيم', 'Wallpapers & Dimming'))),
               body: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
                   Card(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         children: [
                           Text(
-                            'درجة تعتيم الخلفية: ${(AppPrefs.wallpaperDim * 100).round()}%',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                            '${AppPrefs.tr('درجة تعتيم الخلفية:', 'Wallpaper Dim:')} ${(AppPrefs.wallpaperDim * 100).round()}%',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15),
                           ),
                           const SizedBox(height: 6),
                           Slider(
@@ -769,20 +1235,14 @@ class _WallpapersSubPage extends StatelessWidget {
                             activeColor: AppPrefs.pharmaPrimary,
                             onChanged: (v) => AppPrefs.setWallpaperDim(v),
                           ),
-                          const Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('واضحة تماماً (0%)', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                              Text('تعتيم عالٍ (92%)', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                            ],
-                          ),
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(height: 14),
                   Card(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -795,84 +1255,23 @@ class _WallpapersSubPage extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
                             icon: const Icon(Icons.photo_library_rounded),
-                            label: const Text('اختيار صورة خلفية من معرض الهاتف'),
+                            label: Text(AppPrefs.tr(
+                                'اختيار صورة خلفية من معرض الهاتف',
+                                'Choose Wallpaper from Gallery')),
                             onPressed: () => _pickGalleryWallpaper(context),
                           ),
                           const SizedBox(height: 10),
                           OutlinedButton.icon(
                             icon: const Icon(Icons.restore_rounded),
-                            label: const Text('العودة للخلفية الصيدلانية الافتراضية'),
+                            label: Text(AppPrefs.tr(
+                                'العودة للخلفية الصيدلانية الافتراضية',
+                                'Reset to Default Background')),
                             onPressed: () => AppPrefs.setWallpaper('none', ''),
                           ),
                         ],
                       ),
                     ),
                   ),
-                  if (AppPrefs.customCloudWallpapers.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Card(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('خلفيات الدفعة المعتمدة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
-                            const SizedBox(height: 12),
-                            GridView.builder(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                crossAxisSpacing: 10,
-                                mainAxisSpacing: 10,
-                                childAspectRatio: 0.85,
-                              ),
-                              itemCount: AppPrefs.customCloudWallpapers.length,
-                              itemBuilder: (_, idx) {
-                                final wp = AppPrefs.customCloudWallpapers[idx];
-                                final url = (wp['url'] ?? '').toString();
-                                final selected = AppPrefs.wallpaperType == 'cloud' && AppPrefs.wallpaperValue == url;
-                                return GestureDetector(
-                                  onTap: () => AppPrefs.setWallpaper('cloud', url),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: selected ? AppPrefs.pharmaPrimary : Colors.grey.withOpacity(0.3),
-                                        width: selected ? 3 : 1,
-                                      ),
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          Image.network(url, fit: BoxFit.cover),
-                                          if (selected)
-                                            const Align(
-                                              alignment: Alignment.topRight,
-                                              child: Padding(
-                                                padding: EdgeInsets.all(6),
-                                                child: CircleAvatar(
-                                                  radius: 14,
-                                                  backgroundColor: AppPrefs.pharmaPrimary,
-                                                  child: Icon(Icons.check, color: Colors.white, size: 16),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -890,29 +1289,32 @@ class _FontAndSizeSubPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final builtInFonts = [
-      {'key': 'system', 'label': 'تلقائي'},
-      {'key': 'cairo', 'label': 'القاهرة'},
-      {'key': 'tajawal', 'label': 'تجوال'},
-      {'key': 'amiri', 'label': 'النسخ (أميري)'},
-      {'key': 'ruqaa', 'label': 'الرقعة'},
-      {'key': 'almarai', 'label': 'المراعي'},
+      {'key': 'system', 'label': AppPrefs.tr('تلقائي', 'System')},
+      {'key': 'cairo', 'label': AppPrefs.tr('القاهرة', 'Cairo')},
+      {'key': 'tajawal', 'label': AppPrefs.tr('تجوال', 'Tajawal')},
+      {'key': 'amiri', 'label': AppPrefs.tr('النسخ (أميري)', 'Amiri')},
+      {'key': 'ruqaa', 'label': AppPrefs.tr('الرقعة', 'Ruqaa')},
+      {'key': 'almarai', 'label': AppPrefs.tr('المراعي', 'Almarai')},
     ];
 
     final sizes = [
-      {'scale': 0.88, 'label': 'صغير'},
-      {'scale': 1.0, 'label': 'متوسط'},
-      {'scale': 1.14, 'label': 'كبير'},
-      {'scale': 1.28, 'label': 'ضخم'},
+      {'scale': 0.88, 'label': AppPrefs.tr('صغير', 'Small')},
+      {'scale': 1.0, 'label': AppPrefs.tr('متوسط', 'Medium')},
+      {'scale': 1.14, 'label': AppPrefs.tr('كبير', 'Large')},
+      {'scale': 1.28, 'label': AppPrefs.tr('ضخم', 'XL')},
     ];
 
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-            appBar: AppBar(title: const Text('نوع الخط وحجم النص')),
+            backgroundColor:
+                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            appBar: AppBar(
+                title: Text(
+                    AppPrefs.tr('نوع الخط وحجم النص', 'Font & Text Size'))),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -921,90 +1323,86 @@ class _FontAndSizeSubPage extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: AppPrefs.pharmaPrimary.withOpacity(0.12),
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppPrefs.pharmaPrimary.withOpacity(0.35)),
+                    border: Border.all(
+                        color: AppPrefs.pharmaPrimary.withOpacity(0.35)),
                   ),
                   child: Text(
-                    'معاينة النص: دفعة 39 صيدلة (صناع الدواء) - جامعة صنعاء',
+                    AppPrefs.tr(
+                      'معاينة النص: دفعة 39 صيدلة (صناع الدواء) - جامعة صنعاء',
+                      'Preview: Batch 39 Pharmacy (Sonaa Al-Dawa) - Sanaa University',
+                    ),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 15 * AppPrefs.fontScale,
                       fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.tealAccent : const Color(0xFF004D40),
+                      color: isDark
+                          ? Colors.tealAccent
+                          : const Color(0xFF004D40),
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Wrap(
                       spacing: 10,
                       runSpacing: 10,
                       alignment: WrapAlignment.center,
-                      children: [
-                        ...builtInFonts.map((f) {
-                          final selected = AppPrefs.fontFamily == f['key'];
-                          return ChoiceChip(
-                            label: Text(
-                              f['label']!,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: selected ? Colors.white : null,
-                              ),
+                      children: builtInFonts.map((f) {
+                        final selected = AppPrefs.fontFamily == f['key'];
+                        return ChoiceChip(
+                          label: Text(
+                            f['label']!,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: selected ? Colors.white : null,
                             ),
-                            selected: selected,
-                            selectedColor: AppPrefs.pharmaPrimary,
-                            onSelected: (_) => AppPrefs.setFontFamily(f['key']!),
-                          );
-                        }),
-                        ...AppPrefs.customCloudFonts.map((cf) {
-                          final key = 'custom_${cf['id'] ?? cf['name']}';
-                          final label = (cf['name'] ?? 'خط مخصص').toString();
-                          final selected = AppPrefs.fontFamily == key;
-                          return ChoiceChip(
-                            label: Text(
-                              label,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: selected ? Colors.white : null,
-                              ),
-                            ),
-                            selected: selected,
-                            selectedColor: AppPrefs.pharmaPrimary,
-                            onSelected: (_) => AppPrefs.setFontFamily(key),
-                          );
-                        }),
-                      ],
+                          ),
+                          selected: selected,
+                          selectedColor: AppPrefs.pharmaPrimary,
+                          onSelected: (_) => AppPrefs.setFontFamily(f['key']!),
+                        );
+                      }).toList(),
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('حجم الخط:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                        Text(AppPrefs.tr('حجم الخط:', 'Font Size:'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 14)),
                         const SizedBox(height: 12),
                         Container(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(25),
-                            border: Border.all(color: Colors.grey.withOpacity(0.4)),
+                            border: Border.all(
+                                color: Colors.grey.withOpacity(0.4)),
                           ),
                           child: Row(
                             children: sizes.map((sz) {
                               final sc = sz['scale'] as double;
-                              final selected = (AppPrefs.fontScale - sc).abs() < 0.04;
+                              final selected =
+                                  (AppPrefs.fontScale - sc).abs() < 0.04;
                               return Expanded(
                                 child: GestureDetector(
                                   onTap: () => AppPrefs.setFontScale(sc),
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 12),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 12),
                                     decoration: BoxDecoration(
-                                      color: selected ? AppPrefs.pharmaPrimary : Colors.transparent,
+                                      color: selected
+                                          ? AppPrefs.pharmaPrimary
+                                          : Colors.transparent,
                                       borderRadius: BorderRadius.circular(24),
                                     ),
                                     child: Text(
@@ -1042,23 +1440,27 @@ class _SecurityLockSubPage extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
-          title: const Text('تعيين رمز PIN للتطبيق'),
+          title: Text(AppPrefs.tr('تعيين رمز PIN للتطبيق', 'Set App PIN')),
           content: TextField(
             controller: ctrl,
             keyboardType: TextInputType.number,
             obscureText: true,
             maxLength: 6,
-            decoration: const InputDecoration(labelText: 'أدخل رمز PIN من 4 إلى 6 أرقام'),
+            decoration: InputDecoration(
+                labelText: AppPrefs.tr(
+                    'أدخل رمز PIN من 4 إلى 6 أرقام', 'Enter 4-6 digit PIN')),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
             ElevatedButton(
               onPressed: () {
                 if (ctrl.text.trim().length >= 4) Navigator.pop(ctx, true);
               },
-              child: const Text('حفظ الرمز'),
+              child: Text(AppPrefs.tr('حفظ الرمز', 'Save PIN')),
             ),
           ],
         ),
@@ -1074,28 +1476,35 @@ class _SecurityLockSubPage extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
-          title: const Text('تعيين كلمة مرور للتطبيق'),
+          title:
+              Text(AppPrefs.tr('تعيين كلمة مرور للتطبيق', 'Set App Password')),
           content: TextField(
             controller: ctrl,
             obscureText: true,
-            decoration: const InputDecoration(labelText: 'اكتب كلمة المرور (4 أحرف على الأقل)'),
+            decoration: InputDecoration(
+                labelText: AppPrefs.tr(
+                    'اكتب كلمة المرور (4 أحرف على الأقل)',
+                    'Enter password (min 4 chars)')),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
             ElevatedButton(
               onPressed: () {
                 if (ctrl.text.trim().length >= 4) Navigator.pop(ctx, true);
               },
-              child: const Text('حفظ كلمة المرور'),
+              child: Text(AppPrefs.tr('حفظ كلمة المرور', 'Save Password')),
             ),
           ],
         ),
       ),
     );
     if (ok == true) {
-      await AppPrefs.setAppLockConfig(lockType: 'password', password: ctrl.text.trim());
+      await AppPrefs.setAppLockConfig(
+          lockType: 'password', password: ctrl.text.trim());
     }
   }
 
@@ -1105,25 +1514,34 @@ class _SecurityLockSubPage extends StatelessWidget {
       builder: (ctx) => const _PatternSetupDialog(),
     );
     if (patternStr != null && patternStr.length >= 4) {
-      await AppPrefs.setAppLockConfig(lockType: 'pattern', pattern: patternStr);
+      await AppPrefs.setAppLockConfig(
+          lockType: 'pattern', pattern: patternStr);
     }
   }
 
   Future<void> _configureBiometric(BuildContext context) async {
     final auth = LocalAuthentication();
     try {
-      final canCheck = await auth.canCheckBiometrics || await auth.isDeviceSupported();
+      final canCheck =
+          await auth.canCheckBiometrics || await auth.isDeviceSupported();
       if (!canCheck) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('هاتفك لا يدعم المصادقة الحيوية حالياً.'), backgroundColor: Colors.orange),
+            SnackBar(
+                content: Text(AppPrefs.tr(
+                    'هاتفك لا يدعم المصادقة الحيوية حالياً.',
+                    'Biometrics not supported on this device.')),
+                backgroundColor: Colors.orange),
           );
         }
         return;
       }
       final didAuth = await auth.authenticate(
-        localizedReason: 'تأكيد البصمة لتفعيل قفل تطبيق صناع الدواء',
-        options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+        localizedReason: AppPrefs.tr(
+            'تأكيد البصمة لتفعيل قفل تطبيق صناع الدواء',
+            'Authenticate to enable Sonaa Al-Dawa app lock'),
+        options:
+            const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
       );
       if (didAuth) {
         await AppPrefs.setAppLockConfig(lockType: 'biometric');
@@ -1138,32 +1556,48 @@ class _SecurityLockSubPage extends StatelessWidget {
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-            appBar: AppBar(title: const Text('القفل والحماية')),
+            backgroundColor:
+                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            appBar: AppBar(
+                title:
+                    Text(AppPrefs.tr('القفل والحماية', 'Lock and security'))),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                   child: Column(
                     children: [
                       RadioListTile<String>(
                         value: 'none',
                         groupValue: AppPrefs.appLockType,
                         activeColor: AppPrefs.pharmaPrimary,
-                        title: const Text('بدون قفل', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: const Text('الدخول المباشر للتطبيق دون طلب رمز'),
-                        onChanged: (_) => AppPrefs.setAppLockConfig(lockType: 'none'),
+                        title: Text(AppPrefs.tr('بدون قفل', 'No Lock'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(AppPrefs.tr(
+                            'الدخول المباشر للتطبيق دون طلب رمز',
+                            'Enter app directly without lock')),
+                        onChanged: (_) =>
+                            AppPrefs.setAppLockConfig(lockType: 'none'),
                       ),
                       const Divider(height: 1),
                       RadioListTile<String>(
                         value: 'biometric',
                         groupValue: AppPrefs.appLockType,
                         activeColor: AppPrefs.pharmaPrimary,
-                        title: const Text('البصمة / التعرف الحيوي (Biometric)', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: const Text('فتح التطبيق ببصمة الإصبع أو الوجه'),
+                        title: Text(
+                            AppPrefs.tr(
+                                'البصمة / قفل النظام الذكي (Biometric)',
+                                'Biometrics / Smart Device Lock'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(AppPrefs.tr(
+                            'فتح التطبيق تلقائياً ببصمة الإصبع أو الوجه أو قفل الهاتف',
+                            'Unlock automatically with fingerprint, face, or device lock')),
                         onChanged: (_) => _configureBiometric(context),
                       ),
                       const Divider(height: 1),
@@ -1171,8 +1605,13 @@ class _SecurityLockSubPage extends StatelessWidget {
                         value: 'pin',
                         groupValue: AppPrefs.appLockType,
                         activeColor: AppPrefs.pharmaPrimary,
-                        title: const Text('رمز رقمي (PIN)', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: const Text('قفل التطبيق برمز مكون من 4 إلى 6 أرقام'),
+                        title: Text(
+                            AppPrefs.tr('رمز رقمي (PIN)', 'Numeric PIN'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(AppPrefs.tr(
+                            'قفل التطبيق برمز مكون من 4 إلى 6 أرقام',
+                            'Lock app with 4 to 6 digit code')),
                         onChanged: (_) => _configurePin(context),
                       ),
                       const Divider(height: 1),
@@ -1180,8 +1619,13 @@ class _SecurityLockSubPage extends StatelessWidget {
                         value: 'pattern',
                         groupValue: AppPrefs.appLockType,
                         activeColor: AppPrefs.pharmaPrimary,
-                        title: const Text('نقش نمط (Pattern)', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: const Text('رسم نمط اتصال بين النقاط لفتح التطبيق'),
+                        title: Text(
+                            AppPrefs.tr('نقش نمط (Pattern)', 'Pattern Lock'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(AppPrefs.tr(
+                            'رسم نمط اتصال بين النقاط لفتح التطبيق',
+                            'Connect dots pattern to unlock')),
                         onChanged: (_) => _configurePattern(context),
                       ),
                       const Divider(height: 1),
@@ -1189,8 +1633,13 @@ class _SecurityLockSubPage extends StatelessWidget {
                         value: 'password',
                         groupValue: AppPrefs.appLockType,
                         activeColor: AppPrefs.pharmaPrimary,
-                        title: const Text('كلمة مرور (Password)', style: TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: const Text('حماية التطبيق بكلمة مرور نصية مخصصة'),
+                        title: Text(
+                            AppPrefs.tr('كلمة مرور (Password)', 'Password'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(AppPrefs.tr(
+                            'حماية التطبيق بكلمة مرور نصية مخصصة',
+                            'Protect app with custom password')),
                         onChanged: (_) => _configurePassword(context),
                       ),
                     ],
@@ -1218,17 +1667,22 @@ class _PatternSetupDialogState extends State<_PatternSetupDialog> {
   @override
   Widget build(BuildContext context) {
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: AlertDialog(
-        title: const Text('تعيين نقش النمط (اختر 4 نقاط على الأقل)'),
+        title: Text(AppPrefs.tr('تعيين نقش النمط (اختر 4 نقاط على الأقل)',
+            'Set Pattern (Select at least 4 nodes)')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               _selectedNodes.isEmpty
-                  ? 'اضغط على النقاط بالترتيب لتكوين النمط'
-                  : 'التسلسل المختار: ${_selectedNodes.map((e) => e + 1).join(' → ')}',
-              style: const TextStyle(fontSize: 12.5, color: AppPrefs.pharmaPrimary, fontWeight: FontWeight.bold),
+                  ? AppPrefs.tr('اضغط على النقاط بالترتيب لتكوين النمط',
+                      'Tap nodes in sequence to form pattern')
+                  : '${AppPrefs.tr('التسلسل المختار:', 'Selected:')} ${_selectedNodes.map((e) => e + 1).join(' → ')}',
+              style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppPrefs.pharmaPrimary,
+                  fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 14),
             SizedBox(
@@ -1251,7 +1705,9 @@ class _PatternSetupDialogState extends State<_PatternSetupDialog> {
                       }
                     },
                     child: CircleAvatar(
-                      backgroundColor: active ? AppPrefs.pharmaPrimary : Colors.grey.withOpacity(0.22),
+                      backgroundColor: active
+                          ? AppPrefs.pharmaPrimary
+                          : Colors.grey.withOpacity(0.22),
                       child: Text(
                         '${i + 1}',
                         style: TextStyle(
@@ -1269,17 +1725,17 @@ class _PatternSetupDialogState extends State<_PatternSetupDialog> {
         actions: [
           TextButton(
             onPressed: () => setState(() => _selectedNodes.clear()),
-            child: const Text('مسح'),
+            child: Text(AppPrefs.tr('مسح', 'Clear')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
+            child: Text(AppPrefs.tr('إلغاء', 'Cancel')),
           ),
           ElevatedButton(
             onPressed: _selectedNodes.length >= 4
                 ? () => Navigator.pop(context, _selectedNodes.join('-'))
                 : null,
-            child: const Text('اعتماد النمط'),
+            child: Text(AppPrefs.tr('اعتماد النمط', 'Confirm Pattern')),
           ),
         ],
       ),
@@ -1313,13 +1769,20 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
-          title: const Text('إعادة ضبط الإعدادات الافتراضية'),
-          content: const Text('هل تريد إعادة جميع إعدادات المظهر والخطوط والإشعارات إلى وضعها الافتراضي؟ لن يتم حذف ملفاتك أو تسجيل خروجك.'),
+          title: Text(AppPrefs.tr(
+              'إعادة ضبط الإعدادات الافتراضية', 'Reset Default Settings')),
+          content: Text(AppPrefs.tr(
+              'هل تريد إعادة جميع إعدادات المظهر والخطوط والإشعارات إلى وضعها الافتراضي؟ لن يتم حذف ملفاتك أو تسجيل خروجك.',
+              'Reset appearance, fonts and notification settings to defaults? Your files and login will remain intact.')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رفض')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('موافق')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(AppPrefs.tr('رفض', 'Cancel'))),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(AppPrefs.tr('موافق', 'Confirm'))),
           ],
         ),
       ),
@@ -1328,7 +1791,11 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
       await AppPrefs.resetAllSettings();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ تمت إعادة ضبط الإعدادات الافتراضية بنجاح.'), backgroundColor: Colors.green),
+          SnackBar(
+              content: Text(AppPrefs.tr(
+                  '✅ تمت إعادة ضبط الإعدادات الافتراضية بنجاح.',
+                  '✅ Default settings restored.')),
+              backgroundColor: Colors.green),
         );
       }
     }
@@ -1338,16 +1805,23 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
     final step1 = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
-          title: const Text('إعادة ضبط إعدادات المصنع'),
-          content: const Text('هل أنت متأكد من رغبتك في بدء عملية إعادة ضبط إعدادات المصنع للتطبيق؟'),
+          title:
+              Text(AppPrefs.tr('إعادة ضبط إعدادات المصنع', 'Factory Reset')),
+          content: Text(AppPrefs.tr(
+              'هل أنت متأكد من رغبتك في بدء عملية إعادة ضبط إعدادات المصنع للتطبيق؟',
+              'Are you sure you want to initiate a factory reset for the app?')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رفض')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(AppPrefs.tr('رفض', 'Cancel'))),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.redAccent,
+                  foregroundColor: Colors.white),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('موافق'),
+              child: Text(AppPrefs.tr('موافق', 'Proceed')),
             ),
           ],
         ),
@@ -1362,25 +1836,35 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: Colors.red),
-              SizedBox(width: 8),
-              Text('تحذير نهائي'),
+              const Icon(Icons.warning_amber_rounded, color: Colors.red),
+              const SizedBox(width: 8),
+              Text(AppPrefs.tr('تحذير نهائي', 'Final Warning')),
             ],
           ),
-          content: const Text(
-            'سيتم مسح جميع البيانات الموجودة على التطبيق نهائياً بما في ذلك الملفات والمراجع المحفوظة وكذلك سجل حضورك بالكامل.\n\nهل توافق على المتابعة؟',
-            style: TextStyle(height: 1.5),
+          content: Text(
+            AppPrefs.tr(
+              'سيتم مسح جميع البيانات الموجودة على التطبيق نهائياً بما في ذلك الملفات والمراجع المحفوظة وكذلك سجل حضورك بالكامل.
+
+هل توافق على المتابعة؟',
+              'All app data including saved files, references, and your attendance log will be permanently erased.
+
+Do you agree to continue?',
+            ),
+            style: const TextStyle(height: 1.5),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رفض')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(AppPrefs.tr('رفض', 'Cancel'))),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red, foregroundColor: Colors.white),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('موافقة'),
+              child: Text(AppPrefs.tr('موافقة', 'Erase All')),
             ),
           ],
         ),
@@ -1400,45 +1884,66 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-        appBar: AppBar(title: const Text('المزامنة والنسخ الاحتياطي وإعادة الضبط')),
+        backgroundColor:
+            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        appBar: AppBar(
+            title: Text(AppPrefs.tr('المزامنة والنسخ الاحتياطي وإعادة الضبط',
+                'Sync, backup and reset'))),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.sync_rounded, color: AppPrefs.pharmaPrimary),
-                    title: const Text('مزامنة وتحديث البيانات الآن', style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('المستوى النشط: ${AppPrefs.activeLevelLabel}'),
+                    leading: const Icon(Icons.sync_rounded,
+                        color: AppPrefs.pharmaPrimary),
+                    title: Text(
+                        AppPrefs.tr('مزامنة وتحديث البيانات الآن',
+                            'Sync & Refresh Data Now'),
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                        '${AppPrefs.tr('المستوى النشط:', 'Active level:')} ${AppPrefs.activeLevelLabel}'),
                     trailing: ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: AppPrefs.pharmaPrimary,
+                          foregroundColor: Colors.white),
                       onPressed: () async {
                         await widget.onSyncNow();
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('تمت المزامنة بنجاح ✓'), backgroundColor: Colors.green),
+                            SnackBar(
+                                content: Text(AppPrefs.tr(
+                                    'تمت المزامنة بنجاح ✓',
+                                    'Synced successfully ✓')),
+                                backgroundColor: Colors.green),
                           );
                         }
                       },
-                      child: const Text('مزامنة'),
+                      child: Text(AppPrefs.tr('مزامنة', 'Sync')),
                     ),
                   ),
                   const Divider(height: 1),
                   ListTile(
-                    leading: const Icon(Icons.folder_zip_rounded, color: Colors.teal),
-                    title: const Text('مساحة الملفات المحفوظة أوفلاين'),
-                    subtitle: Text('${_usedMb.toStringAsFixed(2)} MB مستخدمة على الهاتف'),
+                    leading: const Icon(Icons.folder_zip_rounded,
+                        color: Colors.teal),
+                    title: Text(AppPrefs.tr(
+                        'مساحة الملفات المحفوظة أوفلاين',
+                        'Offline Storage Used')),
+                    subtitle: Text(
+                        '${_usedMb.toStringAsFixed(2)} MB ${AppPrefs.tr('مستخدمة على الهاتف', 'used on device')}'),
                     trailing: TextButton(
                       onPressed: () async {
-                        await LocalStorageManager.instance.clearAllLocalMaterials();
+                        await LocalStorageManager.instance
+                            .clearAllLocalMaterials();
                         await _calcStorage();
                       },
-                      child: const Text('تنظيف الكاش', style: TextStyle(color: Colors.redAccent)),
+                      child: Text(AppPrefs.tr('تنظيف الكاش', 'Clear Cache'),
+                          style: const TextStyle(color: Colors.redAccent)),
                     ),
                   ),
                 ],
@@ -1446,32 +1951,51 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
             ),
             const SizedBox(height: 14),
             Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.upload_file_rounded, color: AppPrefs.pharmaPrimary),
-                    title: const Text('تصدير ومشاركة نسخة احتياطية (.json)', style: TextStyle(fontWeight: FontWeight.bold)),
+                    leading: const Icon(Icons.upload_file_rounded,
+                        color: AppPrefs.pharmaPrimary),
+                    title: Text(
+                        AppPrefs.tr('تصدير ومشاركة نسخة احتياطية (.json)',
+                            'Export & Share Backup (.json)'),
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
                     onTap: () async {
                       final dir = await getTemporaryDirectory();
                       final f = File('${dir.path}/Sonaa_AlDawa_Backup.json');
                       await f.writeAsString(AppPrefs.exportBackupJson());
-                      await Share.shareXFiles([XFile(f.path)], text: 'نسخة احتياطية لإعدادات صناع الدواء');
+                      await Share.shareXFiles([XFile(f.path)],
+                          text: AppPrefs.tr(
+                              'نسخة احتياطية لإعدادات صناع الدواء',
+                              'Sonaa Al-Dawa Settings Backup'));
                     },
                   ),
                   const Divider(height: 1),
                   ListTile(
-                    leading: const Icon(Icons.download_for_offline_rounded, color: Colors.blue),
-                    title: const Text('استيراد نسخة احتياطية (.json)', style: TextStyle(fontWeight: FontWeight.bold)),
+                    leading: const Icon(Icons.download_for_offline_rounded,
+                        color: Colors.blue),
+                    title: Text(
+                        AppPrefs.tr('استيراد نسخة احتياطية (.json)',
+                            'Import Backup (.json)'),
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
                     onTap: () async {
-                      final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
+                      final res = await FilePicker.platform.pickFiles(
+                          type: FileType.custom, allowedExtensions: ['json']);
                       if (res != null && res.files.single.path != null) {
-                        final raw = await File(res.files.single.path!).readAsString();
+                        final raw =
+                            await File(res.files.single.path!).readAsString();
                         final ok = await AppPrefs.importBackupJson(raw);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(ok ? '✅ تم استيراد الإعدادات بنجاح' : '❌ ملف النسخة الاحتياطية غير صالح'),
+                              content: Text(ok
+                                  ? AppPrefs.tr('✅ تم استيراد الإعدادات بنجاح',
+                                      '✅ Settings imported successfully')
+                                  : AppPrefs.tr(
+                                      '❌ ملف النسخة الاحتياطية غير صالح',
+                                      '❌ Invalid backup file')),
                               backgroundColor: ok ? Colors.green : Colors.red,
                             ),
                           );
@@ -1484,20 +2008,36 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
             ),
             const SizedBox(height: 14),
             Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.settings_backup_restore_rounded, color: Colors.orange),
-                    title: const Text('إعادة ضبط الإعدادات الافتراضية', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.orange)),
-                    subtitle: const Text('إرجاع الألوان والخطوط والتنبيهات للوضع الأصلي'),
+                    leading: const Icon(Icons.settings_backup_restore_rounded,
+                        color: Colors.orange),
+                    title: Text(
+                        AppPrefs.tr('إعادة ضبط الإعدادات الافتراضية',
+                            'Reset Default Settings'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.orange)),
+                    subtitle: Text(AppPrefs.tr(
+                        'إرجاع الألوان والخطوط والتنبيهات للوضع الأصلي',
+                        'Restore colors, fonts and alerts to defaults')),
                     onTap: _handleResetDefaults,
                   ),
                   const Divider(height: 1),
                   ListTile(
-                    leading: const Icon(Icons.delete_forever_rounded, color: Colors.red),
-                    title: const Text('إعادة ضبط إعدادات المصنع', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
-                    subtitle: const Text('مسح شامل لكافة بيانات التطبيق والملفات المحلية'),
+                    leading: const Icon(Icons.delete_forever_rounded,
+                        color: Colors.red),
+                    title: Text(
+                        AppPrefs.tr(
+                            'إعادة ضبط إعدادات المصنع', 'Factory Reset'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, color: Colors.red)),
+                    subtitle: Text(AppPrefs.tr(
+                        'مسح شامل لكافة بيانات التطبيق والملفات المحلية',
+                        'Full wipe of all app data and local files')),
                     onTap: _handleFactoryReset,
                   ),
                 ],
@@ -1514,7 +2054,8 @@ class _GeneralManagementSubPage extends StatefulWidget {
   const _GeneralManagementSubPage();
 
   @override
-  State<_GeneralManagementSubPage> createState() => _GeneralManagementSubPageState();
+  State<_GeneralManagementSubPage> createState() =>
+      _GeneralManagementSubPageState();
 }
 
 class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
@@ -1529,7 +2070,8 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
   Future<void> _loadGroup() async {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
-      setState(() => _practicalGroup = prefs.getString('practical_group') ?? 'A');
+      setState(
+          () => _practicalGroup = prefs.getString('practical_group') ?? 'A');
     }
   }
 
@@ -1540,21 +2082,27 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-            appBar: AppBar(title: const Text('الإدارة العامة واللغة')),
+            backgroundColor:
+                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            appBar: AppBar(
+                title: Text(AppPrefs.tr('الإدارة العامة واللغة',
+                    'General management and language'))),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('لغة التطبيق', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                        Text(AppPrefs.tr('لغة التطبيق', 'App Language'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15)),
                         const SizedBox(height: 12),
                         Row(
                           children: [
@@ -1563,7 +2111,11 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                                 label: const Center(child: Text('العربية')),
                                 selected: !AppPrefs.isEnglish,
                                 selectedColor: AppPrefs.pharmaPrimary,
-                                labelStyle: TextStyle(color: !AppPrefs.isEnglish ? Colors.white : null, fontWeight: FontWeight.bold),
+                                labelStyle: TextStyle(
+                                    color: !AppPrefs.isEnglish
+                                        ? Colors.white
+                                        : null,
+                                    fontWeight: FontWeight.bold),
                                 onSelected: (_) => AppPrefs.setLang('ar'),
                               ),
                             ),
@@ -1573,7 +2125,11 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                                 label: const Center(child: Text('English')),
                                 selected: AppPrefs.isEnglish,
                                 selectedColor: AppPrefs.pharmaPrimary,
-                                labelStyle: TextStyle(color: AppPrefs.isEnglish ? Colors.white : null, fontWeight: FontWeight.bold),
+                                labelStyle: TextStyle(
+                                    color: AppPrefs.isEnglish
+                                        ? Colors.white
+                                        : null,
+                                    fontWeight: FontWeight.bold),
                                 onSelected: (_) => AppPrefs.setLang('en'),
                               ),
                             ),
@@ -1585,26 +2141,40 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                 ),
                 const SizedBox(height: 14),
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('مجموعة العملي الخاصة بك', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                        Text(
+                            AppPrefs.tr('مجموعة العملي الخاصة بك',
+                                'Your Practical Group'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15)),
                         const SizedBox(height: 12),
                         Row(
                           children: ['A', 'B', 'C', 'D'].map((g) {
                             final sel = _practicalGroup == g;
                             return Expanded(
                               child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 4),
                                 child: ChoiceChip(
-                                  label: Center(child: Text('مجموعة $g', style: TextStyle(fontSize: 12, color: sel ? Colors.white : null, fontWeight: FontWeight.bold))),
+                                  label: Center(
+                                      child: Text(
+                                          AppPrefs.tr(
+                                              'مجموعة $g', 'Group $g'),
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: sel ? Colors.white : null,
+                                              fontWeight: FontWeight.bold))),
                                   selected: sel,
                                   selectedColor: AppPrefs.pharmaPrimary,
                                   onSelected: (_) async {
-                                    final prefs = await SharedPreferences.getInstance();
+                                    final prefs =
+                                        await SharedPreferences.getInstance();
                                     await prefs.setString('practical_group', g);
                                     setState(() => _practicalGroup = g);
                                   },
@@ -1619,10 +2189,16 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                 ),
                 const SizedBox(height: 14),
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                   child: SwitchListTile(
-                    title: const Text('عرض المواد الدراسية كشبكة (Grid)', style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: const Text('تبديل عرض المواد في الرئيسية بين القائمة والشبكة'),
+                    title: Text(
+                        AppPrefs.tr('عرض المواد الدراسية كشبكة (Grid)',
+                            'Display Subjects as Grid'),
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(AppPrefs.tr(
+                        'تبديل عرض المواد في الرئيسية بين القائمة والشبكة',
+                        'Switch subjects layout between list and grid')),
                     value: AppPrefs.subjectsGrid,
                     activeColor: AppPrefs.pharmaPrimary,
                     onChanged: (v) => AppPrefs.setSubjectsGrid(v),
@@ -1637,18 +2213,22 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
   }
 }
 
-class _AboutAppSubPage extends StatefulWidget {
-  const _AboutAppSubPage();
+/// ----------------------------------------------------------------------------
+/// صفحة «تحديث التطبيق» المستقلة (مفصولة عن حول التطبيق في القائمة الرئيسية للإعدادات)
+/// تتصل بـ Supabase للتحقق من وجود إصدار أحدث وتنزيله وتثبيته مباشرة داخل التطبيق
+/// ----------------------------------------------------------------------------
+class _AppUpdateSubPage extends StatefulWidget {
+  const _AppUpdateSubPage();
 
   @override
-  State<_AboutAppSubPage> createState() => _AboutAppSubPageState();
+  State<_AppUpdateSubPage> createState() => _AppUpdateSubPageState();
 }
 
-class _AboutAppSubPageState extends State<_AboutAppSubPage> {
-  static const String currentAppVersion = '1.5.0';
+class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
+  static const String currentAppVersion = '1.6.0';
   String _latestVersion = currentAppVersion;
   String _apkDownloadUrl = '';
-  String _releaseNotes = 'الإصدار المستقر لدفعة 39 صيدلة (صناع الدواء).';
+  String _releaseNotes = '';
   bool _checking = false;
   bool _downloading = false;
   double _downloadProgress = 0.0;
@@ -1656,7 +2236,23 @@ class _AboutAppSubPageState extends State<_AboutAppSubPage> {
   @override
   void initState() {
     super.initState();
+    _releaseNotes = AppPrefs.tr(
+      'الإصدار المستقر لدفعة 39 صيدلة (صناع الدواء).',
+      'Stable release for Batch 39 Pharmacy (Sonaa Al-Dawa).',
+    );
     _checkForUpdates();
+  }
+
+  bool _isRemoteNewer(String current, String remote) {
+    final c = current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final r = remote.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    for (int i = 0; i < 3; i++) {
+      final cv = i < c.length ? c[i] : 0;
+      final rv = i < r.length ? r[i] : 0;
+      if (rv > cv) return true;
+      if (rv < cv) return false;
+    }
+    return false;
   }
 
   Future<void> _checkForUpdates() async {
@@ -1665,7 +2261,8 @@ class _AboutAppSubPageState extends State<_AboutAppSubPage> {
       final rows = await Supabase.instance.client
           .from('app_settings')
           .select('key, value')
-          .inFilter('key', ['latest_version', 'apk_download_url', 'release_notes']);
+          .inFilter(
+              'key', ['latest_version', 'apk_download_url', 'release_notes']);
       for (final r in rows) {
         final k = r['key']?.toString() ?? '';
         final v = r['value']?.toString() ?? '';
@@ -1680,7 +2277,15 @@ class _AboutAppSubPageState extends State<_AboutAppSubPage> {
   Future<void> _downloadAndInstallInApp() async {
     if (_apkDownloadUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أنت تستخدم أحدث إصدار متاح حالياً ($currentAppVersion) ✓'), backgroundColor: Colors.green),
+        SnackBar(
+          content: Text(
+            AppPrefs.tr(
+              'أنت تستخدم أحدث إصدار متاح حالياً ($currentAppVersion) ✓',
+              'You are using the latest version ($currentAppVersion) ✓',
+            ),
+          ),
+          backgroundColor: Colors.green,
+        ),
       );
       return;
     }
@@ -1708,7 +2313,8 @@ class _AboutAppSubPageState extends State<_AboutAppSubPage> {
         sink.add(chunk);
         received += chunk.length;
         if (mounted && total > 0) {
-          setState(() => _downloadProgress = (received / total).clamp(0.02, 0.99));
+          setState(
+              () => _downloadProgress = (received / total).clamp(0.02, 0.99));
         }
       }
       await sink.flush();
@@ -1721,12 +2327,17 @@ class _AboutAppSubPageState extends State<_AboutAppSubPage> {
         });
       }
 
-      await Share.shareXFiles([XFile(apkFile.path)], text: 'تثبيت تحديث صناع الدواء v$_latestVersion');
+      await Share.shareXFiles([XFile(apkFile.path)],
+          text: AppPrefs.tr('تثبيت تحديث صناع الدواء v$_latestVersion',
+              'Install Sonaa Al-Dawa update v$_latestVersion'));
     } catch (e) {
       if (mounted) {
         setState(() => _downloading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحميل التحديث داخل التطبيق: $e'), backgroundColor: Colors.red),
+          SnackBar(
+              content: Text(
+                  '${AppPrefs.tr('تعذر تحميل التحديث داخل التطبيق:', 'Failed to download update:')} $e'),
+              backgroundColor: Colors.red),
         );
       }
     } finally {
@@ -1737,62 +2348,68 @@ class _AboutAppSubPageState extends State<_AboutAppSubPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final hasNewer = _latestVersion != currentAppVersion && _apkDownloadUrl.isNotEmpty;
+    final hasNewer = _isRemoteNewer(currentAppVersion, _latestVersion) &&
+        _apkDownloadUrl.isNotEmpty;
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-        appBar: AppBar(title: const Text('حول التطبيق')),
+        backgroundColor:
+            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        appBar: AppBar(
+          title: Text(AppPrefs.tr('تحديث التطبيق', 'Software update')),
+        ),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22)),
               child: Padding(
-                padding: const EdgeInsets.all(22),
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppPrefs.pharmaPrimary.withOpacity(0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.medication_liquid_rounded, size: 52, color: AppPrefs.pharmaPrimary),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text('صناع الدواء', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                    const Text('دفعة 39 صيدلة — جامعة صنعاء', style: TextStyle(color: AppPrefs.pharmaPrimary, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 6),
-                    Text('الإصدار الحالي: v$currentAppVersion', style: const TextStyle(color: Colors.grey, fontSize: 13)),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('تحديث التطبيق الداخلي', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                        Text(
+                          AppPrefs.tr(
+                              'التحقق من وجود تحديثات', 'Check for Updates'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
                         if (_checking)
-                          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2))
                         else
                           Chip(
-                            label: Text(hasNewer ? 'يتوفر v$_latestVersion' : 'محدّث ✓', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                            backgroundColor: (hasNewer ? Colors.orange : Colors.green).withOpacity(0.15),
+                            label: Text(
+                              hasNewer
+                                  ? AppPrefs.tr('يتوفر v$_latestVersion',
+                                      'v$_latestVersion Available')
+                                  : AppPrefs.tr('محدّث ✓', 'Up to date ✓'),
+                              style: const TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.bold),
+                            ),
+                            backgroundColor:
+                                (hasNewer ? Colors.orange : Colors.green)
+                                    .withOpacity(0.15),
                           ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Text(_releaseNotes, style: const TextStyle(fontSize: 13, color: Colors.grey)),
+                    Text(
+                      '${AppPrefs.tr('الإصدار الحالي المثبّت:', 'Installed version:')} v$currentAppVersion',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(_releaseNotes,
+                        style:
+                            const TextStyle(fontSize: 13, color: Colors.grey)),
                     if (_downloading) ...[
                       const SizedBox(height: 14),
                       ClipRRect(
@@ -1805,23 +2422,32 @@ class _AboutAppSubPageState extends State<_AboutAppSubPage> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'جاري تحميل التحديث داخل التطبيق: ${(_downloadProgress * 100).round()}%',
-                        style: const TextStyle(fontWeight: FontWeight.bold, color: AppPrefs.pharmaPrimary, fontSize: 12.5),
+                        '${AppPrefs.tr('جاري تحميل التحديث داخل التطبيق:', 'Downloading update:')} ${(_downloadProgress * 100).round()}%',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppPrefs.pharmaPrimary,
+                            fontSize: 12.5),
                       ),
                     ],
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
                     SizedBox(
                       width: double.infinity,
-                      height: 46,
+                      height: 48,
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppPrefs.pharmaPrimary,
                           foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
                         ),
                         icon: const Icon(Icons.system_update_rounded),
                         label: Text(
-                          hasNewer ? 'تحميل وتثبيت التحديث v$_latestVersion الآن' : 'التحقق من وجود تحديثات',
+                          hasNewer
+                              ? AppPrefs.tr(
+                                  'تنزيل وتثبيت التحديث v$_latestVersion الآن',
+                                  'Download & Install v$_latestVersion Now')
+                              : AppPrefs.tr('التحقق من وجود تحديثات',
+                                  'Check for Updates'),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         onPressed: _downloading
@@ -1839,22 +2465,101 @@ class _AboutAppSubPageState extends State<_AboutAppSubPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// ----------------------------------------------------------------------------
+/// صفحة «حول التطبيق» (v1.6.0):
+/// - تحتوي على بطاقة معلومات التطبيق والإصدار v1.6.0
+/// - تضم تبويب «دليل الاستخدام والتعليمات» نظيفاً بدون كلمة (PDF) أو أيقونتها
+/// ----------------------------------------------------------------------------
+class _AboutAppSubPage extends StatelessWidget {
+  const _AboutAppSubPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Directionality(
+      textDirection: AppPrefs.textDirection,
+      child: Scaffold(
+        backgroundColor:
+            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        appBar:
+            AppBar(title: Text(AppPrefs.tr('حول التطبيق', 'About app'))),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
             Card(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFFFEBEE),
-                  child: Icon(Icons.picture_as_pdf_rounded, color: Colors.redAccent),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22)),
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppPrefs.pharmaPrimary.withOpacity(0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.medication_liquid_rounded,
+                          size: 52, color: AppPrefs.pharmaPrimary),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      AppPrefs.tr('صناع الدواء', 'Sonaa Al-Dawa'),
+                      style: const TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      AppPrefs.tr('دفعة 39 صيدلة — جامعة صنعاء',
+                          'Batch 39 Pharmacy — Sanaa University'),
+                      style: const TextStyle(
+                          color: AppPrefs.pharmaPrimary,
+                          fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${AppPrefs.tr('الإصدار الحالي:', 'Version:')} v1.6.0',
+                      style: const TextStyle(color: Colors.grey, fontSize: 13),
+                    ),
+                  ],
                 ),
-                title: const Text('دليل الاستخدام والتعليمات (PDF)', style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('شرح مصوّر لكافة واجهات وأدوات تطبيق صناع الدواء'),
-                trailing: const Icon(Icons.chevron_right_rounded),
+              ),
+            ),
+            const SizedBox(height: 14),
+            // تبويب دليل الاستخدام والتعليمات داخل حول التطبيق بدون كلمة (PDF) أو أيقونتها
+            Card(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22)),
+              child: ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                title: Text(
+                  AppPrefs.tr(
+                      'دليل الاستخدام والتعليمات', 'User Guide & Instructions'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 15.5),
+                ),
+                subtitle: Text(
+                  AppPrefs.tr(
+                    'شرح شامل لكافة واجهات وأدوات تطبيق صناع الدواء',
+                    'Complete guide to all screens and tools of Sonaa Al-Dawa',
+                  ),
+                ),
+                trailing: Icon(AppPrefs.isEnglish
+                    ? Icons.chevron_right_rounded
+                    : Icons.chevron_left_rounded),
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const _AppUserGuidePdfScreen()),
+                    MaterialPageRoute(
+                        builder: (_) => const _AppUserGuidePdfScreen()),
                   );
                 },
               ),
@@ -1884,7 +2589,7 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
 
   Future<void> _prepareIllustratedPdfGuide() async {
     final dir = await getApplicationDocumentsDirectory();
-    final file = File('${dir.path}/Sonaa_AlDawa_User_Guide_v1.5.pdf');
+    final file = File('${dir.path}/Sonaa_AlDawa_User_Guide_v1.6.pdf');
     if (!file.existsSync()) {
       final bytes = _buildMinimalValidPdf();
       await file.writeAsBytes(bytes);
@@ -1893,20 +2598,19 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
   }
 
   List<int> _buildMinimalValidPdf() {
-    const contentStream =
-        "BT\n"
+    const contentStream = "BT\n"
         "/F1 18 Tf\n"
         "50 770 Td\n"
-        "(Sonaa Al-Dawa - Batch 39 Pharmacy User Guide) Tj\n"
+        "(Sonaa Al-Dawa v1.6.0 - Batch 39 Pharmacy User Guide) Tj\n"
         "/F1 12 Tf\n"
         "0 -30 Td\n"
         "(1. Main Screen & Materials: Browse all subjects, lectures, PDFs, DOCX, PPTX offline.) Tj\n"
         "0 -22 Td\n"
         "(2. Unified Offline Attendance: Use Bluetooth Radar, Dynamic 10s PIN, or QR Badge.) Tj\n"
         "0 -22 Td\n"
-        "(3. Floating Side Dock: Access Pharmacist Bag, Exam Night Bag, GPA Calculator & Directory.) Tj\n"
+        "(3. Floating Edge Icons: Access Pharmacist Bag, Exam Night Bag, GPA, Directory & Support.) Tj\n"
         "0 -22 Td\n"
-        "(4. Samsung-Style Settings: Customize Sounds, Wallpapers, Fonts, App Lock & Backups.) Tj\n"
+        "(4. Settings & Software Update: Customize Wallpapers, Fonts, App Lock & Direct Updates.) Tj\n"
         "0 -22 Td\n"
         "(5. Admin Portal: Section-isolated management for Male 3939, Female 3999 & VIP.) Tj\n"
         "ET\n";
@@ -1931,16 +2635,20 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
     for (int i = 1; i < offsets.length; i++) {
       buf.write('${offsets[i].toString().padLeft(10, '0')} 00000 n \n');
     }
-    buf.write('trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n$xrefPos\n%%EOF');
+    buf.write(
+        'trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n$xrefPos\n%%EOF');
     return utf8.encode(buf.toString());
   }
 
   @override
   Widget build(BuildContext context) {
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        appBar: AppBar(title: const Text('دليل الاستخدام والتعليمات (PDF)')),
+        appBar: AppBar(
+          title: Text(AppPrefs.tr(
+              'دليل الاستخدام والتعليمات', 'User Guide & Instructions')),
+        ),
         body: _pdfFile == null
             ? const Center(child: CircularProgressIndicator())
             : SfPdfViewer.file(_pdfFile!),
@@ -1958,8 +2666,10 @@ class AppLockVerifier {
       final auth = LocalAuthentication();
       try {
         return await auth.authenticate(
-          localizedReason: 'يرجى التحقق من هويتك للمتابعة',
-          options: const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+          localizedReason: AppPrefs.tr('يرجى التحقق من هويتك للمتابعة',
+              'Please authenticate to continue'),
+          options: const AuthenticationOptions(
+              biometricOnly: false, stickyAuth: true),
         );
       } catch (_) {
         return false;
@@ -1980,29 +2690,39 @@ class AppLockVerifier {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
-          title: Text(type == 'pin' ? 'أدخل رمز PIN الخاص بالتطبيق' : 'أدخل كلمة مرور التطبيق'),
+          title: Text(type == 'pin'
+              ? AppPrefs.tr('أدخل رمز PIN الخاص بالتطبيق', 'Enter App PIN')
+              : AppPrefs.tr('أدخل كلمة مرور التطبيق', 'Enter App Password')),
           content: TextField(
             controller: ctrl,
             obscureText: true,
-            keyboardType: type == 'pin' ? TextInputType.number : TextInputType.text,
-            decoration: const InputDecoration(labelText: 'رمز التحقق'),
+            keyboardType:
+                type == 'pin' ? TextInputType.number : TextInputType.text,
+            decoration: InputDecoration(
+                labelText: AppPrefs.tr('رمز التحقق', 'Verification Code')),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
             ElevatedButton(
               onPressed: () {
-                final expected = type == 'pin' ? AppPrefs.appPin : AppPrefs.appPassword;
+                final expected =
+                    type == 'pin' ? AppPrefs.appPin : AppPrefs.appPassword;
                 if (ctrl.text.trim() == expected) {
                   Navigator.pop(ctx, true);
                 } else {
                   ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(content: Text('❌ الرمز غير صحيح'), backgroundColor: Colors.red),
+                    SnackBar(
+                        content: Text(AppPrefs.tr(
+                            '❌ الرمز غير صحيح', '❌ Incorrect code')),
+                        backgroundColor: Colors.red),
                   );
                 }
               },
-              child: const Text('متابعة'),
+              child: Text(AppPrefs.tr('متابعة', 'Continue')),
             ),
           ],
         ),

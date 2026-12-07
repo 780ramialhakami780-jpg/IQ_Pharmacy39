@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xml/xml.dart';
+import '../app_prefs.dart';
 
 class LevelArchiveManager {
   static const String _archiveKeyPrefix = 'archived_level_';
@@ -31,6 +32,16 @@ class LevelArchiveManager {
     final file =
         File('${dir.path}/Sonaa_AlDawa_Level${levelNumber}_Archive.json');
     await file.writeAsString(jsonEncode(archiveBundle));
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        '$_archiveKeyPrefix$levelNumber', jsonEncode(archiveBundle));
+    final existingLevels = prefs.getStringList('archived_levels_list') ?? [];
+    if (!existingLevels.contains(levelNumber.toString())) {
+      existingLevels.add(levelNumber.toString());
+      await prefs.setStringList('archived_levels_list', existingLevels);
+    }
+
     return file;
   }
 
@@ -90,7 +101,10 @@ class _UnifiedDocumentViewerScreenState
       final file = File(widget.filePath);
       if (!await file.exists()) {
         setState(() {
-          _error = 'الملف غير موجود محلياً. يرجى تحميله أولاً.';
+          _error = AppPrefs.tr(
+            'الملف غير موجود محلياً. يرجى تحميله أولاً.',
+            'File not found locally. Please download it first.',
+          );
           _loading = false;
         });
         return;
@@ -108,7 +122,8 @@ class _UnifiedDocumentViewerScreenState
       setState(() => _loading = false);
     } catch (e) {
       setState(() {
-        _error = 'حدث خطأ أثناء قراءة الملف: $e';
+        _error =
+            '${AppPrefs.tr('حدث خطأ أثناء قراءة الملف:', 'Error reading file:')} $e';
         _loading = false;
       });
     }
@@ -117,7 +132,14 @@ class _UnifiedDocumentViewerScreenState
   List<String> _extractDocxContent(List<int> bytes) {
     final archive = ZipDecoder().decodeBytes(bytes);
     final docXmlFile = archive.findFile('word/document.xml');
-    if (docXmlFile == null) return ['تعذر قراءة محتوى مستند Word.'];
+    if (docXmlFile == null) {
+      return [
+        AppPrefs.tr(
+          'تعذر قراءة محتوى مستند Word.',
+          'Unable to read Word document content.',
+        )
+      ];
+    }
 
     final xmlString = utf8.decode(docXmlFile.content as List<int>);
     final document = XmlDocument.parse(xmlString);
@@ -130,7 +152,12 @@ class _UnifiedDocumentViewerScreenState
       }
     }
     return paragraphs.isEmpty
-        ? ['المستند فارغ أو لا يحتوي على نصوص مقروءة.']
+        ? [
+            AppPrefs.tr(
+              'المستند فارغ أو لا يحتوي على نصوص مقروءة.',
+              'The document is empty or contains no readable text.',
+            )
+          ]
         : paragraphs;
   }
 
@@ -194,7 +221,7 @@ class _UnifiedDocumentViewerScreenState
     final lower = widget.filePath.toLowerCase();
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
         appBar: AppBar(title: Text(widget.title)),
         body: _loading
@@ -234,7 +261,7 @@ class _UnifiedDocumentViewerScreenState
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'شريحة ${slide['number']}',
+                                        '${AppPrefs.tr('شريحة', 'Slide')} ${slide['number']}',
                                         style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                           color: Color(0xFF1565C0),
@@ -266,10 +293,13 @@ class _UnifiedDocumentViewerScreenState
                               );
                             },
                           )
-                        : const Center(
+                        : Center(
                             child: Text(
-                              'عارض PDF جاهز مع التكبير والتمرير الأوفلاين.',
-                              style: TextStyle(fontSize: 16),
+                              AppPrefs.tr(
+                                'عارض PDF جاهز مع التكبير والتمرير الأوفلاين.',
+                                'PDF viewer ready with offline zoom and scroll.',
+                              ),
+                              style: const TextStyle(fontSize: 16),
                             ),
                           ),
       ),

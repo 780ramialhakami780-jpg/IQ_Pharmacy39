@@ -47,10 +47,9 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
       _pinMale = prefs.getString('cache_pin_male') ?? '3939';
       _pinFemale = prefs.getString('cache_pin_female') ?? '3999';
       _pinVip = prefs.getString('cache_pin_vip') ?? '3900';
-      _unlockedPanelType = null; // لا فتح تلقائي نهائياً
+      _unlockedPanelType = null;
     });
 
-    // جلب رموز الدخول مباشرة من Supabase (يتم التحكم بها من قاعدة البيانات)
     try {
       final rows = await Supabase.instance.client
           .from('app_settings')
@@ -79,7 +78,6 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
     required String panelTitle,
     required String expectedPin,
   }) async {
-    // التحقق المزدوج من الصلاحية والرمز معاً
     if (panelType == 'vip' && !_isVipAdmin) return;
     if (panelType == 'male' && !_isVipAdmin && !(_isAdmin && _gender == 'male')) return;
     if (panelType == 'female' && !_isVipAdmin && !(_isAdmin && _gender == 'female')) return;
@@ -88,25 +86,25 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
     final verified = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text('دخول $panelTitle'),
+          title: Text('${AppPrefs.tr('دخول', 'Enter')} $panelTitle'),
           content: TextField(
             controller: pinController,
             keyboardType: TextInputType.number,
             obscureText: true,
             maxLength: 8,
-            decoration: const InputDecoration(
-              labelText: 'أدخل رمز الدخول الخاص باللوحة (PIN)',
-              prefixIcon: Icon(Icons.pin_rounded),
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: AppPrefs.tr('أدخل رمز الدخول الخاص باللوحة (PIN)', 'Enter Panel PIN Code'),
+              prefixIcon: const Icon(Icons.pin_rounded),
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
+              child: Text(AppPrefs.tr('إلغاء', 'Cancel')),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -118,14 +116,14 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
                   Navigator.pop(ctx, true);
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('❌ رمز الدخول غير صحيح أو لا تملك الصلاحية.'),
+                    SnackBar(
+                      content: Text(AppPrefs.tr('❌ رمز الدخول غير صحيح أو لا تملك الصلاحية.', '❌ Invalid PIN or unauthorized.')),
                       backgroundColor: Colors.red,
                     ),
                   );
                 }
               },
-              child: const Text('فتح اللوحة'),
+              child: Text(AppPrefs.tr('فتح اللوحة', 'Open Panel')),
             ),
           ],
         ),
@@ -140,8 +138,8 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
   @override
   Widget build(BuildContext context) {
     if (!_isAdmin && !_isVipAdmin) {
-      return const Scaffold(
-        body: Center(child: Text('هذه المنطقة مخصصة للمشرفين فقط.')),
+      return Scaffold(
+        body: Center(child: Text(AppPrefs.tr('هذه المنطقة مخصصة للمشرفين فقط.', 'This area is restricted to admins only.'))),
       );
     }
 
@@ -156,34 +154,33 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canSeeVip = _isVipAdmin; // مخفية تماماً لغير أصحاب VIP
+    final canSeeVip = _isVipAdmin;
     final canSeeMale = _isVipAdmin || (_isAdmin && _gender == 'male');
     final canSeeFemale = _isVipAdmin || (_isAdmin && _gender == 'female');
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
         backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          title: const Text(
-            'بوابة إدارة دفعة 39 (صناع الدواء)',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          title: Text(
+            AppPrefs.tr('بوابة إدارة دفعة 39 (صناع الدواء)', 'Batch 39 Admin Portal (Sonaa Al-Dawa)'),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
         ),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: Text(
-                'اختر لوحة الإدارة المطلوبة وأدخل رمزها الخاص:',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
+                AppPrefs.tr('اختر لوحة الإدارة المطلوبة وأدخل رمزها الخاص:', 'Select the required admin panel and enter its PIN:'),
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
               ),
             ),
             const SizedBox(height: 8),
-            // نفس تنسيق بطاقات إعدادات التطبيق تماماً
             Container(
               decoration: BoxDecoration(
                 color: isDark ? AppPrefs.darkCardBg : Colors.white,
@@ -202,11 +199,11 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
                     _portalTile(
                       icon: Icons.workspace_premium_rounded,
                       iconBg: Colors.amber.shade700,
-                      title: 'لوحة إدارة الدفعة العامة (VIP)',
-                      subtitle: 'النشر العام للشطرين، التحديثات، الدعم، والأجهزة',
+                      title: AppPrefs.tr('لوحة إدارة الدفعة العامة (VIP)', 'General Batch VIP Panel'),
+                      subtitle: AppPrefs.tr('النشر العام للشطرين، التحديثات، الدعم، والأجهزة', 'Global publishing, updates, support & devices'),
                       onTap: () => _promptPinForPanel(
                         panelType: 'vip',
-                        panelTitle: 'لوحة الإدارة العامة VIP',
+                        panelTitle: AppPrefs.tr('لوحة الإدارة العامة VIP', 'General VIP Panel'),
                         expectedPin: _pinVip,
                       ),
                     ),
@@ -217,11 +214,11 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
                     _portalTile(
                       icon: Icons.school_rounded,
                       iconBg: AppPrefs.pharmaPrimary,
-                      title: 'لوحة إدارة شطر الطلاب (بنين)',
-                      subtitle: 'إعلانات ومواد وجدول وتحضير شطر الطلاب',
+                      title: AppPrefs.tr('لوحة إدارة شطر الطلاب (بنين)', 'Male Section Admin Panel'),
+                      subtitle: AppPrefs.tr('إعلانات ومواد وجدول وتحضير شطر الطلاب', 'Male section announcements, files, schedule & attendance'),
                       onTap: () => _promptPinForPanel(
                         panelType: 'male',
-                        panelTitle: 'لوحة شطر الطلاب',
+                        panelTitle: AppPrefs.tr('لوحة شطر الطلاب', 'Male Section Panel'),
                         expectedPin: _pinMale,
                       ),
                     ),
@@ -232,11 +229,11 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
                     _portalTile(
                       icon: Icons.female_rounded,
                       iconBg: Colors.pink.shade600,
-                      title: 'لوحة إدارة شطر الطالبات (بنات)',
-                      subtitle: 'إعلانات ومواد وجدول وتحضير شطر الطالبات',
+                      title: AppPrefs.tr('لوحة إدارة شطر الطالبات (بنات)', 'Female Section Admin Panel'),
+                      subtitle: AppPrefs.tr('إعلانات ومواد وجدول وتحضير شطر الطالبات', 'Female section announcements, files, schedule & attendance'),
                       onTap: () => _promptPinForPanel(
                         panelType: 'female',
-                        panelTitle: 'لوحة شطر الطالبات',
+                        panelTitle: AppPrefs.tr('لوحة شطر الطالبات', 'Female Section Panel'),
                         expectedPin: _pinFemale,
                       ),
                     ),
@@ -275,9 +272,6 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
   }
 }
 
-/// ============================================================================
-/// مساحة عمل لوحة الإدارة الكاملة بالتبويبات
-/// ============================================================================
 class _AdminWorkspaceScaffold extends StatefulWidget {
   final String panelType; // 'male' | 'female' | 'vip'
   final String adminId;
@@ -301,8 +295,6 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
   bool _loading = false;
-
-  // نطاق النشر: مقفل على 'male' أو 'female' لمشرفي الشطرين، وقابل للاختيار في لوحة VIP
   late String _targetScope;
 
   List<Map<String, dynamic>> _subjects = [];
@@ -310,11 +302,9 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
   List<Map<String, dynamic>> _materials = [];
   List<Map<String, dynamic>> _inquiries = [];
   List<Map<String, dynamic>> _calendarEvents = [];
-  List<Map<String, dynamic>> _supportContacts = [];
   List<Map<String, dynamic>> _directoryItems = [];
   Map<String, dynamic> _localOfflineSessions = {};
 
-  // وحدات التحكم بالنماذج
   final _pollTitleCtrl = TextEditingController();
   final _pollOptionsCtrl = TextEditingController();
   final _pollDescCtrl = TextEditingController();
@@ -366,24 +356,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
   final _pracDurCtrl = TextEditingController(text: '15');
   final _apkUrlCtrl = TextEditingController();
   final _releaseNotesCtrl = TextEditingController();
+  final _userGuideUrlCtrl = TextEditingController();
 
   final _toneNameCtrl = TextEditingController();
-  final _toneUrlCtrl = TextEditingController();
   final _wpNameCtrl = TextEditingController();
-  final _wpUrlCtrl = TextEditingController();
   final _fontNameCtrl = TextEditingController();
-  final _fontUrlCtrl = TextEditingController();
   final _activeLevelCtrl = TextEditingController();
   final _dhikrTextCtrl = TextEditingController();
-
-  final _devIdCtrl = TextEditingController();
-  final _devNameCtrl = TextEditingController();
-  final _devRoleCtrl = TextEditingController();
-
-  final _bioTextCtrl = TextEditingController();
-  final _bioTeamCtrl = TextEditingController();
-  final _bioWaCtrl = TextEditingController();
-  final _bioTgCtrl = TextEditingController();
 
   final _unbindSearchCtrl = TextEditingController();
   Map<String, dynamic>? _foundStudentForUnbind;
@@ -451,22 +430,17 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
         for (final r in settings) (r['key'] ?? '').toString(): (r['value'] ?? '').toString()
       };
       _urgentCtrl.text = map['urgent_banner'] ?? '';
-      _latestVerCtrl.text = map['latest_version'] ?? '1.5.0';
-      _minVerCtrl.text = map['min_required_version'] ?? '1.4.0';
+      _latestVerCtrl.text = map['latest_version'] ?? '1.6.0';
+      _minVerCtrl.text = map['min_required_version'] ?? '1.5.0';
       _pracDurCtrl.text = map['practical_duration_minutes'] ?? '15';
       _apkUrlCtrl.text = map['apk_download_url'] ?? '';
       _releaseNotesCtrl.text = map['release_notes'] ?? '';
+      _userGuideUrlCtrl.text = map['user_guide_pdf_url'] ?? '';
       _activeLevelCtrl.text = map['active_level_label'] ?? AppPrefs.activeLevelLabel;
 
       try {
         _calendarEvents = List<Map<String, dynamic>>.from(
           (jsonDecode(map['calendar_events'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
-        );
-      } catch (_) {}
-
-      try {
-        _supportContacts = List<Map<String, dynamic>>.from(
-          (jsonDecode(map['support_contacts'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
         );
       } catch (_) {}
 
@@ -528,8 +502,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
             const SizedBox(width: 8),
             Text(
               widget.panelType == 'female'
-                  ? 'النطاق: خاص بشطر الطالبات فقط'
-                  : 'النطاق: خاص بشطر الطلاب فقط',
+                  ? AppPrefs.tr('النطاق: خاص بشطر الطالبات فقط', 'Scope: Female Section Only')
+                  : AppPrefs.tr('النطاق: خاص بشطر الطلاب فقط', 'Scope: Male Section Only'),
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
             ),
           ],
@@ -539,14 +513,14 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
 
     return DropdownButtonFormField<String>(
       value: _targetScope,
-      decoration: const InputDecoration(
-        labelText: 'نطاق الظهور',
-        border: OutlineInputBorder(),
+      decoration: InputDecoration(
+        labelText: AppPrefs.tr('نطاق الظهور', 'Visibility Scope'),
+        border: const OutlineInputBorder(),
       ),
-      items: const [
-        DropdownMenuItem(value: 'all', child: Text('عام للشطرين (طلاب وطالبات)')),
-        DropdownMenuItem(value: 'male', child: Text('شطر الطلاب فقط')),
-        DropdownMenuItem(value: 'female', child: Text('شطر الطالبات فقط')),
+      items: [
+        DropdownMenuItem(value: 'all', child: Text(AppPrefs.tr('عام للشطرين (طلاب وطالبات)', 'All Sections (Male & Female)'))),
+        DropdownMenuItem(value: 'male', child: Text(AppPrefs.tr('شطر الطلاب فقط', 'Male Section Only'))),
+        DropdownMenuItem(value: 'female', child: Text(AppPrefs.tr('شطر الطالبات فقط', 'Female Section Only'))),
       ],
       onChanged: (v) {
         if (v != null) setState(() => _targetScope = v);
@@ -558,13 +532,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final title = _isVipPanel
-        ? '👑 لوحة إدارة الدفعة العامة (VIP)'
+        ? AppPrefs.tr('👑 لوحة إدارة الدفعة العامة (VIP)', '👑 General Batch VIP Panel')
         : (widget.panelType == 'female'
-            ? 'لوحة إدارة شطر الطالبات'
-            : 'لوحة إدارة شطر الطلاب');
+            ? AppPrefs.tr('لوحة إدارة شطر الطالبات', 'Female Section Admin Panel')
+            : AppPrefs.tr('لوحة إدارة شطر الطلاب', 'Male Section Admin Panel'));
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
         backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
         appBar: AppBar(
@@ -573,30 +547,38 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
           title: Text(title, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold)),
           actions: [
             IconButton(
-              tooltip: 'تحديث البيانات',
+              tooltip: AppPrefs.tr('تحديث البيانات', 'Refresh Data'),
               icon: const Icon(Icons.refresh_rounded),
               onPressed: _loadAdminData,
             ),
             IconButton(
-              tooltip: 'قفل اللوحة والعودة للاختيار',
+              tooltip: AppPrefs.tr('قفل اللوحة والعودة للاختيار', 'Lock Panel'),
               icon: const Icon(Icons.lock_rounded),
               onPressed: widget.onLockBack,
             ),
           ],
-          bottom: TabBar(
-            controller: _tabCtrl,
-            isScrollable: true,
-            indicatorColor: Colors.amberAccent,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            tabs: [
-              const Tab(text: 'الإعلانات والتصويت'),
-              const Tab(text: 'المواد والمرجع العام'),
-              const Tab(text: 'بنك الأسئلة'),
-              const Tab(text: 'الجدول وكشف الحضور'),
-              const Tab(text: 'المساعد الذكي'),
-              if (_isVipPanel) const Tab(text: 'التحديث والدعم والأجهزة'),
-            ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(42),
+            child: TabBar(
+              controller: _tabCtrl,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              indicatorColor: Colors.amberAccent,
+              indicatorWeight: 2.5,
+              labelColor: Colors.white,
+              unselectedLabelColor: Colors.white70,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+              labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+              tabs: [
+                Tab(height: 38, text: AppPrefs.tr('الإعلانات والتصويت', 'Announcements & Polls')),
+                Tab(height: 38, text: AppPrefs.tr('المواد والمرجع العام', 'Subjects & Reference')),
+                Tab(height: 38, text: AppPrefs.tr('بنك الأسئلة', 'Question Bank')),
+                Tab(height: 38, text: AppPrefs.tr('الجدول وكشف الحضور', 'Schedule & Attendance')),
+                Tab(height: 38, text: AppPrefs.tr('المساعد الذكي', 'Smart Assistant')),
+                if (_isVipPanel)
+                  Tab(height: 38, text: AppPrefs.tr('التحديث والدعم والأجهزة', 'Update, Support & Devices')),
+              ],
+            ),
           ),
         ),
         body: _loading
@@ -622,22 +604,31 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
       padding: const EdgeInsets.all(16),
       children: [
         _sectionCard(
-          title: '📊 نشر إعلان أو تصويت دفعة في الشريط العلوي',
+          title: AppPrefs.tr('📊 نشر إعلان أو تصويت دفعة في الشريط العلوي', '📊 Publish Announcement or Poll'),
           children: [
             TextField(
               controller: _pollTitleCtrl,
-              decoration: const InputDecoration(labelText: 'عنوان الإعلان أو سؤال التصويت (إلزامي)', border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                labelText: AppPrefs.tr('عنوان الإعلان أو سؤال التصويت (إلزامي)', 'Title or Poll Question (Required)'),
+                border: const OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _pollOptionsCtrl,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'خيارات التصويت (اختياري - اكتب كل خيار في سطر مستقل)', border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                labelText: AppPrefs.tr('خيارات التصويت (اختياري - اكتب كل خيار في سطر مستقل)', 'Poll Options (Optional - one per line)'),
+                border: const OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _pollDescCtrl,
-              decoration: const InputDecoration(labelText: 'وصف تفصيلي (اختياري)', border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                labelText: AppPrefs.tr('وصف تفصيلي (اختياري)', 'Detailed Description (Optional)'),
+                border: const OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 10),
             Row(
@@ -645,14 +636,17 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                 Expanded(
                   child: TextField(
                     controller: _pollImageCtrl,
-                    decoration: const InputDecoration(labelText: 'رابط الصورة (اختياري)', border: OutlineInputBorder()),
+                    decoration: InputDecoration(
+                      labelText: AppPrefs.tr('رابط الصورة (اختياري)', 'Image URL (Optional)'),
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                   icon: const Icon(Icons.upload_rounded, size: 18),
-                  label: const Text('رفع صورة'),
+                  label: Text(AppPrefs.tr('رفع صورة', 'Upload')),
                   onPressed: () async {
                     final url = await _pickAndUploadToStorage('polls', ['png', 'jpg', 'jpeg', 'webp']);
                     if (url != null) setState(() => _pollImageCtrl.text = url);
@@ -663,7 +657,10 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
             const SizedBox(height: 10),
             TextField(
               controller: _pollLinkCtrl,
-              decoration: const InputDecoration(labelText: 'رابط خارجي لزر "فتح الرابط" (اختياري)', border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                labelText: AppPrefs.tr('رابط خارجي لزر "فتح الرابط" (اختياري)', 'External Link (Optional)'),
+                border: const OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 10),
             _scopeBadgeOrSelector(),
@@ -674,7 +671,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                 icon: const Icon(Icons.publish_rounded),
-                label: const Text('نشر الإعلان / التصويت الآن', style: TextStyle(fontWeight: FontWeight.bold)),
+                label: Text(AppPrefs.tr('نشر الإعلان / التصويت الآن', 'Publish Now'), style: const TextStyle(fontWeight: FontWeight.bold)),
                 onPressed: () async {
                   if (_pollTitleCtrl.text.trim().isEmpty) return;
                   await Supabase.instance.client.from('announcements').insert({
@@ -688,14 +685,14 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   _pollTitleCtrl.clear();
                   _pollOptionsCtrl.clear();
                   _pollDescCtrl.clear();
-                  _snack('✅ تم نشر الإعلان / التصويت بنجاح');
+                  _snack(AppPrefs.tr('✅ تم نشر الإعلان / التصويت بنجاح', '✅ Published successfully'));
                   _loadAdminData();
                 },
               ),
             ),
             if (_announcements.isNotEmpty) ...[
               const Divider(height: 24),
-              const Text('الإعلانات والتصويتات النشطة حالياً:', style: TextStyle(fontWeight: FontWeight.bold)),
+              Text(AppPrefs.tr('الإعلانات والتصويتات النشطة حالياً:', 'Active Announcements & Polls:'), style: const TextStyle(fontWeight: FontWeight.bold)),
               ..._announcements.map((a) => ListTile(
                     title: Text((a['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
                     trailing: IconButton(
@@ -712,14 +709,14 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
 
         const SizedBox(height: 14),
         _sectionCard(
-          title: '🎉 إضافة مناسبة للتقويم الميلادي (تظهر مكان الترحيب)',
+          title: AppPrefs.tr('🎉 إضافة مناسبة للتقويم الميلادي (تظهر مكان الترحيب)', '🎉 Add Calendar Occasion'),
           children: [
             Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: _calDateCtrl,
-                    decoration: const InputDecoration(labelText: 'التاريخ (DD-MM-YYYY)', border: OutlineInputBorder()),
+                    decoration: InputDecoration(labelText: AppPrefs.tr('التاريخ (DD-MM-YYYY)', 'Date (DD-MM-YYYY)'), border: const OutlineInputBorder()),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -727,7 +724,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   flex: 2,
                   child: TextField(
                     controller: _calTitleCtrl,
-                    decoration: const InputDecoration(labelText: 'نص المناسبة', border: OutlineInputBorder()),
+                    decoration: InputDecoration(labelText: AppPrefs.tr('نص المناسبة', 'Occasion Title'), border: const OutlineInputBorder()),
                   ),
                 ),
               ],
@@ -735,20 +732,20 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
             const SizedBox(height: 10),
             OutlinedButton.icon(
               icon: const Icon(Icons.event_available_rounded),
-              label: const Text('حفظ المناسبة في تقويم التطبيق'),
+              label: Text(AppPrefs.tr('حفظ المناسبة في تقويم التطبيق', 'Save Occasion')),
               onPressed: () async {
                 if (_calDateCtrl.text.trim().isEmpty || _calTitleCtrl.text.trim().isEmpty) return;
                 _calendarEvents.add({'date': _calDateCtrl.text.trim(), 'title': _calTitleCtrl.text.trim()});
                 await _upsertAppSetting('calendar_events', jsonEncode(_calendarEvents));
                 _calDateCtrl.clear();
                 _calTitleCtrl.clear();
-                _snack('✅ تم حفظ المناسبة في التقويم');
+                _snack(AppPrefs.tr('✅ تم حفظ المناسبة في التقويم', '✅ Occasion saved'));
                 setState(() {});
               },
             ),
             ..._calendarEvents.map((ev) => ListTile(
                   title: Text(ev['title'] ?? ''),
-                  subtitle: Text('التاريخ: ${ev['date']}'),
+                  subtitle: Text('${AppPrefs.tr('التاريخ:', 'Date:')} ${ev['date']}'),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline, color: Colors.red),
                     onPressed: () async {
@@ -763,11 +760,11 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
 
         const SizedBox(height: 14),
         _sectionCard(
-          title: '🚨 شريط التنبيه العاجل أعلى الرئيسية',
+          title: AppPrefs.tr('🚨 شريط التنبيه العاجل أعلى الرئيسية', '🚨 Urgent Top Banner'),
           children: [
             TextField(
               controller: _urgentCtrl,
-              decoration: const InputDecoration(labelText: 'نص التنبيه العاجل', border: OutlineInputBorder()),
+              decoration: InputDecoration(labelText: AppPrefs.tr('نص التنبيه العاجل', 'Urgent Banner Text'), border: const OutlineInputBorder()),
             ),
             const SizedBox(height: 10),
             Row(
@@ -776,21 +773,21 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
                     icon: const Icon(Icons.campaign_rounded),
-                    label: const Text('تثبيت التنبيه'),
+                    label: Text(AppPrefs.tr('تثبيت التنبيه', 'Pin Banner')),
                     onPressed: () async {
                       await _upsertAppSetting('urgent_banner', _urgentCtrl.text.trim());
-                      _snack('✅ تم تثبيت شريط التنبيه العاجل');
+                      _snack(AppPrefs.tr('✅ تم تثبيت شريط التنبيه العاجل', '✅ Urgent banner pinned'));
                     },
                   ),
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.visibility_off_rounded),
-                  label: const Text('إخفاء الشريط'),
+                  label: Text(AppPrefs.tr('إخفاء الشريط', 'Hide')),
                   onPressed: () async {
                     _urgentCtrl.clear();
                     await _upsertAppSetting('urgent_banner', '');
-                    _snack('تم إخفاء شريط التنبيه');
+                    _snack(AppPrefs.tr('تم إخفاء شريط التنبيه', 'Banner hidden'));
                   },
                 ),
               ],
@@ -800,17 +797,17 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
 
         const SizedBox(height: 14),
         _sectionCard(
-          title: '📢 إرسال إشعار عام للدفعة (مع ربط التحضير)',
+          title: AppPrefs.tr('📢 إرسال إشعار عام للدفعة (مع ربط التحضير)', '📢 Send Batch Notification'),
           children: [
             TextField(
               controller: _notifTitleCtrl,
-              decoration: const InputDecoration(labelText: 'عنوان الإشعار', border: OutlineInputBorder()),
+              decoration: InputDecoration(labelText: AppPrefs.tr('عنوان الإشعار', 'Notification Title'), border: const OutlineInputBorder()),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _notifBodyCtrl,
               maxLines: 2,
-              decoration: const InputDecoration(labelText: 'نص الإشعار', border: OutlineInputBorder()),
+              decoration: InputDecoration(labelText: AppPrefs.tr('نص الإشعار', 'Notification Body'), border: const OutlineInputBorder()),
             ),
             const SizedBox(height: 10),
             _scopeBadgeOrSelector(),
@@ -820,7 +817,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                 icon: const Icon(Icons.send_rounded),
-                label: const Text('نشر الإشعار الآن'),
+                label: Text(AppPrefs.tr('نشر الإشعار الآن', 'Send Notification')),
                 onPressed: () async {
                   if (_notifTitleCtrl.text.trim().isEmpty) return;
                   final title = _notifTitleCtrl.text.trim();
@@ -835,7 +832,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   );
                   _notifTitleCtrl.clear();
                   _notifBodyCtrl.clear();
-                  _snack('✅ تم إرسال الإشعار بنجاح');
+                  _snack(AppPrefs.tr('✅ تم إرسال الإشعار بنجاح', '✅ Notification sent'));
                 },
               ),
             ),
@@ -844,15 +841,15 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
 
         const SizedBox(height: 14),
         _sectionCard(
-          title: '📌 إضافة تكليف / واجب جديد',
+          title: AppPrefs.tr('📌 إضافة تكليف / واجب جديد', '📌 Add New Assignment'),
           children: [
-            TextField(controller: _assignSubCtrl, decoration: const InputDecoration(labelText: 'اسم المادة', border: OutlineInputBorder())),
+            TextField(controller: _assignSubCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('اسم المادة', 'Subject Name'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _assignTitleCtrl, decoration: const InputDecoration(labelText: 'عنوان التكليف', border: OutlineInputBorder())),
+            TextField(controller: _assignTitleCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('عنوان التكليف', 'Assignment Title'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _assignDetailsCtrl, decoration: const InputDecoration(labelText: 'التفاصيل المطلوبة', border: OutlineInputBorder())),
+            TextField(controller: _assignDetailsCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('التفاصيل المطلوبة', 'Details'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _assignDueCtrl, decoration: const InputDecoration(labelText: 'موعد التسليم (YYYY-MM-DD)', border: OutlineInputBorder())),
+            TextField(controller: _assignDueCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('موعد التسليم (YYYY-MM-DD)', 'Due Date (YYYY-MM-DD)'), border: const OutlineInputBorder())),
             const SizedBox(height: 10),
             _scopeBadgeOrSelector(),
             const SizedBox(height: 10),
@@ -860,7 +857,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               width: double.infinity,
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.assignment_turned_in_rounded),
-                label: const Text('حفظ التكليف'),
+                label: Text(AppPrefs.tr('حفظ التكليف', 'Save Assignment')),
                 onPressed: () async {
                   if (_assignTitleCtrl.text.trim().isEmpty) return;
                   await Supabase.instance.client.from('assignments').insert({
@@ -872,7 +869,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   });
                   _assignTitleCtrl.clear();
                   _assignDetailsCtrl.clear();
-                  _snack('✅ تم حفظ التكليف');
+                  _snack(AppPrefs.tr('✅ تم حفظ التكليف', '✅ Assignment saved'));
                 },
               ),
             ),
@@ -888,11 +885,11 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
       padding: const EdgeInsets.all(16),
       children: [
         _sectionCard(
-          title: '📚 إضافة مادة دراسية جديدة',
+          title: AppPrefs.tr('📚 إضافة مادة دراسية جديدة', '📚 Add New Subject'),
           children: [
-            TextField(controller: _subNameCtrl, decoration: const InputDecoration(labelText: 'اسم المادة (مثلاً: Pharmacology)', border: OutlineInputBorder())),
+            TextField(controller: _subNameCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('اسم المادة (مثلاً: Pharmacology)', 'Subject Name'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _subDescCtrl, decoration: const InputDecoration(labelText: 'وصف مختصر أو اسم الدكتور', border: OutlineInputBorder())),
+            TextField(controller: _subDescCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('وصف مختصر أو اسم الدكتور', 'Description or Lecturer'), border: const OutlineInputBorder())),
             const SizedBox(height: 10),
             _scopeBadgeOrSelector(),
             const SizedBox(height: 10),
@@ -900,7 +897,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               width: double.infinity,
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.add_circle_outline_rounded),
-                label: const Text('إضافة المادة'),
+                label: Text(AppPrefs.tr('إضافة المادة', 'Add Subject')),
                 onPressed: () async {
                   if (_subNameCtrl.text.trim().isEmpty) return;
                   await Supabase.instance.client.from('subjects').insert({
@@ -910,7 +907,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   });
                   _subNameCtrl.clear();
                   _subDescCtrl.clear();
-                  _snack('✅ تمت إضافة المادة بنجاح');
+                  _snack(AppPrefs.tr('✅ تمت إضافة المادة بنجاح', '✅ Subject added'));
                   _loadAdminData();
                 },
               ),
@@ -920,23 +917,23 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
 
         const SizedBox(height: 14),
         _sectionCard(
-          title: '📂 إضافة ملف أو محاضرة لمادة',
+          title: AppPrefs.tr('📂 إضافة ملف أو محاضرة لمادة', '📂 Upload File or Lecture to Subject'),
           children: [
             if (_subjects.isNotEmpty)
               DropdownButtonFormField<String>(
                 value: _selectedSubjectId,
-                decoration: const InputDecoration(labelText: 'اختر المادة', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: AppPrefs.tr('اختر المادة', 'Select Subject'), border: const OutlineInputBorder()),
                 items: _subjects.map((s) => DropdownMenuItem(value: s['id'].toString(), child: Text((s['name'] ?? '').toString()))).toList(),
                 onChanged: (v) => setState(() => _selectedSubjectId = v),
               ),
             const SizedBox(height: 8),
-            TextField(controller: _lecNumCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'رقم المحاضرة', border: OutlineInputBorder())),
+            TextField(controller: _lecNumCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: AppPrefs.tr('رقم المحاضرة', 'Lecture Number'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _matTitleCtrl, decoration: const InputDecoration(labelText: 'عنوان الملف أو المحاضرة', border: OutlineInputBorder())),
+            TextField(controller: _matTitleCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('عنوان الملف أو المحاضرة', 'File Title'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               value: _matType,
-              decoration: const InputDecoration(labelText: 'نوع الملف (الامتداد)', border: OutlineInputBorder()),
+              decoration: InputDecoration(labelText: AppPrefs.tr('نوع الملف (الامتداد)', 'File Type'), border: const OutlineInputBorder()),
               items: ['PDF', 'DOCX', 'PPTX', 'XLSX', 'MP3', 'MP4', 'JPG'].map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
               onChanged: (v) {
                 if (v != null) setState(() => _matType = v);
@@ -946,13 +943,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
             Row(
               children: [
                 Expanded(
-                  child: TextField(controller: _matUrlCtrl, decoration: const InputDecoration(labelText: 'رابط الملف المباشر أو ارفعه', border: OutlineInputBorder())),
+                  child: TextField(controller: _matUrlCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('رابط الملف المباشر أو ارفعه', 'Direct URL or Upload'), border: const OutlineInputBorder())),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                   icon: const Icon(Icons.upload_file_rounded, size: 18),
-                  label: const Text('رفع ملف'),
+                  label: Text(AppPrefs.tr('رفع ملف', 'Upload')),
                   onPressed: () async {
                     final url = await _pickAndUploadToStorage('lectures', null);
                     if (url != null) setState(() => _matUrlCtrl.text = url);
@@ -966,7 +963,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                 icon: const Icon(Icons.save_rounded),
-                label: const Text('حفظ الملف في المادة'),
+                label: Text(AppPrefs.tr('حفظ الملف في المادة', 'Save File')),
                 onPressed: () async {
                   if (_selectedSubjectId == null || _matTitleCtrl.text.trim().isEmpty) return;
                   await Supabase.instance.client.from('materials').insert({
@@ -979,17 +976,17 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   });
                   _matTitleCtrl.clear();
                   _matUrlCtrl.clear();
-                  _snack('✅ تم حفظ الملف في المادة');
+                  _snack(AppPrefs.tr('✅ تم حفظ الملف في المادة', '✅ File saved'));
                   _loadAdminData();
                 },
               ),
             ),
             if (_materials.isNotEmpty) ...[
               const Divider(height: 24),
-              const Text('آخر الملفات المرفوعة في المواد:', style: TextStyle(fontWeight: FontWeight.bold)),
+              Text(AppPrefs.tr('آخر الملفات المرفوعة في المواد:', 'Recent Uploaded Files:'), style: const TextStyle(fontWeight: FontWeight.bold)),
               ..._materials.map((m) => ListTile(
                     title: Text((m['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('محاضرة ${m['lecture_number'] ?? 1} • ${m['file_type'] ?? ''}'),
+                    subtitle: Text('${AppPrefs.tr('محاضرة', 'Lecture')} ${m['lecture_number'] ?? 1} • ${m['file_type'] ?? ''}'),
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       onPressed: () async {
@@ -1004,18 +1001,18 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
 
         const SizedBox(height: 14),
         _sectionCard(
-          title: '📕 إضافة بطاقة مرجع سريع لمادة (حقيبة ليلة الامتحان)',
+          title: AppPrefs.tr('📕 إضافة بطاقة مرجع سريع لمادة (حقيبة ليلة الامتحان)', '📕 Add Quick Reference Card'),
           children: [
-            TextField(controller: _refTitleCtrl, decoration: const InputDecoration(labelText: 'عنوان البطاقة (مثلاً: تصنيف أدوية الضغط)', border: OutlineInputBorder())),
+            TextField(controller: _refTitleCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('عنوان البطاقة', 'Card Title'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _refContentCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'المحتوى المختصر والقوانين أو الملاحظات', border: OutlineInputBorder())),
+            TextField(controller: _refContentCtrl, maxLines: 3, decoration: InputDecoration(labelText: AppPrefs.tr('المحتوى المختصر والقوانين أو الملاحظات', 'Content & Notes'), border: const OutlineInputBorder())),
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                 icon: const Icon(Icons.bookmark_add_rounded),
-                label: const Text('حفظ البطاقة في مرجع المادة'),
+                label: Text(AppPrefs.tr('حفظ البطاقة في مرجع المادة', 'Save Reference Card')),
                 onPressed: () async {
                   if (_refTitleCtrl.text.trim().isEmpty) return;
                   await Supabase.instance.client.from('reference_cards').insert({
@@ -1025,7 +1022,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   });
                   _refTitleCtrl.clear();
                   _refContentCtrl.clear();
-                  _snack('✅ تم حفظ بطاقة المرجع السريع');
+                  _snack(AppPrefs.tr('✅ تم حفظ بطاقة المرجع السريع', '✅ Reference card saved'));
                 },
               ),
             ),
@@ -1041,41 +1038,41 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
       padding: const EdgeInsets.all(16),
       children: [
         _sectionCard(
-          title: '❓ إضافة سؤال جديد لبنك الأسئلة',
+          title: AppPrefs.tr('❓ إضافة سؤال جديد لبنك الأسئلة', '❓ Add New Question to Bank'),
           children: [
             if (_subjects.isNotEmpty)
               DropdownButtonFormField<String>(
                 value: _selectedSubjectId,
-                decoration: const InputDecoration(labelText: 'اختر المادة', border: OutlineInputBorder()),
+                decoration: InputDecoration(labelText: AppPrefs.tr('اختر المادة', 'Select Subject'), border: const OutlineInputBorder()),
                 items: _subjects.map((s) => DropdownMenuItem(value: s['id'].toString(), child: Text((s['name'] ?? '').toString()))).toList(),
                 onChanged: (v) => setState(() => _selectedSubjectId = v),
               ),
             const SizedBox(height: 8),
-            TextField(controller: _qTextCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'نص السؤال', border: OutlineInputBorder())),
+            TextField(controller: _qTextCtrl, maxLines: 2, decoration: InputDecoration(labelText: AppPrefs.tr('نص السؤال', 'Question Text'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _qOptACtrl, decoration: const InputDecoration(labelText: 'الخيار الأول (A)', border: OutlineInputBorder())),
+            TextField(controller: _qOptACtrl, decoration: InputDecoration(labelText: AppPrefs.tr('الخيار الأول (A)', 'Option A'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _qOptBCtrl, decoration: const InputDecoration(labelText: 'الخيار الثاني (B)', border: OutlineInputBorder())),
+            TextField(controller: _qOptBCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('الخيار الثاني (B)', 'Option B'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _qOptCCtrl, decoration: const InputDecoration(labelText: 'الخيار الثالث (C)', border: OutlineInputBorder())),
+            TextField(controller: _qOptCCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('الخيار الثالث (C)', 'Option C'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _qOptDCtrl, decoration: const InputDecoration(labelText: 'الخيار الرابع (D)', border: OutlineInputBorder())),
+            TextField(controller: _qOptDCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('الخيار الرابع (D)', 'Option D'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(
               value: _qCorrectIdx,
-              decoration: const InputDecoration(labelText: 'الإجابة الصحيحة', border: OutlineInputBorder()),
-              items: const [
-                DropdownMenuItem(value: 0, child: Text('الخيار الأول (A)')),
-                DropdownMenuItem(value: 1, child: Text('الخيار الثاني (B)')),
-                DropdownMenuItem(value: 2, child: Text('الخيار الثالث (C)')),
-                DropdownMenuItem(value: 3, child: Text('الخيار الرابع (D)')),
+              decoration: InputDecoration(labelText: AppPrefs.tr('الإجابة الصحيحة', 'Correct Answer'), border: const OutlineInputBorder()),
+              items: [
+                DropdownMenuItem(value: 0, child: Text(AppPrefs.tr('الخيار الأول (A)', 'Option A'))),
+                DropdownMenuItem(value: 1, child: Text(AppPrefs.tr('الخيار الثاني (B)', 'Option B'))),
+                DropdownMenuItem(value: 2, child: Text(AppPrefs.tr('الخيار الثالث (C)', 'Option C'))),
+                DropdownMenuItem(value: 3, child: Text(AppPrefs.tr('الخيار الرابع (D)', 'Option D'))),
               ],
               onChanged: (v) {
                 if (v != null) setState(() => _qCorrectIdx = v);
               },
             ),
             const SizedBox(height: 8),
-            TextField(controller: _qExplCtrl, decoration: const InputDecoration(labelText: 'توضيح الإجابة (اختياري)', border: OutlineInputBorder())),
+            TextField(controller: _qExplCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('توضيح الإجابة (اختياري)', 'Explanation (Optional)'), border: const OutlineInputBorder())),
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
@@ -1083,7 +1080,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                 icon: const Icon(Icons.check_circle_rounded),
-                label: const Text('حفظ السؤال في البنك', style: TextStyle(fontWeight: FontWeight.bold)),
+                label: Text(AppPrefs.tr('حفظ السؤال في البنك', 'Save Question'), style: const TextStyle(fontWeight: FontWeight.bold)),
                 onPressed: () async {
                   if (_selectedSubjectId == null || _qTextCtrl.text.trim().isEmpty) return;
                   await Supabase.instance.client.from('questions').insert({
@@ -1105,7 +1102,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   _qOptCCtrl.clear();
                   _qOptDCtrl.clear();
                   _qExplCtrl.clear();
-                  _snack('✅ تم حفظ السؤال في بنك الأسئلة');
+                  _snack(AppPrefs.tr('✅ تم حفظ السؤال في بنك الأسئلة', '✅ Question saved'));
                 },
               ),
             ),
@@ -1115,14 +1112,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
     );
   }
 
-  /// 4. تبويب الجدول وكشف الحضور الأوفلاين 100% + ترتيب مجموعات العملي
+  /// 4. تبويب الجدول وكشف الحضور الأوفلاين 100%
   Widget _buildScheduleAndAttendanceTab() {
     final targetSection = _isVipPanel ? 'male' : widget.panelType;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // بطاقة تشغيل رادار التحضير الموحد (أوفلاين 100% مع تحضير المشرف تلقائياً)
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
@@ -1132,22 +1128,25 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.radar_rounded, color: Colors.tealAccent, size: 26),
-                  SizedBox(width: 10),
+                  const Icon(Icons.radar_rounded, color: Colors.tealAccent, size: 26),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'رادار التحضير السريع (نظري + مجموعات العملي A-D)',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                      AppPrefs.tr('رادار التحضير السريع (نظري + مجموعات العملي A-D)', 'Quick Attendance Radar (Theory + Practical Groups)'),
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
-                'يعمل محلياً 100% بدون إنترنت • يسجل المشرف كحاضر تلقائياً • يدعم توحيد كشوف المشرفين ومشاركتها لـ Excel.',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
+              Text(
+                AppPrefs.tr(
+                  'يعمل محلياً 100% بدون إنترنت • يسجل المشرف كحاضر تلقائياً • يدعم توحيد كشوف المشرفين ومشاركتها لـ Excel.',
+                  'Works 100% offline • Auto-registers supervisor • Supports merging rosters & Excel export.',
+                ),
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
               const SizedBox(height: 14),
               SizedBox(
@@ -1156,9 +1155,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(backgroundColor: Colors.tealAccent, foregroundColor: Colors.black),
                   icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('فتح رادار التحضير الآن', style: TextStyle(fontWeight: FontWeight.bold)),
+                  label: Text(AppPrefs.tr('فتح رادار التحضير الآن', 'Open Attendance Radar'), style: const TextStyle(fontWeight: FontWeight.bold)),
                   onPressed: () async {
-                    // تسجيل المشرف تلقائياً كحاضر في الجلسة المحلية عند الفتح
                     final todayId = 'SESSION_${targetSection}_${DateTime.now().year}_${DateTime.now().month}_${DateTime.now().day}';
                     await OfflineAttendanceService.instance.startSupervisorSession(
                       sessionId: todayId,
@@ -1187,20 +1185,22 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
         ),
 
         const SizedBox(height: 14),
-        // بطاقة ترتيب مجموعات العملي ووقت المحاضرة التفاعلي
         _sectionCard(
-          title: '📋 ترتيب مجموعات العملي ووقت المحاضرة',
+          title: AppPrefs.tr('📋 ترتيب مجموعات العملي ووقت المحاضرة', '📋 Order Practical Groups & Duration'),
           children: [
-            const Text(
-              'رتّب مجموعات العملي (A/B/C/D) ومدة المحاضرة (ساعة، ساعة ونصف، ساعتين أو وقت مخصص) واحفظها مباشرة في الجدول.',
-              style: TextStyle(fontSize: 12.5, color: Colors.grey),
+            Text(
+              AppPrefs.tr(
+                'رتّب مجموعات العملي (A/B/C/D) ومدة المحاضرة واحفظها مباشرة في الجدول.',
+                'Order practical groups (A/B/C/D) and duration and save directly to schedule.',
+              ),
+              style: const TextStyle(fontSize: 12.5, color: Colors.grey),
             ),
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.sort_rounded),
-                label: const Text('ترتيب مجموعات العملي والوقت الآن'),
+                label: Text(AppPrefs.tr('ترتيب مجموعات العملي والوقت الآن', 'Order Practical Groups Now')),
                 onPressed: _showPracticalGroupOrderDialog,
               ),
             ),
@@ -1209,11 +1209,11 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
 
         const SizedBox(height: 14),
         _sectionCard(
-          title: '📅 إضافة محاضرة إلى الجدول',
+          title: AppPrefs.tr('📅 إضافة محاضرة إلى الجدول', '📅 Add Lecture to Schedule'),
           children: [
             DropdownButtonFormField<String>(
               value: _schDay,
-              decoration: const InputDecoration(labelText: 'اليوم', border: OutlineInputBorder()),
+              decoration: InputDecoration(labelText: AppPrefs.tr('اليوم', 'Day'), border: const OutlineInputBorder()),
               items: ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']
                   .map((d) => DropdownMenuItem(value: d, child: Text(d)))
                   .toList(),
@@ -1222,15 +1222,15 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               },
             ),
             const SizedBox(height: 8),
-            TextField(controller: _schSlotCtrl, decoration: const InputDecoration(labelText: 'ترتيب المحاضرة أو رمز المجموعة (A/B/C/D)', border: OutlineInputBorder())),
+            TextField(controller: _schSlotCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('ترتيب المحاضرة أو رمز المجموعة', 'Slot or Group'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _schTimeCtrl, decoration: const InputDecoration(labelText: 'الوقت', border: OutlineInputBorder())),
+            TextField(controller: _schTimeCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('الوقت', 'Time'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _schSubCtrl, decoration: const InputDecoration(labelText: 'اسم المادة', border: OutlineInputBorder())),
+            TextField(controller: _schSubCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('اسم المادة', 'Subject Name'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _schHallCtrl, decoration: const InputDecoration(labelText: 'القاعة', border: OutlineInputBorder())),
+            TextField(controller: _schHallCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('القاعة', 'Hall'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _schDocCtrl, decoration: const InputDecoration(labelText: 'اسم الدكتور', border: OutlineInputBorder())),
+            TextField(controller: _schDocCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('اسم الدكتور', 'Doctor Name'), border: const OutlineInputBorder())),
             const SizedBox(height: 10),
             _scopeBadgeOrSelector(),
             const SizedBox(height: 10),
@@ -1239,7 +1239,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                 icon: const Icon(Icons.add_task_rounded),
-                label: const Text('إضافة للجدول'),
+                label: Text(AppPrefs.tr('إضافة للجدول', 'Add to Schedule')),
                 onPressed: () async {
                   if (_schSubCtrl.text.trim().isEmpty) return;
                   await Supabase.instance.client.from('schedules').insert({
@@ -1252,7 +1252,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                     'target_gender': _targetScope,
                   });
                   _schSubCtrl.clear();
-                  _snack('✅ تمت إضافة المحاضرة إلى الجدول');
+                  _snack(AppPrefs.tr('✅ تمت إضافة المحاضرة إلى الجدول', '✅ Lecture added to schedule'));
                 },
               ),
             ),
@@ -1260,16 +1260,15 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
         ),
 
         const SizedBox(height: 14),
-        // كشف الحضور المحلي + توحيد الكشف بين المشرفين + التصدير لـ Excel
         _sectionCard(
-          title: '✅ كشوف الحضور المحلية وتوحيد الجلسات (أوفلاين 100%)',
+          title: AppPrefs.tr('✅ كشوف الحضور المحلية وتوحيد الجلسات (أوفلاين 100%)', '✅ Local Offline Attendance Rosters'),
           children: [
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.merge_type_rounded, size: 18),
-                    label: const Text('دمج كشف مشرف', style: TextStyle(fontSize: 12)),
+                    label: Text(AppPrefs.tr('دمج كشف مشرف', 'Merge Roster'), style: const TextStyle(fontSize: 12)),
                     onPressed: _showMergeSupervisorDialog,
                   ),
                 ),
@@ -1278,16 +1277,16 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                     icon: const Icon(Icons.copy_all_rounded, size: 18),
-                    label: const Text('نسخ لـ Excel', style: TextStyle(fontSize: 12)),
+                    label: Text(AppPrefs.tr('نسخ لـ Excel', 'Copy for Excel'), style: const TextStyle(fontSize: 12)),
                     onPressed: () async {
                       if (_localOfflineSessions.isEmpty) {
-                        _snack('لا توجد جلسات حضور محلية بعد', error: true);
+                        _snack(AppPrefs.tr('لا توجد جلسات حضور محلية بعد', 'No local sessions yet'), error: true);
                         return;
                       }
                       final lastKey = _localOfflineSessions.keys.last;
                       final formatted = await OfflineAttendanceService.instance.formatUnifiedSheetForDoctor(lastKey);
                       await Clipboard.setData(ClipboardData(text: formatted));
-                      _snack('✅ تم نسخ الكشف الموحد بصيغة جاهزة لـ Excel');
+                      _snack(AppPrefs.tr('✅ تم نسخ الكشف الموحد بصيغة جاهزة لـ Excel', '✅ Unified roster copied for Excel'));
                     },
                   ),
                 ),
@@ -1295,9 +1294,9 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
             ),
             const SizedBox(height: 10),
             if (_localOfflineSessions.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('لا توجد سجلات حضور محلية مسجلة حالياً.', style: TextStyle(color: Colors.grey)),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(AppPrefs.tr('لا توجد سجلات حضور محلية مسجلة حالياً.', 'No local attendance records yet.'), style: const TextStyle(color: Colors.grey)),
               )
             else
               ..._localOfflineSessions.entries.map((entry) {
@@ -1306,14 +1305,14 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                 return ListTile(
                   leading: const Icon(Icons.fact_check_rounded, color: Colors.green),
                   title: Text((session['subject_name'] ?? entry.key).toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5)),
-                  subtitle: Text('عدد الحضور: ${attendees.length} طالب • محلي 100%'),
+                  subtitle: Text('${AppPrefs.tr('عدد الحضور:', 'Attendees:')} ${attendees.length}'),
                   trailing: IconButton(
-                    tooltip: 'مشاركة حزمة الجلسة للدمج',
+                    tooltip: AppPrefs.tr('مشاركة حزمة الجلسة للدمج', 'Share Session Package'),
                     icon: const Icon(Icons.share_rounded, color: AppPrefs.pharmaPrimary),
                     onPressed: () async {
                       final pkg = await OfflineAttendanceService.instance.exportSessionPackageForMerge(entry.key);
                       await Clipboard.setData(ClipboardData(text: pkg));
-                      _snack('✅ تم نسخ حزمة الجلسة لمشاركتها مع المشرف الآخر');
+                      _snack(AppPrefs.tr('✅ تم نسخ حزمة الجلسة لمشاركتها مع المشرف الآخر', '✅ Session package copied'));
                     },
                   ),
                 );
@@ -1335,16 +1334,16 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: AppPrefs.textDirection,
           child: AlertDialog(
-            title: const Text('ترتيب مجموعات العملي ومدة المحاضرة'),
+            title: Text(AppPrefs.tr('ترتيب مجموعات العملي ومدة المحاضرة', 'Order Practical Groups')),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DropdownButtonFormField<String>(
                     value: selectedDay,
-                    decoration: const InputDecoration(labelText: 'اليوم'),
+                    decoration: InputDecoration(labelText: AppPrefs.tr('اليوم', 'Day')),
                     items: ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس']
                         .map((d) => DropdownMenuItem(value: d, child: Text(d)))
                         .toList(),
@@ -1353,22 +1352,21 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     value: duration,
-                    decoration: const InputDecoration(labelText: 'مدة كل مجموعة'),
+                    decoration: InputDecoration(labelText: AppPrefs.tr('مدة كل مجموعة', 'Duration')),
                     items: ['ساعة (60 دقيقة)', 'ساعة ونصف (90 دقيقة)', 'ساعتين (120 دقيقة)']
                         .map((d) => DropdownMenuItem(value: d, child: Text(d)))
                         .toList(),
                     onChanged: (v) => setDlg(() => duration = v!),
                   ),
                   const SizedBox(height: 8),
-                  TextField(controller: subCtrl, decoration: const InputDecoration(labelText: 'اسم مادة العملي')),
+                  TextField(controller: subCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('اسم مادة العملي', 'Practical Subject'))),
                   const SizedBox(height: 8),
-                  TextField(controller: hallCtrl, decoration: const InputDecoration(labelText: 'المعمل / القاعة')),
+                  TextField(controller: hallCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('المعمل / القاعة', 'Lab / Hall'))),
                   const SizedBox(height: 10),
-                  const Text('اضغط بالأسهم لتغيير ترتيب المجموعات:', style: TextStyle(fontSize: 12, color: Colors.grey)),
                   ...List.generate(groups.length, (i) {
                     return ListTile(
                       dense: true,
-                      title: Text('الفترة ${i + 1}: مجموعة ${groups[i]} ($duration)'),
+                      title: Text('${AppPrefs.tr('الفترة', 'Slot')} ${i + 1}: ${AppPrefs.tr('مجموعة', 'Group')} ${groups[i]} ($duration)'),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1402,7 +1400,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
               ElevatedButton(
                 onPressed: () async {
                   for (int i = 0; i < groups.length; i++) {
@@ -1416,9 +1414,9 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                     });
                   }
                   if (ctx.mounted) Navigator.pop(ctx);
-                  _snack('✅ تم حفظ ترتيب مجموعات العملي في الجدول');
+                  _snack(AppPrefs.tr('✅ تم حفظ ترتيب مجموعات العملي في الجدول', '✅ Practical group order saved'));
                 },
-                child: const Text('حفظ الترتيب'),
+                child: Text(AppPrefs.tr('حفظ الترتيب', 'Save Order')),
               ),
             ],
           ),
@@ -1432,32 +1430,32 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
     await showDialog(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
-          title: const Text('توحيد كشف الجلسة (دمج كشف مشرف آخر)'),
+          title: Text(AppPrefs.tr('توحيد كشف الجلسة (دمج كشف مشرف آخر)', 'Merge Supervisor Roster')),
           content: TextField(
             controller: jsonCtrl,
             maxLines: 4,
-            decoration: const InputDecoration(
-              hintText: 'الصق هنا كود حزمة الجلسة المنسوخة من هاتف المشرف الآخر...',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              hintText: AppPrefs.tr('الصق هنا كود حزمة الجلسة المنسوخة...', 'Paste session package code here...'),
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
             ElevatedButton(
               onPressed: () async {
                 try {
                   final added = await OfflineAttendanceService.instance
                       .mergeSupervisorSessionPayload(jsonCtrl.text.trim());
                   if (ctx.mounted) Navigator.pop(ctx);
-                  _snack('✅ تم دمج الكشف بنجاح (أُضيف $added طالب دون تكرار)');
+                  _snack(AppPrefs.tr('✅ تم دمج الكشف بنجاح (أُضيف $added طالب دون تكرار)', '✅ Merged successfully (+$added students)'));
                   _loadAdminData();
                 } catch (_) {
-                  _snack('❌ صيغة حزمة الجلسة غير صالحة', error: true);
+                  _snack(AppPrefs.tr('❌ صيغة حزمة الجلسة غير صالحة', '❌ Invalid session payload'), error: true);
                 }
               },
-              child: const Text('دمج وتوحيد الآن'),
+              child: Text(AppPrefs.tr('دمج وتوحيد الآن', 'Merge Now')),
             ),
           ],
         ),
@@ -1472,15 +1470,15 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
       children: [
         _sectionCard(
           title: _isVipPanel
-              ? '🤖 استفسارات المساعد الذكي (جميع الشطرين)'
+              ? AppPrefs.tr('🤖 استفسارات المساعد الذكي (جميع الشطرين)', '🤖 Smart Assistant Inquiries (All)')
               : (widget.panelType == 'female'
-                  ? '🤖 استفسارات المساعد الذكي (شطر الطالبات)'
-                  : '🤖 استفسارات المساعد الذكي (شطر الطلاب)'),
+                  ? AppPrefs.tr('🤖 استفسارات المساعد الذكي (شطر الطالبات)', '🤖 Smart Assistant (Female)')
+                  : AppPrefs.tr('🤖 استفسارات المساعد الذكي (شطر الطلاب)', '🤖 Smart Assistant (Male)')),
           children: [
             if (_inquiries.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('لا توجد استفسارات واردة حالياً.', style: TextStyle(color: Colors.grey)),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(AppPrefs.tr('لا توجد استفسارات واردة حالياً.', 'No inquiries found.'), style: const TextStyle(color: Colors.grey)),
               )
             else
               ..._inquiries.map((inq) {
@@ -1504,9 +1502,9 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                             Expanded(
                               child: TextField(
                                 controller: replyCtrl,
-                                decoration: const InputDecoration(
-                                  hintText: 'اكتب رد المشرف على الاستفسار...',
-                                  border: OutlineInputBorder(),
+                                decoration: InputDecoration(
+                                  hintText: AppPrefs.tr('اكتب رد المشرف على الاستفسار...', 'Write admin reply...'),
+                                  border: const OutlineInputBorder(),
                                   isDense: true,
                                 ),
                               ),
@@ -1515,13 +1513,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                               icon: const Icon(Icons.reply_rounded, size: 18),
-                              label: const Text('رد'),
+                              label: Text(AppPrefs.tr('رد', 'Reply')),
                               onPressed: () async {
                                 await Supabase.instance.client.from('assistant_inquiries').update({
                                   'admin_reply': replyCtrl.text.trim(),
                                   'status': 'answered',
                                 }).eq('id', inq['id']);
-                                _snack('✅ تم إرسال الرد للطالب');
+                                _snack(AppPrefs.tr('✅ تم إرسال الرد للطالب', '✅ Reply sent'));
                               },
                             ),
                           ],
@@ -1537,14 +1535,14 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
     );
   }
 
-  /// 6. تبويب التحديث والدعم والأجهزة (حصري لـ VIP فقط)
+  /// 6. تبويب التحديث والدعم والأجهزة (حصري لـ VIP فقط — يتضمن دليل الاستخدام)
   Widget _buildVipSystemTab() {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         // شعار الترويسة PNG
         _sectionCard(
-          title: '🎨 شعار الترويسة المطبوع في وسط الشاشة الرئيسية',
+          title: AppPrefs.tr('🎨 شعار الترويسة المطبوع في وسط الشاشة الرئيسية', '🎨 Main Header Official Logo (PNG)'),
           children: [
             Row(
               children: [
@@ -1552,12 +1550,12 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   child: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
                     icon: const Icon(Icons.upload_rounded),
-                    label: const Text('اختيار ورفع شعار جديد (PNG شفاف)'),
+                    label: Text(AppPrefs.tr('اختيار ورفع شعار جديد (PNG شفاف)', 'Upload New Transparent PNG Logo')),
                     onPressed: () async {
                       final url = await _pickAndUploadToStorage('branding', ['png']);
                       if (url != null) {
                         await _upsertAppSetting('header_logo_url', url);
-                        _snack('✅ تم تحديث شعار الترويسة لجميع الطلاب');
+                        _snack(AppPrefs.tr('✅ تم تحديث شعار الترويسة لجميع الطلاب', '✅ Header logo updated'));
                       }
                     },
                   ),
@@ -1566,9 +1564,9 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                 OutlinedButton(
                   onPressed: () async {
                     await _upsertAppSetting('header_logo_url', '');
-                    _snack('تمت استعادة الشعار الافتراضي');
+                    _snack(AppPrefs.tr('تمت استعادة الشعار الافتراضي', 'Default logo restored'));
                   },
-                  child: const Text('افتراضي'),
+                  child: Text(AppPrefs.tr('افتراضي', 'Default')),
                 ),
               ],
             ),
@@ -1576,41 +1574,55 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
         ),
 
         const SizedBox(height: 14),
-        // إدارة تحديثات البرنامج (التحديث الداخلي Snaptube)
+        // إدارة دليل الاستخدام والتعليمات (مضاف إلى قسم التحديث والدعم والأجهزة في v1.6.0)
         _sectionCard(
-          title: '🚀 إدارة تحديثات البرنامج (التحديث الداخلي)',
+          title: AppPrefs.tr('📖 دليل الاستخدام والتعليمات', '📖 User Guide & Instructions'),
           children: [
+            Text(
+              AppPrefs.tr(
+                'ارفع ملف دليل الاستخدام المحدّث أو أدخل رابطه ليظهر للطلاب في قسم حول التطبيق ويُفتح مباشرة.',
+                'Upload or link the updated User Guide file so students can open it directly from About App.',
+              ),
+              style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+            ),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
-                  child: TextField(controller: _latestVerCtrl, decoration: const InputDecoration(labelText: 'أحدث إصدار متاح', border: OutlineInputBorder())),
+                  child: TextField(
+                    controller: _userGuideUrlCtrl,
+                    decoration: InputDecoration(
+                      labelText: AppPrefs.tr('رابط ملف دليل الاستخدام', 'User Guide File URL'),
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(controller: _minVerCtrl, decoration: const InputDecoration(labelText: 'الحد الأدنى الإجباري', border: OutlineInputBorder())),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.upload_file_rounded, size: 18),
+                  label: Text(AppPrefs.tr('رفع الدليل', 'Upload')),
+                  onPressed: () async {
+                    final url = await _pickAndUploadToStorage('guides', ['pdf']);
+                    if (url != null) {
+                      setState(() => _userGuideUrlCtrl.text = url);
+                      await _upsertAppSetting('user_guide_pdf_url', url);
+                      _snack(AppPrefs.tr('✅ تم رفع وتحديث دليل الاستخدام بنجاح', '✅ User Guide uploaded & updated'));
+                    }
+                  },
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            TextField(controller: _pracDurCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'مدة تحضير العملي بالدقائق', border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            TextField(controller: _apkUrlCtrl, decoration: const InputDecoration(labelText: 'رابط تحميل التحديث المباشر (APK)', border: OutlineInputBorder())),
-            const SizedBox(height: 8),
-            TextField(controller: _releaseNotesCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'ملاحظات وما الجديد في هذا التحديث', border: OutlineInputBorder())),
-            const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
-                icon: const Icon(Icons.system_update_alt_rounded),
-                label: const Text('حفظ إعدادات التحديث'),
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.save_rounded, size: 18),
+                label: Text(AppPrefs.tr('حفظ رابط دليل الاستخدام', 'Save Guide URL')),
                 onPressed: () async {
-                  await _upsertAppSetting('latest_version', _latestVerCtrl.text.trim());
-                  await _upsertAppSetting('min_required_version', _minVerCtrl.text.trim());
-                  await _upsertAppSetting('practical_duration_minutes', _pracDurCtrl.text.trim());
-                  await _upsertAppSetting('apk_download_url', _apkUrlCtrl.text.trim());
-                  await _upsertAppSetting('release_notes', _releaseNotesCtrl.text.trim());
-                  _snack('✅ تم حفظ إعدادات التحديث الداخلي');
+                  await _upsertAppSetting('user_guide_pdf_url', _userGuideUrlCtrl.text.trim());
+                  _snack(AppPrefs.tr('✅ تم حفظ رابط دليل الاستخدام', '✅ Guide URL saved'));
                 },
               ),
             ),
@@ -1618,42 +1630,55 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
         ),
 
         const SizedBox(height: 14),
-        // إدارة النغمات والخلفيات والخطوط المخصصة للدفعة
+        // إدارة تحديثات البرنامج
         _sectionCard(
-          title: '🎵 إدارة نغمات الإشعارات، الخلفيات، والخطوط المخصصة',
+          title: AppPrefs.tr('🚀 إدارة تحديثات البرنامج (التحديث الداخلي)', '🚀 Software Update Management'),
           children: [
-            // إضافة نغمة
-            const Text('إضافة نغمة إشعارات جديدة للدفعة:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            const SizedBox(height: 6),
             Row(
               children: [
-                Expanded(child: TextField(controller: _toneNameCtrl, decoration: const InputDecoration(labelText: 'اسم النغمة', border: OutlineInputBorder(), isDense: true))),
-                const SizedBox(width: 6),
-                ElevatedButton(
-                  onPressed: () async {
-                    final url = await _pickAndUploadToStorage('ringtones', ['mp3', 'ogg', 'wav', 'm4a']);
-                    if (url != null && _toneNameCtrl.text.trim().isNotEmpty) {
-                      final list = List<Map<String, dynamic>>.from(AppPrefs.customCloudRingtones);
-                      list.add({'id': DateTime.now().millisecondsSinceEpoch, 'name': _toneNameCtrl.text.trim(), 'url': url});
-                      await _upsertAppSetting('custom_ringtones', jsonEncode(list));
-                      await AppPrefs.updateCloudAssets(ringtones: list);
-                      _toneNameCtrl.clear();
-                      _snack('✅ تمت إضافة النغمة لإعدادات الطلاب');
-                      setState(() {});
-                    }
-                  },
-                  child: const Text('رفع نغمة'),
+                Expanded(
+                  child: TextField(controller: _latestVerCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('أحدث إصدار متاح', 'Latest Version'), border: const OutlineInputBorder())),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(controller: _minVerCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('الحد الأدنى الإجباري', 'Min Required Version'), border: const OutlineInputBorder())),
                 ),
               ],
             ),
-            const Divider(height: 22),
+            const SizedBox(height: 8),
+            TextField(controller: _pracDurCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: AppPrefs.tr('مدة تحضير العملي بالدقائق', 'Practical Duration (mins)'), border: const OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _apkUrlCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('رابط تحميل التحديث المباشر (APK)', 'APK Download URL'), border: const OutlineInputBorder())),
+            const SizedBox(height: 8),
+            TextField(controller: _releaseNotesCtrl, maxLines: 2, decoration: InputDecoration(labelText: AppPrefs.tr('ملاحظات وما الجديد في هذا التحديث', 'Release Notes'), border: const OutlineInputBorder())),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppPrefs.pharmaPrimary, foregroundColor: Colors.white),
+                icon: const Icon(Icons.system_update_alt_rounded),
+                label: Text(AppPrefs.tr('حفظ إعدادات التحديث', 'Save Update Settings')),
+                onPressed: () async {
+                  await _upsertAppSetting('latest_version', _latestVerCtrl.text.trim());
+                  await _upsertAppSetting('min_required_version', _minVerCtrl.text.trim());
+                  await _upsertAppSetting('practical_duration_minutes', _pracDurCtrl.text.trim());
+                  await _upsertAppSetting('apk_download_url', _apkUrlCtrl.text.trim());
+                  await _upsertAppSetting('release_notes', _releaseNotesCtrl.text.trim());
+                  _snack(AppPrefs.tr('✅ تم حفظ إعدادات التحديث الداخلي', '✅ Update settings saved'));
+                },
+              ),
+            ),
+          ],
+        ),
 
-            // إضافة خلفية
-            const Text('إضافة خلفية جديدة لإعدادات الطلاب:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            const SizedBox(height: 6),
+        const SizedBox(height: 14),
+        // إدارة الخلفيات والخطوط المخصصة
+        _sectionCard(
+          title: AppPrefs.tr('🎨 إدارة الخلفيات والخطوط المخصصة للدفعة', '🎨 Custom Batch Wallpapers & Fonts'),
+          children: [
             Row(
               children: [
-                Expanded(child: TextField(controller: _wpNameCtrl, decoration: const InputDecoration(labelText: 'اسم الخلفية', border: OutlineInputBorder(), isDense: true))),
+                Expanded(child: TextField(controller: _wpNameCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('اسم الخلفية', 'Wallpaper Name'), border: const OutlineInputBorder(), isDense: true))),
                 const SizedBox(width: 6),
                 ElevatedButton(
                   onPressed: () async {
@@ -1668,22 +1693,18 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                       await _upsertAppSetting('custom_wallpapers', jsonEncode(list));
                       await AppPrefs.updateCloudAssets(wallpapers: list);
                       _wpNameCtrl.clear();
-                      _snack('✅ تمت إضافة الخلفية بنجاح');
+                      _snack(AppPrefs.tr('✅ تمت إضافة الخلفية بنجاح', '✅ Wallpaper added'));
                       setState(() {});
                     }
                   },
-                  child: const Text('رفع خلفية'),
+                  child: Text(AppPrefs.tr('رفع خلفية', 'Upload')),
                 ),
               ],
             ),
             const Divider(height: 22),
-
-            // إضافة خط Word (.ttf / .otf)
-            const Text('إضافة خط مخصص (.ttf / .otf مثل خطوط Word):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-            const SizedBox(height: 6),
             Row(
               children: [
-                Expanded(child: TextField(controller: _fontNameCtrl, decoration: const InputDecoration(labelText: 'اسم الخط الظاهر للطلاب', border: OutlineInputBorder(), isDense: true))),
+                Expanded(child: TextField(controller: _fontNameCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('اسم الخط (.ttf / .otf)', 'Font Name (.ttf/.otf)'), border: const OutlineInputBorder(), isDense: true))),
                 const SizedBox(width: 6),
                 ElevatedButton(
                   onPressed: () async {
@@ -1694,22 +1715,20 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                       await _upsertAppSetting('custom_fonts', jsonEncode(list));
                       await AppPrefs.updateCloudAssets(fonts: list);
                       _fontNameCtrl.clear();
-                      _snack('✅ تم رفع الخط وإتاحته في إعدادات الخطوط');
+                      _snack(AppPrefs.tr('✅ تم رفع الخط بنجاح', '✅ Font uploaded'));
                       setState(() {});
                     }
                   },
-                  child: const Text('رفع خط'),
+                  child: Text(AppPrefs.tr('رفع خط', 'Upload')),
                 ),
               ],
             ),
             const Divider(height: 22),
-
-            // المستوى النشط والأذكار
-            TextField(controller: _activeLevelCtrl, decoration: const InputDecoration(labelText: 'اسم المستوى والفصل الدراسي النشط', border: OutlineInputBorder(), isDense: true)),
+            TextField(controller: _activeLevelCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('اسم المستوى والفصل الدراسي النشط', 'Active Level Label'), border: const OutlineInputBorder(), isDense: true)),
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(child: TextField(controller: _dhikrTextCtrl, decoration: const InputDecoration(labelText: 'إضافة ذكر أو دعاء للتنبيه الدوري', border: OutlineInputBorder(), isDense: true))),
+                Expanded(child: TextField(controller: _dhikrTextCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('إضافة ذكر للتنبيه الدوري', 'Add Dhikr Text'), border: const OutlineInputBorder(), isDense: true))),
                 const SizedBox(width: 6),
                 OutlinedButton(
                   onPressed: () async {
@@ -1720,9 +1739,9 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                       await _upsertAppSetting('custom_dhikr_list', jsonEncode(serialized));
                       _dhikrTextCtrl.clear();
                     }
-                    _snack('✅ تم تحديث المستوى وباقة الأذكار');
+                    _snack(AppPrefs.tr('✅ تم تحديث المستوى وباقة الأذكار', '✅ Level & Dhikr updated'));
                   },
-                  child: const Text('حفظ'),
+                  child: Text(AppPrefs.tr('حفظ', 'Save')),
                 ),
               ],
             ),
@@ -1730,16 +1749,16 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
         ),
 
         const SizedBox(height: 14),
-        // فك ارتباط هاتف طالب (محمي بكلمة مرور + يمنع فك ارتباط أي مشرف/ة)
+        // فك ارتباط هاتف طالب
         _sectionCard(
-          title: '📱 فك ارتباط هاتف طالب (محمي بكلمة مرور)',
+          title: AppPrefs.tr('📱 فك ارتباط هاتف طالب (محمي بكلمة مرور)', '📱 Unlink Student Device'),
           children: [
             Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: _unbindSearchCtrl,
-                    decoration: const InputDecoration(labelText: 'رقم القيد أو اسم الطالب', border: OutlineInputBorder()),
+                    decoration: InputDecoration(labelText: AppPrefs.tr('رقم القيد أو اسم الطالب', 'Student ID or Name'), border: const OutlineInputBorder()),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1756,10 +1775,10 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                         .maybeSingle();
                     setState(() => _foundStudentForUnbind = res);
                     if (res == null) {
-                      _snack('لم يتم العثور على طالب مطابق', error: true);
+                      _snack(AppPrefs.tr('لم يتم العثور على طالب مطابق', 'No matching student found'), error: true);
                     }
                   },
-                  child: const Text('بحث'),
+                  child: Text(AppPrefs.tr('بحث', 'Search')),
                 ),
               ],
             ),
@@ -1778,13 +1797,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                       '${_foundStudentForUnbind!['full_name'] ?? _foundStudentForUnbind!['name'] ?? ''}',
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                     ),
-                    Text('رقم القيد: ${_foundStudentForUnbind!['student_id']}'),
+                    Text('${AppPrefs.tr('رقم القيد:', 'Student ID:')} ${_foundStudentForUnbind!['student_id']}'),
                     const SizedBox(height: 10),
                     if (_foundStudentForUnbind!['is_admin'] == true ||
                         _foundStudentForUnbind!['is_vip_admin'] == true)
-                      const Text(
-                        '⛔ حساب مشرف/ة محمي: لا يمكن فك ارتباط أي مشرف أو مشرفة من هذه الواجهة.',
-                        style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 12.5),
+                      Text(
+                        AppPrefs.tr('⛔ حساب مشرف/ة محمي: لا يمكن فك ارتباط أي مشرف أو مشرفة.', '⛔ Protected Admin Account.'),
+                        style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 12.5),
                       )
                     else
                       SizedBox(
@@ -1792,7 +1811,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                         child: ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
                           icon: const Icon(Icons.lock_open_rounded),
-                          label: const Text('فك ارتباط الجهاز (يتطلب كلمة المرور)'),
+                          label: Text(AppPrefs.tr('فك ارتباط الجهاز (يتطلب كلمة المرور)', 'Unlink Device (Password Required)')),
                           onPressed: () => _confirmPasswordAndUnbindStudent(_foundStudentForUnbind!),
                         ),
                       ),
@@ -1806,29 +1825,29 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
         const SizedBox(height: 14),
         // إضافة عنصر لدليل المناديب والروابط
         _sectionCard(
-          title: '🔗 إضافة عنصر لدليل المناديب والروابط',
+          title: AppPrefs.tr('🔗 إضافة عنصر لدليل المناديب والروابط', '🔗 Add Directory Item'),
           children: [
-            TextField(controller: _dirTitleCtrl, decoration: const InputDecoration(labelText: 'العنوان (مثلاً: مندوب مادة العقاقير / رابط القناة)', border: OutlineInputBorder())),
+            TextField(controller: _dirTitleCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('العنوان', 'Title'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
-            TextField(controller: _dirValCtrl, decoration: const InputDecoration(labelText: 'الرقم أو الرابط', border: OutlineInputBorder())),
+            TextField(controller: _dirValCtrl, decoration: InputDecoration(labelText: AppPrefs.tr('الرقم أو الرابط', 'Phone or URL'), border: const OutlineInputBorder())),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               value: _dirType,
-              decoration: const InputDecoration(labelText: 'النوع', border: OutlineInputBorder()),
-              items: const [
-                DropdownMenuItem(value: 'رابط', child: Text('رابط إلكتروني')),
-                DropdownMenuItem(value: 'هاتف', child: Text('رقم تواصل')),
+              decoration: InputDecoration(labelText: AppPrefs.tr('النوع', 'Type'), border: const OutlineInputBorder()),
+              items: [
+                DropdownMenuItem(value: 'رابط', child: Text(AppPrefs.tr('رابط إلكتروني', 'Link'))),
+                DropdownMenuItem(value: 'هاتف', child: Text(AppPrefs.tr('رقم تواصل', 'Phone Number'))),
               ],
               onChanged: (v) => setState(() => _dirType = v!),
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               value: _dirGender,
-              decoration: const InputDecoration(labelText: 'يظهر لـ', border: OutlineInputBorder()),
-              items: const [
-                DropdownMenuItem(value: 'all', child: Text('الجميع (طلاب وطالبات)')),
-                DropdownMenuItem(value: 'male', child: Text('شطر الطلاب فقط')),
-                DropdownMenuItem(value: 'female', child: Text('شطر الطالبات فقط')),
+              decoration: InputDecoration(labelText: AppPrefs.tr('يظهر لـ', 'Visible To'), border: const OutlineInputBorder()),
+              items: [
+                DropdownMenuItem(value: 'all', child: Text(AppPrefs.tr('الجميع (طلاب وطالبات)', 'All Students'))),
+                DropdownMenuItem(value: 'male', child: Text(AppPrefs.tr('شطر الطلاب فقط', 'Male Section Only'))),
+                DropdownMenuItem(value: 'female', child: Text(AppPrefs.tr('شطر الطالبات فقط', 'Female Section Only'))),
               ],
               onChanged: (v) => setState(() => _dirGender = v!),
             ),
@@ -1837,7 +1856,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
               width: double.infinity,
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.add_link_rounded),
-                label: const Text('إضافة إلى الدليل'),
+                label: Text(AppPrefs.tr('إضافة إلى الدليل', 'Add to Directory')),
                 onPressed: () async {
                   if (_dirTitleCtrl.text.trim().isEmpty || _dirValCtrl.text.trim().isEmpty) return;
                   _directoryItems.add({
@@ -1849,7 +1868,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
                   await _upsertAppSetting('batch_directory', jsonEncode(_directoryItems));
                   _dirTitleCtrl.clear();
                   _dirValCtrl.clear();
-                  _snack('✅ تمت الإضافة إلى دليل الطلاب والروابط');
+                  _snack(AppPrefs.tr('✅ تمت الإضافة إلى دليل الطلاب والروابط', '✅ Added to directory'));
                   setState(() {});
                 },
               ),
@@ -1861,9 +1880,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
   }
 
   Future<void> _confirmPasswordAndUnbindStudent(Map<String, dynamic> student) async {
-    // حماية إضافية: منع فك ارتباط أي مشرف/ة
     if (student['is_admin'] == true || student['is_vip_admin'] == true) {
-      _snack('⛔ لا يمكن فك ارتباط حساب مشرف أو مشرفة.', error: true);
+      _snack(AppPrefs.tr('⛔ لا يمكن فك ارتباط حساب مشرف أو مشرفة.', '⛔ Cannot unlink admin account.'), error: true);
       return;
     }
 
@@ -1883,29 +1901,29 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
-          title: const Text('تأكيد كلمة مرور فك الارتباط'),
+          title: Text(AppPrefs.tr('تأكيد كلمة مرور فك الارتباط', 'Confirm Unlink Password')),
           content: TextField(
             controller: passCtrl,
             obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'أدخل كلمة المرور الخاصة بفك ارتباط الأجهزة',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: AppPrefs.tr('أدخل كلمة المرور الخاصة بفك ارتباط الأجهزة', 'Enter device unlink password'),
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
               onPressed: () {
                 if (passCtrl.text.trim() == expectedPass) {
                   Navigator.pop(ctx, true);
                 } else {
-                  _snack('❌ كلمة مرور فك الارتباط غير صحيحة', error: true);
+                  _snack(AppPrefs.tr('❌ كلمة مرور فك الارتباط غير صحيحة', '❌ Incorrect password'), error: true);
                 }
               },
-              child: const Text('فك الارتباط الآن'),
+              child: Text(AppPrefs.tr('فك الارتباط الآن', 'Unlink Now')),
             ),
           ],
         ),
@@ -1918,7 +1936,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold>
           .update({'device_id': null})
           .eq('student_id', student['student_id']);
       setState(() => _foundStudentForUnbind = null);
-      _snack('✅ تم فك ارتباط هاتف الطالب بنجاح');
+      _snack(AppPrefs.tr('✅ تم فك ارتباط هاتف الطالب بنجاح', '✅ Student device unlinked'));
     }
   }
 
