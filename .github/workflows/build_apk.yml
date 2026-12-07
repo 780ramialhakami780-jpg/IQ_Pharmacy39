@@ -70,11 +70,10 @@ jobs:
           with open("pubspec.yaml", "w", encoding="utf-8") as f:
               f.write(pub)
 
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"ver={next_ver}
-")
-              out.write(f"tag=v{next_ver}
-")
+          nl = chr(10)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"ver={next_ver}{nl}")
+              out.write(f"tag=v{next_ver}{nl}")
           print(f"Next release version: v{next_ver}+{build_code}")
           EOF
 
@@ -134,9 +133,7 @@ jobs:
               if not icon_ready:
                   with open(raw_icon, "rb") as f:
                       sig = f.read(8)
-                  if sig == b'PNG
-
-':
+                  if sig == bytes([137, 80, 78, 71, 13, 10, 26, 10]):
                       shutil.copyfile(raw_icon, clean_icon)
                       icon_ready = True
 
