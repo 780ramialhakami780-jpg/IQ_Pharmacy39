@@ -29,7 +29,7 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Calculate Next Semantic Version (v1.6.0...)
+      - name: Calculate Next Semantic Version (v1.5.0, v1.6.0...)
         id: version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -46,7 +46,7 @@ jobs:
               "Accept": "application/vnd.github+json"
           })
 
-          max_minor = 5
+          max_minor = 4
           try:
               with urllib.request.urlopen(req, timeout=15) as resp:
                   releases = json.loads(resp.read().decode("utf-8"))
@@ -70,10 +70,9 @@ jobs:
           with open("pubspec.yaml", "w", encoding="utf-8") as f:
               f.write(pub)
 
-          nl = chr(10)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"ver={next_ver}{nl}")
-              out.write(f"tag=v{next_ver}{nl}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"ver={next_ver}\n")
+              out.write(f"tag=v{next_ver}\n")
           print(f"Next release version: v{next_ver}+{build_code}")
           EOF
 
@@ -133,7 +132,7 @@ jobs:
               if not icon_ready:
                   with open(raw_icon, "rb") as f:
                       sig = f.read(8)
-                  if sig == bytes([137, 80, 78, 71, 13, 10, 26, 10]):
+                  if sig == b'\x89PNG\r\n\x1a\n':
                       shutil.copyfile(raw_icon, clean_icon)
                       icon_ready = True
 
@@ -144,7 +143,7 @@ jobs:
                   if os.path.isdir(mipmap_dir):
                       shutil.copyfile(clean_icon, os.path.join(mipmap_dir, "ic_launcher.png"))
 
-          # 2. تحديث AndroidManifest.xml (بما في ذلك أذونات ومستقبلات الإشعارات المجدولة في الخلفية)
+          # 2. تحديث AndroidManifest.xml
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
@@ -163,35 +162,16 @@ jobs:
                   '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
                   '<uses-permission android:name="android.permission.CAMERA"/>',
                   '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
-                  '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
-                  '<uses-permission android:name="android.permission.USE_EXACT_ALARM"/>',
-                  '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
-                  '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
                   '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
                   '<uses-permission android:name="android.permission.VIBRATE"/>',
                   '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>',
                   '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>',
                   '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>'
               ])
-              if "android.permission.SCHEDULE_EXACT_ALARM" not in manifest:
+              if "android.permission.BLUETOOTH_SCAN" not in manifest:
                   manifest = manifest.replace("<application", perms + nl + "    <application")
               if "android:usesCleartextTraffic" not in manifest:
                   manifest = manifest.replace("<application", '<application android:usesCleartextTraffic="true"')
-
-              receivers = nl.join([
-                  '        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />',
-                  '        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">',
-                  '            <intent-filter>',
-                  '                <action android:name="android.intent.action.BOOT_COMPLETED"/>',
-                  '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>',
-                  '                <action android:name="android.intent.action.QUICKBOOT_POWERON" />',
-                  '                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>',
-                  '            </intent-filter>',
-                  '        </receiver>'
-              ])
-              if "ScheduledNotificationBootReceiver" not in manifest:
-                  manifest = manifest.replace("</application>", receivers + nl + "    </application>")
-
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(manifest)
 
