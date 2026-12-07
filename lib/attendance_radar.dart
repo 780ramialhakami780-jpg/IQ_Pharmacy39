@@ -12,7 +12,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_prefs.dart';
-import 'notification_service.dart';
+import 'services/notification_service.dart';
 
 typedef RadarStudentRecord = Map<String, String>;
 typedef BleChatMessage = Map<String, String>;
@@ -38,7 +38,8 @@ class CourseCatalogItem {
 
   String displayLabel(String type) {
     final effectiveCode = (type == 'عملي' && hasPractical && !code.endsWith('L')) ? '${code}L' : code;
-    return '$effectiveCode - $nameAr';
+    final name = AppPrefs.isEnglish ? nameEn : nameAr;
+    return '$effectiveCode - $name';
   }
 }
 
@@ -108,7 +109,6 @@ class CourseCatalog {
     return null;
   }
 
-  /// نافذة تحضير النظري: تبدأ بعد 30 دقيقة من بداية المحاضرة وتنتهي قبل نهايتها بـ 30 دقيقة
   static Map<String, dynamic> evaluateTheoryWindow(CourseCatalogItem? item) {
     final now = DateTime.now();
     final startH = item?.startHour24 ?? 8;
@@ -275,7 +275,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
   Timer? _cloudSyncTimer;
   StreamSubscription<List<ScanResult>>? _scanSub;
 
-  // status: 'present' | 'absent' | 'excused'
   final Map<String, RadarStudentRecord> _sessionRecords = {};
   List<Map<String, String>> _sectionRoster = [];
   bool _isUploading = false;
@@ -342,7 +341,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // عند العودة من خروج مؤقت أثناء تشغيل التحضير: نُبقي كل البيانات والعدّاد ونعيد تنشيط البلوتوث والمزامنة تلقائياً
     if (state == AppLifecycleState.resumed && _isRadarActive && !_isPaused) {
       _pullUnifiedAttendanceFromCloud();
       _startRadarHardware();
@@ -420,7 +418,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       allSessions[_fullSessionLabel] = _sessionRecords;
       await prefs.setString('local_unified_attendance_records', jsonEncode(allSessions));
 
-      // تحديث الكشف المعتمد المحلي ليظهر فوراً في كشف الحضور أسفل إدارة التحضير حتى بدون إنترنت
       final rawApproved = prefs.getString('cache_attendance_all') ?? '[]';
       final List<dynamic> approvedList = List<dynamic>.from(jsonDecode(rawApproved));
       approvedList.removeWhere((e) => (e is Map) && (e['session_code'] ?? '').toString() == _fullSessionLabel);
@@ -473,13 +470,13 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     final code = _effectiveCourseCode;
     if (!_isOtherSelected && code.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى تحديد كود المقرر أولاً'), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text(AppPrefs.tr('يرجى تحديد كود المقرر أولاً', 'Please select a course code first')), backgroundColor: Colors.redAccent),
       );
       return;
     }
     if (_isOtherSelected && _eventTopicCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى كتابة موضوع التحضير (محاضرة إضافية، مناسبة، حفل، اجتماع...)'), backgroundColor: Colors.redAccent),
+        SnackBar(content: Text(AppPrefs.tr('يرجى كتابة موضوع التحضير', 'Please enter attendance topic')), backgroundColor: Colors.redAccent),
       );
       return;
     }
@@ -495,7 +492,10 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'التحضير التلقائي للمقرر متاح فقط بين (${win['windowLabel']}) بعد مرور نصف ساعة من البداية وقبل النهاية بنصف ساعة. فعّل خيار (تجاوز الوقت) للفتح الاستثنائي.',
+              AppPrefs.tr(
+                'التحضير التلقائي للمقرر متاح فقط بين (${win['windowLabel']}). فعّل خيار (تجاوز الوقت) للفتح الاستثنائي.',
+                'Auto-attendance window is (${win['windowLabel']}). Enable time override for manual opening.',
+              ),
             ),
             backgroundColor: Colors.orange.shade800,
             duration: const Duration(seconds: 5),
@@ -508,7 +508,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
           ? (win['winEnd'] as DateTime)
           : DateTime.now().add(const Duration(minutes: 60));
     } else {
-      // العملي: مدة قابلة للتعديل بواسطة المندوب من لوحة الإدارة (افتراضياً 15 دقيقة)
       endsAt = DateTime.now().add(Duration(minutes: _practicalMinutes));
     }
 
@@ -600,7 +599,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         if (mounted) setState(() => _bleAdvertising = true);
       }
     } catch (_) {
-      // محاولة البث بالإعدادات الافتراضية في حال عدم دعم AdvertiseSettings على الجهاز
       try {
         final token = (sessionLabel.hashCode.abs() % 89999) + 10000;
         await _peripheral.start(
@@ -662,8 +660,8 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       await _upsertUnifiedSessionState(isActive: true, isPaused: true, endsAt: _sessionEndsAt);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('⏸️ تم إيقاف التحضير مؤقتاً. اضغط (استئناف) لتحضير بقية الطلاب قبل انتهاء الوقت.'),
+          SnackBar(
+            content: Text(AppPrefs.tr('⏸️ تم إيقاف التحضير مؤقتاً.', '⏸️ Attendance paused temporarily.')),
             backgroundColor: Colors.amber,
           ),
         );
@@ -673,8 +671,8 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       await _startRadarHardware();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('▶️ تم استئناف التحضير بنجاح'),
+          SnackBar(
+            content: Text(AppPrefs.tr('▶️ تم استئناف التحضير بنجاح', '▶️ Attendance resumed')),
             backgroundColor: Colors.teal,
           ),
         );
@@ -784,6 +782,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     });
     unawaited(_saveLocalUnifiedRecords());
     if (status == 'present') {
+      unawaited(AppSoundEffects.playAttendanceConfirmed());
       unawaited(NotificationService.sendPushNotification(
         title: '✅ تم تسجيل حضورك بنجاح',
         body: 'تم تحضيرك في ($_fullSessionLabel) عبر $method',
@@ -829,7 +828,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     final sessionLabel = _fullSessionLabel;
 
     try {
-      // تأكد من تسجيل غير المحضّرين كـ مغيبين إن لم يكن لديهم حالة مسجلة
       for (final st in _sectionRoster) {
         final sid = st['student_id']!;
         if (!_sessionRecords.containsKey(sid)) {
@@ -883,7 +881,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       if (!silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تم اعتماد ورفع الكشف الموحد لـ ($sessionLabel) بنجاح ✓'),
+            content: Text(AppPrefs.tr('تم اعتماد ورفع الكشف الموحد بنجاح ✓', 'Unified roster synced ✓')),
             backgroundColor: Colors.green,
           ),
         );
@@ -894,8 +892,8 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       setState(() => _isUploading = false);
       if (!silent) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ تم حفظ واعتماد الكشف الموحد محلياً بدون إنترنت (سيُرفع تلقائياً عند توفر الشبكة).'),
+          SnackBar(
+            content: Text(AppPrefs.tr('✅ تم حفظ واعتماد الكشف محلياً بدون إنترنت.', '✅ Roster saved offline.')),
             backgroundColor: Colors.teal,
           ),
         );
@@ -931,11 +929,10 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         status: 'present',
         method: 'مسح كود QR 📷',
       );
-      HapticFeedback.mediumImpact();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('✅ تم تحضير: $finalName ($sid)'),
+            content: Text('✅ ${AppPrefs.tr('تم تحضير:', 'Checked in:')} $finalName ($sid)'),
             backgroundColor: Colors.green,
             duration: const Duration(seconds: 2),
           ),
@@ -973,299 +970,254 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     final theoryWin = CourseCatalog.evaluateTheoryWindow(selectedItem);
     final stats = _statsCounts;
 
-    return PopScope(
-      canPop: !_isRadarActive,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final leave = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('جلسة التحضير قيد التشغيل'),
-            content: const Text('جلسة التحضير نشطة حالياً. هل تريد إنهاء الجلسة واعتماد الكشف قبل الخروج، أم البقاء في شاشة التحضير؟'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('البقاء في التحضير'),
+    return Directionality(
+      textDirection: AppPrefs.textDirection,
+      child: PopScope(
+        canPop: !_isRadarActive,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) return;
+          final leave = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => Directionality(
+              textDirection: AppPrefs.textDirection,
+              child: AlertDialog(
+                title: Text(AppPrefs.tr('جلسة التحضير قيد التشغيل', 'Attendance Session Active')),
+                content: Text(AppPrefs.tr('هل تريد إنهاء الجلسة واعتماد الكشف قبل الخروج؟', 'Finish and approve roster before leaving?')),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text(AppPrefs.tr('البقاء في التحضير', 'Stay')),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text(AppPrefs.tr('إنهاء واعتماد ثم خروج', 'Finish & Exit')),
+                  ),
+                ],
               ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('إنهاء واعتماد ثم خروج'),
-              ),
-            ],
+            ),
+          );
+          if (leave == true) {
+            await _finishSession();
+            if (mounted) Navigator.pop(context);
+          }
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(AppPrefs.tr('رادار التحضير الموحد (نظري / عملي)', 'Unified Attendance Radar')),
+            bottom: _isRadarActive
+                ? TabBar(
+                    controller: _tabController,
+                    indicatorColor: accent,
+                    labelColor: isDark ? Colors.white : Colors.black,
+                    tabs: [
+                      Tab(icon: const Icon(Icons.radar_rounded, size: 18), text: '${AppPrefs.tr('الرادار', 'Radar')} (${stats['present']})'),
+                      Tab(icon: const Icon(Icons.qr_code_scanner_rounded, size: 18), text: AppPrefs.tr('مسح QR', 'Scan QR')),
+                      Tab(icon: const Icon(Icons.fact_check_rounded, size: 18), text: '${AppPrefs.tr('كشف الدفعة', 'Roster')} (${stats['total']})'),
+                    ],
+                  )
+                : null,
           ),
-        );
-        if (leave == true) {
-          await _finishSession();
-          if (mounted) Navigator.pop(context);
-        }
-      },
-      child: Scaffold(
-      appBar: AppBar(
-        title: const Text('رادار التحضير الموحد (نظري / عملي)'),
-        bottom: _isRadarActive
-            ? TabBar(
-                controller: _tabController,
-                indicatorColor: accent,
-                labelColor: isDark ? Colors.white : Colors.black,
-                tabs: [
-                  Tab(icon: const Icon(Icons.radar_rounded, size: 18), text: 'الرادار (${stats['present']})'),
-                  const Tab(icon: Icon(Icons.qr_code_scanner_rounded, size: 18), text: 'مسح QR'),
-                  Tab(icon: const Icon(Icons.fact_check_rounded, size: 18), text: 'كشف الدفعة (${stats['total']})'),
-                ],
-              )
-            : null,
-      ),
-      body: _isRadarActive
-          ? TabBarView(
-              controller: _tabController,
-              children: [
-                _buildActiveRadarTab(cardBg, accent, stats),
-                _buildQrScannerTab(cardBg, accent),
-                _buildFullRosterTab(cardBg, accent, isDark),
-              ],
-            )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (_sessionFinished) ...[
-                  _buildFinalStatsCard(cardBg, accent, stats),
-                  const SizedBox(height: 16),
-                ],
-                Card(
-                  color: cardBg,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          body: _isRadarActive
+              ? TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildActiveRadarTab(cardBg, accent, stats),
+                    _buildQrScannerTab(cardBg, accent),
+                    _buildFullRosterTab(cardBg, accent, isDark),
+                  ],
+                )
+              : ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (_sessionFinished) ...[
+                      _buildFinalStatsCard(cardBg, accent, stats),
+                      const SizedBox(height: 16),
+                    ],
+                    Card(
+                      color: cardBg,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('إعداد جلسة التحضير الموحدة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                            Chip(
-                              label: Text(_adminGender == 'female' ? 'شطر الطالبات' : 'شطر الطلاب', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                              backgroundColor: accent.withOpacity(0.15),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        if (!_useCustomCode) ...[
-                          DropdownButtonFormField<String>(
-                            value: _selectedCourseCode,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'كود واسم المقرر أو أخرى',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: [
-                              ...CourseCatalog.courses.map((c) => DropdownMenuItem(
-                                    value: c.code,
-                                    child: Text(c.displayLabel(_lectureType), overflow: TextOverflow.ellipsis),
-                                  )),
-                              const DropdownMenuItem(
-                                value: 'OTHER_EVENT',
-                                child: Text('أخرى (محاضرة إضافية / مناسبة / حفل / اجتماع)', style: TextStyle(fontWeight: FontWeight.bold)),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setState(() => _selectedCourseCode = v);
-                            },
-                          ),
-                          if (_isOtherSelected) ...[
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: accent.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: accent),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('📝 موضوع التحضير (أخرى):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: accent)),
-                                  const SizedBox(height: 8),
-                                  TextField(
-                                    controller: _eventTopicCtrl,
-                                    onChanged: (_) => setState(() {}),
-                                    decoration: const InputDecoration(
-                                      labelText: 'اكتب موضوع التحضير (محاضرة إضافية، مناسبة، حفل، اجتماع...)',
-                                      border: OutlineInputBorder(),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ]
-                        else
-                          TextField(
-                            controller: _customCodeCtrl,
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              labelText: 'اكتب كود المقرر (مثلاً: PHAR-201)',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            icon: Icon(_useCustomCode ? Icons.list_alt_rounded : Icons.edit_rounded, size: 16),
-                            label: Text(_useCustomCode ? 'الاختيار من قائمة المقررات المعتمدة' : 'إدخال كود مقرر مخصص'),
-                            onPressed: () => setState(() => _useCustomCode = !_useCustomCode),
-                          ),
-                        ),
-                        TextField(
-                          controller: _lectureNumCtrl,
-                          keyboardType: TextInputType.number,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'رقم المحاضرة (مثال: 1، 2، 3...)',
-                            prefixIcon: Icon(Icons.format_list_numbered_rtl_rounded),
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text('نوع المحاضرة:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ChoiceChip(
-                                label: Center(
-                                  child: Text(
-                                    'محاضرة نظري (الدفعة)',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: _lectureType == 'نظري' ? Colors.black : null,
-                                    ),
-                                  ),
-                                ),
-                                selectedColor: accent,
-                                selected: _lectureType == 'نظري',
-                                onSelected: (_) => setState(() => _lectureType = 'نظري'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: ChoiceChip(
-                                label: Center(
-                                  child: Text(
-                                    'معمل عملي ($_practicalMinutes دقيقة)',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: _lectureType == 'عملي' ? Colors.black : null,
-                                    ),
-                                  ),
-                                ),
-                                selectedColor: accent,
-                                selected: _lectureType == 'عملي',
-                                onSelected: (_) => setState(() => _lectureType = 'عملي'),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (_lectureType == 'نظري') ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: (theoryWin['inWindow'] == true ? Colors.green : Colors.orange).withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: theoryWin['inWindow'] == true ? Colors.green : Colors.orange),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  '⏱️ نافذة التحضير التلقائية للمقرر: (${theoryWin['windowLabel']})',
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                Text(AppPrefs.tr('إعداد جلسة التحضير الموحدة', 'Unified Attendance Setup'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                Chip(
+                                  label: Text(_adminGender == 'female' ? AppPrefs.tr('شطر الطالبات', 'Female') : AppPrefs.tr('شطر الطلاب', 'Male'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                  backgroundColor: accent.withOpacity(0.15),
                                 ),
-                                const SizedBox(height: 2),
-                                const Text(
-                                  'تبدأ بعد مرور نصف ساعة من بداية المحاضرة وتنتهي قبل نهايتها بنصف ساعة.',
-                                  style: TextStyle(fontSize: 11, color: Colors.grey),
-                                ),
-                                if (theoryWin['inWindow'] != true)
-                                  SwitchListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    title: const Text('تجاوز الوقت (فتح استثنائي للمحاضرة الآن)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                    value: _overrideTheoryWindow,
-                                    onChanged: (v) => setState(() => _overrideTheoryWindow = v),
-                                  ),
                               ],
                             ),
-                          ),
-                        ] else ...[
-                          const SizedBox(height: 12),
-                          const Text('تحديد مجموعة العملي (بدء اختياري لمدة 15 دقيقة):', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: _practicalGroups.map((grp) {
-                              final sel = _selectedGroup == grp;
-                              return Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                                  child: ChoiceChip(
-                                    selectedColor: accent,
-                                    label: Center(
-                                      child: Text(
-                                        grp,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: sel ? Colors.black : null,
-                                        ),
-                                      ),
-                                    ),
-                                    selected: sel,
-                                    onSelected: (_) => setState(() => _selectedGroup = grp),
+                            const SizedBox(height: 12),
+                            if (!_useCustomCode) ...[
+                              DropdownButtonFormField<String>(
+                                value: _selectedCourseCode,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  labelText: AppPrefs.tr('كود واسم المقرر أو أخرى', 'Course Code or Other'),
+                                  border: const OutlineInputBorder(),
+                                ),
+                                items: [
+                                  ...CourseCatalog.courses.map((c) => DropdownMenuItem(
+                                        value: c.code,
+                                        child: Text(c.displayLabel(_lectureType), overflow: TextOverflow.ellipsis),
+                                      )),
+                                  DropdownMenuItem(
+                                    value: 'OTHER_EVENT',
+                                    child: Text(AppPrefs.tr('أخرى (محاضرة إضافية / مناسبة)', 'Other (Extra Lecture / Event)'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  ),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) setState(() => _selectedCourseCode = v);
+                                },
+                              ),
+                              if (_isOtherSelected) ...[
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: _eventTopicCtrl,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: InputDecoration(
+                                    labelText: AppPrefs.tr('اكتب موضوع التحضير...', 'Enter attendance topic...'),
+                                    border: const OutlineInputBorder(),
                                   ),
                                 ),
-                              );
-                            }).toList(),
-                          ),
-                        ],
-                        if (_fullSessionLabel.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: accent.withOpacity(0.12),
-                              borderRadius: BorderRadius.circular(10),
+                              ],
+                            ] else
+                              TextField(
+                                controller: _customCodeCtrl,
+                                onChanged: (_) => setState(() {}),
+                                decoration: InputDecoration(
+                                  labelText: AppPrefs.tr('اكتب كود المقرر (مثلاً: PHAR-201)', 'Enter custom course code'),
+                                  border: const OutlineInputBorder(),
+                                ),
+                              ),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton.icon(
+                                icon: Icon(_useCustomCode ? Icons.list_alt_rounded : Icons.edit_rounded, size: 16),
+                                label: Text(_useCustomCode ? AppPrefs.tr('الاختيار من المقررات المعتمدة', 'Choose from Catalog') : AppPrefs.tr('إدخال كود مقرر مخصص', 'Custom Course Code')),
+                                onPressed: () => setState(() => _useCustomCode = !_useCustomCode),
+                              ),
                             ),
-                            child: Text(
-                              'الكشف الموحد: $_fullSessionLabel',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isDark ? accent : Colors.teal.shade800),
+                            TextField(
+                              controller: _lectureNumCtrl,
+                              keyboardType: TextInputType.number,
+                              onChanged: (_) => setState(() {}),
+                              decoration: InputDecoration(
+                                labelText: AppPrefs.tr('رقم المحاضرة (مثال: 1، 2، 3...)', 'Lecture Number'),
+                                prefixIcon: const Icon(Icons.format_list_numbered_rtl_rounded),
+                                border: const OutlineInputBorder(),
+                              ),
                             ),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.black),
-                            icon: const Icon(Icons.radar_rounded),
-                            label: Text(
-                              _lectureType == 'عملي'
-                                  ? 'بدء تحضير المعمل الآن ($_practicalMinutes دقيقة)'
-                                  : 'تشغيل رادار التحضير الموحد الآن',
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                            const SizedBox(height: 12),
+                            Text(AppPrefs.tr('نوع المحاضرة:', 'Lecture Type:'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ChoiceChip(
+                                    label: Center(
+                                      child: Text(
+                                        AppPrefs.tr('محاضرة نظري', 'Theory Lecture'),
+                                        style: TextStyle(fontWeight: FontWeight.bold, color: _lectureType == 'نظري' ? Colors.black : null),
+                                      ),
+                                    ),
+                                    selectedColor: accent,
+                                    selected: _lectureType == 'نظري',
+                                    onSelected: (_) => setState(() => _lectureType = 'نظري'),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: ChoiceChip(
+                                    label: Center(
+                                      child: Text(
+                                        AppPrefs.tr('معمل عملي ($_practicalMinutes دقيقة)', 'Practical Lab ($_practicalMinutes m)'),
+                                        style: TextStyle(fontWeight: FontWeight.bold, color: _lectureType == 'عملي' ? Colors.black : null),
+                                      ),
+                                    ),
+                                    selectedColor: accent,
+                                    selected: _lectureType == 'عملي',
+                                    onSelected: (_) => setState(() => _lectureType = 'عملي'),
+                                  ),
+                                ),
+                              ],
                             ),
-                            onPressed: _startRadar,
-                          ),
+                            if (_lectureType == 'نظري') ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: (theoryWin['inWindow'] == true ? Colors.green : Colors.orange).withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: theoryWin['inWindow'] == true ? Colors.green : Colors.orange),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '⏱️ ${AppPrefs.tr('نافذة التحضير التلقائية:', 'Auto Attendance Window:')} (${theoryWin['windowLabel']})',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                    ),
+                                    if (theoryWin['inWindow'] != true)
+                                      SwitchListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        title: Text(AppPrefs.tr('تجاوز الوقت (فتح استثنائي الآن)', 'Override Time Window'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                        value: _overrideTheoryWindow,
+                                        onChanged: (v) => setState(() => _overrideTheoryWindow = v),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ] else ...[
+                              const SizedBox(height: 12),
+                              Text(AppPrefs.tr('تحديد مجموعة العملي:', 'Select Practical Group:'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: _practicalGroups.map((grp) {
+                                  final sel = _selectedGroup == grp;
+                                  return Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                                      child: ChoiceChip(
+                                        selectedColor: accent,
+                                        label: Center(
+                                          child: Text(grp, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: sel ? Colors.black : null)),
+                                        ),
+                                        selected: sel,
+                                        onSelected: (_) => setState(() => _selectedGroup = grp),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 48,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.black),
+                                icon: const Icon(Icons.radar_rounded),
+                                label: Text(
+                                  AppPrefs.tr('تشغيل رادار التحضير الموحد الآن', 'Start Attendance Radar Now'),
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
+                                onPressed: _startRadar,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
+        ),
       ),
     );
   }
@@ -1305,8 +1257,8 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                         Expanded(
                           child: Text(
                             _isPaused
-                                ? 'التحضير متوقف مؤقتاً ⏸️'
-                                : (_bleAdvertising ? 'الرادار والكود نشطان 📡' : 'الكود وماسح QR نشطان'),
+                                ? AppPrefs.tr('التحضير متوقف مؤقتاً ⏸️', 'Paused ⏸️')
+                                : AppPrefs.tr('الرادار والكود نشطان 📡', 'Radar & PIN Active 📡'),
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
                           ),
                         ),
@@ -1316,77 +1268,41 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                   Chip(
                     backgroundColor: Colors.black45,
                     label: Text(
-                      'المتبقي: ${_formatCountdown(_remainingSeconds)}',
+                      '${AppPrefs.tr('المتبقي:', 'Left:')} ${_formatCountdown(_remainingSeconds)}',
                       style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold, fontSize: 12),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              Text(
-                _fullSessionLabel,
-                style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
-              ),
+              Text(_fullSessionLabel, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
               const Divider(color: Colors.white24, height: 20),
-              if (_isPaused)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 14),
-                  child: Text(
-                    'تم إيقاف استقبال التحضير مؤقتاً.\nاضغط على (استئناف التحضير) بالأسفل عند وصول طلاب جدد.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.amberAccent, fontSize: 13, fontWeight: FontWeight.bold),
-                  ),
-                )
-              else ...[
-                const Text(
-                  'الكود المتغيّر كل 10 ثوانٍ (للطلاب):',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                ),
+              if (!_isPaused) ...[
+                Text(AppPrefs.tr('الكود المتغيّر كل 10 ثوانٍ (للطلاب):', '10s Rolling PIN (For Students):'), style: const TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 6),
-                Text(
-                  _activePin,
-                  style: TextStyle(
-                    fontSize: 42,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 12,
-                    color: accent,
-                  ),
-                ),
+                Text(_activePin, style: TextStyle(fontSize: 42, fontWeight: FontWeight.w900, letterSpacing: 12, color: accent)),
                 const SizedBox(height: 6),
-                LinearProgressIndicator(
-                  value: _pinSecondsLeft / 10.0,
-                  backgroundColor: Colors.white12,
-                  color: accent,
-                ),
+                LinearProgressIndicator(value: _pinSecondsLeft / 10.0, backgroundColor: Colors.white12, color: accent),
                 const SizedBox(height: 4),
-                Text('يتجدد الكود خلال $_pinSecondsLeft ثانية', style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                Text('${AppPrefs.tr('يتجدد الكود خلال', 'Refreshes in')} $_pinSecondsLeft s', style: const TextStyle(color: Colors.white60, fontSize: 11)),
               ],
               const SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(
                     child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _isPaused ? Colors.green : Colors.amber,
-                        foregroundColor: Colors.black,
-                      ),
+                      style: ElevatedButton.styleFrom(backgroundColor: _isPaused ? Colors.green : Colors.amber, foregroundColor: Colors.black),
                       icon: Icon(_isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded),
-                      label: Text(
-                        _isPaused ? 'استئناف التحضير' : 'إيقاف مؤقت',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
+                      label: Text(_isPaused ? AppPrefs.tr('استئناف', 'Resume') : AppPrefs.tr('إيقاف مؤقت', 'Pause'), style: const TextStyle(fontWeight: FontWeight.bold)),
                       onPressed: _togglePauseResume,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.redAccent,
-                        foregroundColor: Colors.white,
-                      ),
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, foregroundColor: Colors.white),
                       icon: const Icon(Icons.stop_circle_rounded),
-                      label: const Text('إنهاء واعتماد', style: TextStyle(fontWeight: FontWeight.bold)),
+                      label: Text(AppPrefs.tr('إنهاء واعتماد', 'Finish & Approve'), style: const TextStyle(fontWeight: FontWeight.bold)),
                       onPressed: _finishSession,
                     ),
                   ),
@@ -1399,38 +1315,26 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('الحاضرون الموحدون (${presentList.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            Text('${AppPrefs.tr('الحاضرون الموحدون', 'Present Students')} (${presentList.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white),
               icon: _isUploading
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.cloud_upload_rounded, size: 18),
-              label: const Text('مزامنة الكشف الموحد'),
+              label: Text(AppPrefs.tr('مزامنة الكشف', 'Sync Roster')),
               onPressed: () => _syncAllRecordsToCloud(silent: false),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        if (presentList.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(
-              child: Text(
-                'سيظهر هنا تلقائياً كل طالب يُحضَّر عبر الرادار أو الكود أو ماسح QR لدى أي مشرف في القاعة.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey),
+        ...presentList.map((st) => Card(
+              color: cardBg,
+              child: ListTile(
+                leading: const CircleAvatar(backgroundColor: Colors.green, child: Icon(Icons.check, color: Colors.white)),
+                title: Text(st['full_name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${AppPrefs.tr('رقم القيد:', 'ID:')} ${st['student_id']} • ${st['method']}'),
               ),
-            ),
-          )
-        else
-          ...presentList.map((st) => Card(
-                color: cardBg,
-                child: ListTile(
-                  leading: const CircleAvatar(backgroundColor: Colors.green, child: Icon(Icons.check, color: Colors.white)),
-                  title: Text(st['full_name'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('رقم القيد: ${st['student_id']} • ${st['method']}'),
-                ),
-              )),
+            )),
       ],
     );
   }
@@ -1443,9 +1347,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
           padding: const EdgeInsets.all(12),
           color: accent.withOpacity(0.14),
           child: Text(
-            _isPaused
-                ? '⏸️ التحضير متوقف مؤقتاً — اضغط استئناف من تبويب الرادار لمسح الأكواد'
-                : '📷 وجّه الكاميرا نحو بطاقة QR الخاصة بالطالب لتسجيل حضوره فوراً في الكشف الموحد',
+            AppPrefs.tr('📷 وجّه الكاميرا نحو بطاقة QR الخاصة بالطالب لتسجيل حضوره فوراً', '📷 Point camera at student QR badge to check in instantly'),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
           ),
@@ -1479,94 +1381,68 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
             controller: _rosterSearchCtrl,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: 'بحث باسم الطالب أو رقم القيد...',
+              hintText: AppPrefs.tr('بحث باسم الطالب أو رقم القيد...', 'Search student name or ID...'),
               prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _rosterSearchCtrl.text.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear_rounded),
-                      onPressed: () {
-                        _rosterSearchCtrl.clear();
-                        setState(() {});
-                      },
-                    )
-                  : null,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               isDense: true,
             ),
           ),
         ),
         Expanded(
-          child: filtered.isEmpty
-              ? const Center(child: Text('لا توجد نتائج مطابقة في كشف الشطر'))
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  itemCount: filtered.length,
-                  itemBuilder: (_, i) {
-                    final st = filtered[i];
-                    final sid = st['student_id']!;
-                    final name = st['full_name']!;
-                    final status = _sessionRecords[sid]?['status'] ?? 'absent';
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            itemCount: filtered.length,
+            itemBuilder: (_, i) {
+              final st = filtered[i];
+              final sid = st['student_id']!;
+              final name = st['full_name']!;
+              final status = _sessionRecords[sid]?['status'] ?? 'absent';
 
-                    return Card(
-                      color: cardBg,
-                      margin: const EdgeInsets.only(bottom: 6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        child: Row(
+              return Card(
+                color: cardBg,
+                margin: const EdgeInsets.only(bottom: 6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                  Text('رقم القيد: $sid', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                                ],
-                              ),
-                            ),
-                            _statusPillBtn(
-                              label: '✅',
-                              tooltip: 'محضر',
-                              active: status == 'present',
-                              activeColor: Colors.green,
-                              onTap: () => _recordStudentStatus(
-                                studentId: sid,
-                                fullName: name,
-                                status: 'present',
-                                method: 'رصد يدوي من الكشف',
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            _statusPillBtn(
-                              label: '❌',
-                              tooltip: 'مغيب',
-                              active: status == 'absent',
-                              activeColor: Colors.redAccent,
-                              onTap: () => _recordStudentStatus(
-                                studentId: sid,
-                                fullName: name,
-                                status: 'absent',
-                                method: 'رصد غياب',
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            _statusPillBtn(
-                              label: '🟡',
-                              tooltip: 'غائب بعذر',
-                              active: status == 'excused',
-                              activeColor: Colors.amber.shade700,
-                              onTap: () => _recordStudentStatus(
-                                studentId: sid,
-                                fullName: name,
-                                status: 'excused',
-                                method: 'غائب بعذر معتمد',
-                              ),
-                            ),
+                            Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                            Text('${AppPrefs.tr('رقم القيد:', 'ID:')} $sid', style: const TextStyle(fontSize: 11, color: Colors.grey)),
                           ],
                         ),
                       ),
-                    );
-                  },
+                      _statusPillBtn(
+                        label: '✅',
+                        tooltip: AppPrefs.tr('محضر', 'Present'),
+                        active: status == 'present',
+                        activeColor: Colors.green,
+                        onTap: () => _recordStudentStatus(studentId: sid, fullName: name, status: 'present', method: 'رصد يدوي'),
+                      ),
+                      const SizedBox(width: 4),
+                      _statusPillBtn(
+                        label: '❌',
+                        tooltip: AppPrefs.tr('مغيب', 'Absent'),
+                        active: status == 'absent',
+                        activeColor: Colors.redAccent,
+                        onTap: () => _recordStudentStatus(studentId: sid, fullName: name, status: 'absent', method: 'رصد غياب'),
+                      ),
+                      const SizedBox(width: 4),
+                      _statusPillBtn(
+                        label: '🟡',
+                        tooltip: AppPrefs.tr('غائب بعذر', 'Excused'),
+                        active: status == 'excused',
+                        activeColor: Colors.amber.shade700,
+                        onTap: () => _recordStudentStatus(studentId: sid, fullName: name, status: 'excused', method: 'غائب بعذر'),
+                      ),
+                    ],
+                  ),
                 ),
+              );
+            },
+          ),
         ),
       ],
     );
@@ -1618,36 +1494,20 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('📊 إحصائيات التحضير الختامية', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green)),
-                Chip(label: Text('نسبة الحضور: $pct%', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                Text(AppPrefs.tr('📊 إحصائيات التحضير الختامية', '📊 Final Attendance Summary'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.green)),
+                Chip(label: Text('$pct%', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
               ],
             ),
             Text(_fullSessionLabel, style: const TextStyle(fontSize: 12, color: Colors.grey)),
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _statBox('الحاضرون ✅', '$present', Colors.green)),
+                Expanded(child: _statBox(AppPrefs.tr('الحاضرون ✅', 'Present ✅'), '$present', Colors.green)),
                 const SizedBox(width: 8),
-                Expanded(child: _statBox('المتغيبون ❌', '$absent', Colors.redAccent)),
+                Expanded(child: _statBox(AppPrefs.tr('المتغيبون ❌', 'Absent ❌'), '$absent', Colors.redAccent)),
                 const SizedBox(width: 8),
-                Expanded(child: _statBox('بعذر 🟡', '$excused', Colors.amber.shade700)),
+                Expanded(child: _statBox(AppPrefs.tr('بعذر 🟡', 'Excused 🟡'), '$excused', Colors.amber.shade700)),
               ],
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.copy_rounded, size: 18),
-                label: const Text('نسخ ملخص الإحصائيات'),
-                onPressed: () {
-                  final summary =
-                      '📊 إحصائيات التحضير\nالمقرر: $_fullSessionLabel\n✅ الحاضرون: $present\n❌ المتغيبون: $absent\n🟡 غائبون بعذر: $excused\nالإجمالي: $total ($pct%)';
-                  Clipboard.setData(ClipboardData(text: summary));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تم نسخ ملخص الإحصائيات ✓')),
-                  );
-                },
-              ),
             ),
           ],
         ),
@@ -1792,7 +1652,6 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
     try {
       final grp = _lectureType == 'عملي' ? _selectedGroup : 'الكل';
 
-      // 1. البحث عن الجلسة النشطة المفتوحة حالياً من قبل المشرف/المندوب لهذه المادة
       final sessList = await Supabase.instance.client
           .from('attendance_sessions')
           .select()
@@ -1808,7 +1667,6 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
         latestSess = Map<String, dynamic>.from(sessList.first);
       }
 
-      // 2. التحقق هل تم تحضير الطالب في الجلسة النشطة أو في أحدث محاضرة مسجلة له في هذا المقرر
       Map<String, dynamic>? matchedRec;
       if (latestSess != null && (latestSess['session_code'] ?? '').toString().isNotEmpty) {
         final rec = await Supabase.instance.client
@@ -1863,7 +1721,6 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
     String matchedSession = '';
     String matchedLecNum = '';
 
-    // التحقق من الجلسة النشطة المفتوحة حالياً في القاعة
     if (_activeSession != null &&
         _activeSession!['is_active'] == true &&
         (_activeSession!['session_code'] ?? '').toString().isNotEmpty) {
@@ -1931,7 +1788,9 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
 
       if (!mounted) return;
       setState(() => _verifiedRecord = savedRow);
-      HapticFeedback.heavyImpact();
+
+      // تشغيل صوت تأكيد التحضير الأوفلاين
+      unawaited(AppSoundEffects.playAttendanceConfirmed());
       unawaited(NotificationService.showLocalAlert(
         title: '📡 تم تحضيرك عبر الرادار ✓',
         body: 'تم تسجيل حضورك في ($matchedSession) بنجاح.',
@@ -1944,7 +1803,6 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
         ),
       );
     } catch (_) {
-      // حفظ التحضير بالرادار أوفلاين بالكامل داخل القاعة بدون إنترنت
       try {
         final prefs = await SharedPreferences.getInstance();
         final pending = prefs.getStringList('pending_offline_attendance') ?? [];
@@ -1968,7 +1826,9 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
 
         if (!mounted) return;
         setState(() => _verifiedRecord = offlineRow);
-        HapticFeedback.heavyImpact();
+
+        // تشغيل صوت تأكيد التحضير الأوفلاين
+        unawaited(AppSoundEffects.playAttendanceConfirmed());
         unawaited(NotificationService.showLocalAlert(
           title: '📡 تم تحضيرك عبر الرادار (أوفلاين) ✓',
           body: 'تم تسجيل حضورك في ($matchedSession) محلياً وسيتم رفعه تلقائياً عند توفر الشبكة.',
@@ -2062,15 +1922,14 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
     if (_sessionPausedByAdmin) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('⏸️ التحضير متوقف مؤقتاً من قِبل المندوب حالياً.'),
+        SnackBar(
+          content: Text(AppPrefs.tr('⏸️ التحضير متوقف مؤقتاً من قِبل المندوب حالياً.', '⏸️ Attendance paused by admin.')),
           backgroundColor: Colors.amber,
         ),
       );
       return;
     }
 
-    // تحديد الجلسة ورقم المحاضرة تلقائياً من الجلسة النشطة للمشرف أو مطابقة الكود
     String matchedSession = '';
     String matchedLecNum = '';
 
@@ -2082,7 +1941,6 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
       }
     }
 
-    // في حال عدم توفر إنترنت لجلب الجلسة النشطة، نطابق الكود تلقائياً مع أرقام المحاضرات (1..30)
     if (matchedSession.isEmpty) {
       for (int i = 1; i <= 30; i++) {
         final candidate = _buildSessionLabelForLec('$i');
@@ -2098,7 +1956,7 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(AppPrefs.tr('الكود غير صحيح أو انتهت مدته (تأكد من المقرر ونوع المحاضرة)', 'Invalid or expired PIN')),
+          content: Text(AppPrefs.tr('الكود غير صحيح أو انتهت مدته', 'Invalid or expired PIN')),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -2142,13 +2000,14 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
             .single();
       }
 
-      // تحديث الذاكرة المحلية لسجل حضور الطالب ليظهر فوراً في "سجل حضوري"
       final prefs = await SharedPreferences.getInstance();
       final cachedList = jsonDecode(prefs.getString('cache_my_attendance') ?? '[]') as List<dynamic>;
       cachedList.removeWhere((e) => (e['session_code'] ?? '') == matchedSession);
       cachedList.insert(0, savedRow);
       await prefs.setString('cache_my_attendance', jsonEncode(cachedList));
 
+      // تشغيل صوت تأكيد التحضير الأوفلاين
+      unawaited(AppSoundEffects.playAttendanceConfirmed());
       unawaited(NotificationService.showLocalAlert(
         title: '✅ تم تأكيد حضورك بالكود',
         body: 'تم تسجيل حضورك في ($matchedSession) بنجاح.',
@@ -2185,6 +2044,8 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
       cachedList.insert(0, offlineRow);
       await prefs.setString('cache_my_attendance', jsonEncode(cachedList));
 
+      // تشغيل صوت تأكيد التحضير الأوفلاين
+      unawaited(AppSoundEffects.playAttendanceConfirmed());
       unawaited(NotificationService.showLocalAlert(
         title: '✅ تم تأكيد حضورك بالكود (أوفلاين)',
         body: 'تم حفظ حضورك في ($matchedSession) محلياً.',
@@ -2203,117 +2064,75 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
     final accent = Theme.of(context).colorScheme.primary;
     final lecNumDisplay = _detectedLectureNum;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.radar_rounded, color: accent, size: 28),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    AppPrefs.tr('أداة التحضير الموحدة (الرادار + الكود + QR)', 'Unified Attendance (Radar + PIN + QR)'),
-                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'تحديث حالة التحضير',
-                  icon: const Icon(Icons.refresh_rounded),
-                  onPressed: _checkVerifiedAttendanceStatus,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: accent.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: accent.withOpacity(0.35)),
-              ),
-              child: Row(
+    return Directionality(
+      textDirection: AppPrefs.textDirection,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: QrImageView(
-                      data: jsonEncode({'id': widget.studentId, 'name': widget.studentName}),
-                      version: QrVersions.auto,
-                      size: 86.0,
-                      backgroundColor: Colors.white,
+                  Icon(Icons.radar_rounded, color: accent, size: 28),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      AppPrefs.tr('أداة التحضير الموحدة (الرادار + الكود + QR)', 'Unified Attendance (Radar + PIN + QR)'),
+                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          AppPrefs.tr('بطاقة التحضير الذكية (QR)', 'Smart Attendance QR Badge'),
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: accent),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${widget.studentName} (${widget.studentId})',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          AppPrefs.tr(
-                            'أبرز هذا الكود للمندوب لمسحه أو استخدم الرادار والكود بالأسفل (يعمل بدون إنترنت).',
-                            'Show QR to admin or use Radar/PIN below (works offline).',
-                          ),
-                          style: const TextStyle(fontSize: 11, color: Colors.grey, height: 1.35),
-                        ),
-                      ],
-                    ),
+                  IconButton(
+                    tooltip: AppPrefs.tr('تحديث حالة التحضير', 'Refresh Status'),
+                    icon: const Icon(Icons.refresh_rounded),
+                    onPressed: _checkVerifiedAttendanceStatus,
                   ),
                 ],
               ),
-            ),
-            if (_verifiedRecord != null) ...[
               const SizedBox(height: 10),
               Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFF065F46), Color(0xFF047857)]),
+                  color: accent.withOpacity(0.08),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.greenAccent, width: 1.5),
+                  border: Border.all(color: accent.withOpacity(0.35)),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.verified_rounded, color: Colors.greenAccent, size: 34),
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: QrImageView(
+                        data: jsonEncode({'id': widget.studentId, 'name': widget.studentName}),
+                        version: QrVersions.auto,
+                        size: 86.0,
+                        backgroundColor: Colors.white,
+                      ),
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _verifiedRecord!['status'] == 'excused'
-                                ? 'تم اعتماد عذرك الرسمي 🟡'
-                                : 'تم تحضيرك بنجاح وموثّق ✓',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                            AppPrefs.tr('بطاقة التحضير الذكية (QR)', 'Smart Attendance QR Badge'),
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: accent),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 4),
                           Text(
-                            'المقرر: ${_verifiedRecord!['session_code'] ?? _computedSessionLabel}',
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                            '${widget.studentName} (${widget.studentId})',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                           ),
-                          if (lecNumDisplay.isNotEmpty)
-                            Text(
-                              'رقم المحاضرة المعتمد: محاضرة رقم ($lecNumDisplay)',
-                              style: const TextStyle(color: Colors.amberAccent, fontSize: 12, fontWeight: FontWeight.bold),
+                          const SizedBox(height: 4),
+                          Text(
+                            AppPrefs.tr(
+                              'أبرز هذا الكود للمندوب لمسحه أو استخدم الرادار والكود بالأسفل (يعمل بدون إنترنت).',
+                              'Show QR to admin or use Radar/PIN below (works offline).',
                             ),
-                          Text(
-                            'بواسطة: ${_verifiedRecord!['recorded_by'] ?? 'المندوب'}',
-                            style: const TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                            style: const TextStyle(fontSize: 11, color: Colors.grey, height: 1.35),
                           ),
                         ],
                       ),
@@ -2321,129 +2140,174 @@ class _StudentFastAttendanceSheetState extends State<StudentFastAttendanceSheet>
                   ],
                 ),
               ),
-            ],
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: _broadcasting ? Colors.teal.withOpacity(0.15) : Colors.orange.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: _broadcasting ? Colors.teal : Colors.orange),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _broadcasting ? Icons.bluetooth_connected_rounded : Icons.bluetooth_disabled_rounded,
-                    color: _broadcasting ? Colors.teal : Colors.orange,
+              if (_verifiedRecord != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [Color(0xFF065F46), Color(0xFF047857)]),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.greenAccent, width: 1.5),
                   ),
-                  const SizedBox(width: 10),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.verified_rounded, color: Colors.greenAccent, size: 34),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _verifiedRecord!['status'] == 'excused'
+                                  ? AppPrefs.tr('تم اعتماد عذرك الرسمي 🟡', 'Official Excuse Approved 🟡')
+                                  : AppPrefs.tr('تم تحضيرك بنجاح وموثّق ✓', 'Verified Attendance Recorded ✓'),
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${AppPrefs.tr('المقرر:', 'Course:')} ${_verifiedRecord!['session_code'] ?? _computedSessionLabel}',
+                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            if (lecNumDisplay.isNotEmpty)
+                              Text(
+                                '${AppPrefs.tr('رقم المحاضرة المعتمد:', 'Lecture #')} ($lecNumDisplay)',
+                                style: const TextStyle(color: Colors.amberAccent, fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                            Text(
+                              '${AppPrefs.tr('بواسطة:', 'By:')} ${_verifiedRecord!['recorded_by'] ?? AppPrefs.tr('المندوب', 'Admin')}',
+                              style: const TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: _broadcasting ? Colors.teal.withOpacity(0.15) : Colors.orange.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _broadcasting ? Colors.teal : Colors.orange),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _broadcasting ? Icons.bluetooth_connected_rounded : Icons.bluetooth_disabled_rounded,
+                      color: _broadcasting ? Colors.teal : Colors.orange,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _radarNearby
+                            ? AppPrefs.tr('تم التقاط رادار المندوب داخل القاعة ✓', 'Class Radar detected ✓')
+                            : (_broadcasting
+                                ? AppPrefs.tr('إشارتك نشطة الآن بالبلوتوث، سيظهر اسمك في رادار المندوب تلقائياً.', 'Bluetooth presence active; auto-detecting in hall.')
+                                : AppPrefs.tr('شغّل زر البلوتوث في هاتفك للالتقاط التلقائي، أو أدخل الكود الرباعي بالأسفل.', 'Enable Bluetooth for auto-detection or enter 4-digit PIN below.')),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _selectedCourseCode,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: AppPrefs.tr('كود واسم المقرر', 'Course Code'),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                items: CourseCatalog.courses
+                    .map((c) => DropdownMenuItem(
+                          value: c.code,
+                          child: Text(c.displayLabel(_lectureType), overflow: TextOverflow.ellipsis),
+                        ))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _selectedCourseCode = v);
+                    _checkVerifiedAttendanceStatus();
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
                   Expanded(
-                    child: Text(
-                      _radarNearby
-                          ? 'تم التقاط رادار المندوب داخل القاعة ✓ (أنت ظاهر في القائمة الآن)'
-                          : (_broadcasting
-                              ? 'إشارتك نشطة الآن بالبلوتوث، سيظهر اسمك في رادار المندوب تلقائياً.'
-                              : 'شغّل زر البلوتوث في هاتفك للالتقاط التلقائي، أو أدخل الكود الرباعي بالأسفل.'),
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    child: ChoiceChip(
+                      label: Center(child: Text(AppPrefs.tr('نظري', 'Theory'))),
+                      selected: _lectureType == 'نظري',
+                      onSelected: (_) {
+                        setState(() => _lectureType = 'نظري');
+                        _checkVerifiedAttendanceStatus();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ChoiceChip(
+                      label: Center(child: Text(AppPrefs.tr('عملي', 'Lab'))),
+                      selected: _lectureType == 'عملي',
+                      onSelected: (_) {
+                        setState(() => _lectureType = 'عملي');
+                        _checkVerifiedAttendanceStatus();
+                      },
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: _selectedCourseCode,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: AppPrefs.tr('كود واسم المقرر', 'Course Code'),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              items: CourseCatalog.courses
-                  .map((c) => DropdownMenuItem(
-                        value: c.code,
-                        child: Text(c.displayLabel(_lectureType), overflow: TextOverflow.ellipsis),
-                      ))
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) {
-                  setState(() => _selectedCourseCode = v);
-                  _checkVerifiedAttendanceStatus();
-                }
-              },
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: ChoiceChip(
-                    label: const Center(child: Text('نظري')),
-                    selected: _lectureType == 'نظري',
-                    onSelected: (_) {
-                      setState(() => _lectureType = 'نظري');
-                      _checkVerifiedAttendanceStatus();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ChoiceChip(
-                    label: const Center(child: Text('عملي')),
-                    selected: _lectureType == 'عملي',
-                    onSelected: (_) {
-                      setState(() => _lectureType = 'عملي');
-                      _checkVerifiedAttendanceStatus();
-                    },
-                  ),
+              if (_lectureType == 'عملي') ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: _practicalGroups.map((grp) {
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: ChoiceChip(
+                          label: Center(child: Text(grp, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold))),
+                          selected: _selectedGroup == grp,
+                          onSelected: (_) {
+                            setState(() => _selectedGroup = grp);
+                            _checkVerifiedAttendanceStatus();
+                          },
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
               ],
-            ),
-            if (_lectureType == 'عملي') ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: _pinCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 10),
+                decoration: InputDecoration(
+                  hintText: '••••',
+                  labelText: AppPrefs.tr('الكود المتغيّر (4 أرقام)', '4-Digit Rolling PIN'),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
               const SizedBox(height: 8),
-              Row(
-                children: _practicalGroups.map((grp) {
-                  return Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: ChoiceChip(
-                        label: Center(child: Text(grp, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold))),
-                        selected: _selectedGroup == grp,
-                        onSelected: (_) {
-                          setState(() => _selectedGroup = grp);
-                          _checkVerifiedAttendanceStatus();
-                        },
-                      ),
-                    ),
-                  );
-                }).toList(),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.black),
+                  icon: _submitting
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.check_circle_rounded),
+                  label: Text(AppPrefs.tr('تأكيد الحضور بالكود', 'Confirm Attendance'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  onPressed: _submitting ? null : _submitPinAttendance,
+                ),
               ),
             ],
-            const SizedBox(height: 10),
-            TextField(
-              controller: _pinCtrl,
-              keyboardType: TextInputType.number,
-              maxLength: 4,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 10),
-              decoration: InputDecoration(
-                hintText: '••••',
-                labelText: AppPrefs.tr('الكود المتغيّر (4 أرقام)', '4-Digit Rolling PIN'),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.black),
-                icon: _submitting
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.check_circle_rounded),
-                label: Text(AppPrefs.tr('تأكيد الحضور بالكود', 'Confirm Attendance'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                onPressed: _submitting ? null : _submitPinAttendance,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -2555,94 +2419,97 @@ class _OfflineBluetoothChatScreenState extends State<OfflineBluetoothChatScreen>
     final cardBg = Theme.of(context).cardColor;
     final accent = Theme.of(context).colorScheme.primary;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Directionality(
+      textDirection: AppPrefs.textDirection,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(AppPrefs.tr('دردشة القاعة بالبلوتوث (بدون إنترنت)', 'Offline Bluetooth Hall Chat'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              Text(
+                _isScanning ? AppPrefs.tr('متصل بالرادار المحيط 📡', 'Radar Connected 📡') : AppPrefs.tr('شغّل زر البلوتوث في هاتفك للاتصال', 'Enable Bluetooth to connect'),
+                style: TextStyle(fontSize: 11, color: _isScanning ? Colors.greenAccent : Colors.orange),
+              ),
+            ],
+          ),
+        ),
+        body: Column(
           children: [
-            const Text('دردشة القاعة بالبلوتوث (بدون إنترنت)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-            Text(
-              _isScanning ? 'متصل بالرادار المحيط 📡' : 'شغّل زر البلوتوث في هاتفك للاتصال',
-              style: TextStyle(fontSize: 11, color: _isScanning ? Colors.greenAccent : Colors.orange),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: Colors.teal.withOpacity(0.15),
+              child: Text(
+                AppPrefs.tr('💡 يعمل هذا الوضع بدون إنترنت بين الطلاب داخل القاعة عبر موجات البلوتوث.', '💡 Works 100% offline inside the hall via Bluetooth.'),
+                style: const TextStyle(fontSize: 11, color: Colors.tealAccent),
+              ),
+            ),
+            Expanded(
+              child: _bleMessages.isEmpty
+                  ? Center(
+                      child: Text(
+                        AppPrefs.tr('لا توجد رسائل بلوتوث محيطة بعد.\nاكتب رسالة قصيرة وسيستلمها زملاؤك في القاعة فوراً.', 'No nearby messages yet.'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.grey),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: _bleMessages.length,
+                      itemBuilder: (_, i) {
+                        final m = _bleMessages[i];
+                        final isMe = m['isMe'] == 'true';
+                        return Align(
+                          alignment: isMe ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: isMe ? const Color(0xFF005C4B) : cardBg,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (!isMe)
+                                  Text(m['sender'] ?? '', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: accent)),
+                                Text(m['body'] ?? '', style: TextStyle(color: isMe ? Colors.white : null)),
+                                const SizedBox(height: 2),
+                                Text(m['time'] ?? '', style: const TextStyle(fontSize: 9, color: Colors.white60)),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(8),
+              color: cardBg,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _msgCtrl,
+                      maxLength: 14,
+                      decoration: InputDecoration(
+                        counterText: '',
+                        hintText: AppPrefs.tr('رسالة قصيرة (حتى 14 حرف)...', 'Short message (up to 14 chars)...'),
+                        border: InputBorder.none,
+                      ),
+                      onSubmitted: (_) => _broadcastBleMessage(),
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.bluetooth_audio_rounded, color: accent),
+                    onPressed: _broadcastBleMessage,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
-      ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            color: Colors.teal.withOpacity(0.15),
-            child: const Text(
-              '💡 يعمل هذا الوضع بدون إنترنت بين الطلاب داخل القاعة عبر موجات البلوتوث.',
-              style: TextStyle(fontSize: 11, color: Colors.tealAccent),
-            ),
-          ),
-          Expanded(
-            child: _bleMessages.isEmpty
-                ? const Center(
-                    child: Text(
-                      'لا توجد رسائل بلوتوث محيطة بعد.\nاكتب رسالة قصيرة وسيستلمها زملاؤك في القاعة فوراً.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: _bleMessages.length,
-                    itemBuilder: (_, i) {
-                      final m = _bleMessages[i];
-                      final isMe = m['isMe'] == 'true';
-                      return Align(
-                        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: isMe ? const Color(0xFF005C4B) : cardBg,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (!isMe)
-                                Text(m['sender'] ?? '', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: accent)),
-                              Text(m['body'] ?? '', style: TextStyle(color: isMe ? Colors.white : null)),
-                              const SizedBox(height: 2),
-                              Text(m['time'] ?? '', style: const TextStyle(fontSize: 9, color: Colors.white60)),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(8),
-            color: cardBg,
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _msgCtrl,
-                    maxLength: 14,
-                    decoration: const InputDecoration(
-                      counterText: '',
-                      hintText: 'رسالة قصيرة (حتى 14 حرف)...',
-                      border: InputBorder.none,
-                    ),
-                    onSubmitted: (_) => _broadcastBleMessage(),
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(Icons.bluetooth_audio_rounded, color: accent),
-                  onPressed: _broadcastBleMessage,
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -38,8 +41,8 @@ class AppPrefs {
   static bool quizHaptics = true;
   static bool dataSaver = false;
 
-  static String notificationSound = 'default';
-  static String notificationSoundName = 'نغمة النظام الافتراضية';
+  static String notificationSound = 'unified_default';
+  static String notificationSoundName = 'نغمة التطبيق الموحدة';
   static bool vibrationEnabled = true;
   static bool notifyAll = true;
   static bool notifyAcademic = true;
@@ -56,6 +59,8 @@ class AppPrefs {
 
   static bool get isEnglish => localeNotifier.value.languageCode == 'en';
   static bool get isDark => themePreset == 'dark';
+  static TextDirection get textDirection =>
+      isEnglish ? TextDirection.ltr : TextDirection.rtl;
   static bool get hasActiveWallpaper =>
       wallpaperType != 'none' && wallpaperValue.trim().isNotEmpty;
 
@@ -71,7 +76,8 @@ class AppPrefs {
     localeNotifier.value = Locale(lang);
 
     themePreset = prefs.getString('theme_preset') ?? 'light';
-    themeNotifier.value = themePreset == 'dark' ? ThemeMode.dark : ThemeMode.light;
+    themeNotifier.value =
+        themePreset == 'dark' ? ThemeMode.dark : ThemeMode.light;
 
     wallpaperType = prefs.getString('wallpaper_type') ?? 'none';
     wallpaperValue = prefs.getString('wallpaper_value') ?? '';
@@ -91,9 +97,10 @@ class AppPrefs {
     quizHaptics = prefs.getBool('quiz_haptics') ?? true;
     dataSaver = prefs.getBool('data_saver') ?? false;
 
-    notificationSound = prefs.getString('notification_sound') ?? 'default';
+    notificationSound =
+        prefs.getString('notification_sound') ?? 'unified_default';
     notificationSoundName =
-        prefs.getString('notification_sound_name') ?? 'نغمة النظام الافتراضية';
+        prefs.getString('notification_sound_name') ?? 'نغمة التطبيق الموحدة';
     vibrationEnabled = prefs.getBool('vibration_enabled') ?? true;
     notifyAll = prefs.getBool('notify_all') ?? true;
     notifyAcademic = prefs.getBool('notify_academic') ?? true;
@@ -252,7 +259,9 @@ class AppPrefs {
   }
 
   static List<dynamic> applySubjectOrder(List<dynamic> rawSubjects) {
-    if (subjectOrder.isEmpty || rawSubjects.isEmpty) return List.from(rawSubjects);
+    if (subjectOrder.isEmpty || rawSubjects.isEmpty) {
+      return List.from(rawSubjects);
+    }
     final list = List<dynamic>.from(rawSubjects);
     list.sort((a, b) {
       final idA = (a['id'] ?? '').toString();
@@ -274,7 +283,8 @@ class AppPrefs {
     _notify();
   }
 
-  static Future<void> setNotificationSound(String soundKey, String soundName) async {
+  static Future<void> setNotificationSound(
+      String soundKey, String soundName) async {
     notificationSound = soundKey;
     notificationSoundName = soundName;
     final prefs = await SharedPreferences.getInstance();
@@ -356,6 +366,39 @@ class AppPrefs {
     );
   }
 
+  /// Distinct icon and accent color per pharmacy subject
+  static ({IconData icon, Color color}) subjectVisuals(String subjectName) {
+    final name = subjectName.toLowerCase();
+    if (name.contains('انجليز') || name.contains('إنجليز') || name.contains('english')) {
+      return (icon: Icons.translate_rounded, color: const Color(0xFF1E88E5));
+    }
+    if (name.contains('عرب') || name.contains('arabic')) {
+      return (icon: Icons.edit_note_rounded, color: const Color(0xFF00897B));
+    }
+    if (name.contains('حساب') || name.contains('رياض') || name.contains('calc')) {
+      return (icon: Icons.calculate_rounded, color: const Color(0xFF8E24AA));
+    }
+    if (name.contains('حاسوب') || name.contains('كمبيوتر') || name.contains('computer')) {
+      return (icon: Icons.computer_rounded, color: const Color(0xFF3949AB));
+    }
+    if (name.contains('فيزيائ') || name.contains('physical')) {
+      return (icon: Icons.science_rounded, color: const Color(0xFFE53935));
+    }
+    if (name.contains('كيمياء') || name.contains('عضو') || name.contains('تحليل') || name.contains('chem')) {
+      return (icon: Icons.biotech_rounded, color: const Color(0xFFD81B60));
+    }
+    if (name.contains('تشريح') || name.contains('فسيولوج') || name.contains('أحياء') || name.contains('احياء') || name.contains('anatomy') || name.contains('physio')) {
+      return (icon: Icons.monitor_heart_rounded, color: const Color(0xFF00ACC1));
+    }
+    if (name.contains('صيدلان') || name.contains('دواء') || name.contains('عقاقير') || name.contains('pharm')) {
+      return (icon: Icons.medication_liquid_rounded, color: const Color(0xFF2E7D32));
+    }
+    if (name.contains('ثقاف') || name.contains('إسلام') || name.contains('اسلام') || name.contains('قرآن')) {
+      return (icon: Icons.auto_stories_rounded, color: const Color(0xFFF57C00));
+    }
+    return (icon: Icons.local_pharmacy_rounded, color: pharmaPrimary);
+  }
+
   static TextTheme applyFontToTextTheme(TextTheme base) {
     String? familyName;
     if (fontFamily.startsWith('custom_')) {
@@ -387,7 +430,7 @@ class AppPrefs {
   static String exportBackupJson() {
     return const JsonEncoder.withIndent('  ').convert({
       'app': 'IQ_Pharmacy39',
-      'version': 2,
+      'version': 3,
       'theme_preset': themePreset,
       'lang_code': localeNotifier.value.languageCode,
       'wallpaper_type': wallpaperType == 'gallery' ? 'none' : wallpaperType,
@@ -436,7 +479,7 @@ class AppPrefs {
       if (map['notification_sound'] != null) {
         await setNotificationSound(
           map['notification_sound'],
-          map['notification_sound_name'] ?? 'نغمة مخصصة',
+          map['notification_sound_name'] ?? 'نغمة التطبيق الموحدة',
         );
       }
       return true;
@@ -455,13 +498,169 @@ class AppPrefs {
     await setSubjectsGrid(false);
     await setSubjectOrder([]);
     await setCardRadius(16.0);
-    await setNotificationSound('default', 'نغمة النظام الافتراضية');
+    await setNotificationSound('unified_default', 'نغمة التطبيق الموحدة');
     await setTogglePref('vibration_enabled', true);
     await setTogglePref('notify_all', true);
     await setTogglePref('notify_academic', true);
     await setTogglePref('notify_private', true);
     await setTogglePref('mute_batch_chat', false);
     await setDhikrInterval(15);
+  }
+}
+
+/// 100% Offline Interactive Sound Effects Engine (Quiz Correct/Wrong & Attendance Check-in)
+class AppSoundEffects {
+  static final AudioPlayer _player = AudioPlayer();
+  static String? _correctPath;
+  static String? _wrongPath;
+  static String? _attendancePath;
+  static bool _initialized = false;
+
+  static Future<void> init() async {
+    if (_initialized) return;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final soundsDir = Directory('${dir.path}/offline_sounds_v16');
+      if (!soundsDir.existsSync()) {
+        soundsDir.createSync(recursive: true);
+      }
+
+      final correctFile = File('${soundsDir.path}/correct_chime.wav');
+      if (!correctFile.existsSync()) {
+        await correctFile.writeAsBytes(
+          _buildToneSequenceWav([
+            (freq: 523.25, durationMs: 95, volume: 0.45), // C5
+            (freq: 659.25, durationMs: 95, volume: 0.50), // E5
+            (freq: 783.99, durationMs: 170, volume: 0.55), // G5
+          ]),
+        );
+      }
+      _correctPath = correctFile.path;
+
+      final wrongFile = File('${soundsDir.path}/wrong_alert.wav');
+      if (!wrongFile.existsSync()) {
+        await wrongFile.writeAsBytes(
+          _buildToneSequenceWav([
+            (freq: 240.0, durationMs: 140, volume: 0.50),
+            (freq: 185.0, durationMs: 210, volume: 0.55),
+          ]),
+        );
+      }
+      _wrongPath = wrongFile.path;
+
+      final attendanceFile = File('${soundsDir.path}/attendance_confirm.wav');
+      if (!attendanceFile.existsSync()) {
+        await attendanceFile.writeAsBytes(
+          _buildToneSequenceWav([
+            (freq: 659.25, durationMs: 110, volume: 0.55), // E5
+            (freq: 987.77, durationMs: 240, volume: 0.65), // B5
+          ]),
+        );
+      }
+      _attendancePath = attendanceFile.path;
+
+      _initialized = true;
+    } catch (_) {}
+  }
+
+  static Future<void> playCorrect() async {
+    try {
+      if (!_initialized) await init();
+      if (AppPrefs.quizHaptics) HapticFeedback.lightImpact();
+      if (_correctPath != null) {
+        await _player.stop();
+        await _player.play(DeviceFileSource(_correctPath!));
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> playWrong() async {
+    try {
+      if (!_initialized) await init();
+      if (AppPrefs.quizHaptics) HapticFeedback.heavyImpact();
+      if (_wrongPath != null) {
+        await _player.stop();
+        await _player.play(DeviceFileSource(_wrongPath!));
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> playAttendanceConfirmed() async {
+    try {
+      if (!_initialized) await init();
+      HapticFeedback.mediumImpact();
+      if (_attendancePath != null) {
+        await _player.stop();
+        await _player.play(DeviceFileSource(_attendancePath!));
+      }
+    } catch (_) {}
+  }
+
+  static Uint8List _buildToneSequenceWav(
+      List<({double freq, int durationMs, double volume})> notes) {
+    const int sampleRate = 22050;
+    final List<int> pcmSamples = [];
+
+    for (final note in notes) {
+      final int totalSamples = (sampleRate * note.durationMs / 1000).round();
+      for (int i = 0; i < totalSamples; i++) {
+        final double t = i / sampleRate;
+        // Smooth fade-in and fade-out envelope to avoid audio clicks
+        double env = 1.0;
+        final int fadeSamples = (sampleRate * 0.012).round();
+        if (i < fadeSamples) {
+          env = i / fadeSamples;
+        } else if (i > totalSamples - fadeSamples) {
+          env = (totalSamples - i) / fadeSamples;
+        }
+        final double wave = math.sin(2 * math.pi * note.freq * t) +
+            0.25 * math.sin(4 * math.pi * note.freq * t);
+        final int sample =
+            (wave * 0.8 * note.volume * env * 32767).round().clamp(-32768, 32767);
+        pcmSamples.add(sample & 0xFF);
+        pcmSamples.add((sample >> 8) & 0xFF);
+      }
+    }
+
+    final int dataSize = pcmSamples.length;
+    final int fileSize = 36 + dataSize;
+    final ByteData header = ByteData(44);
+
+    // RIFF header
+    header.setUint8(0, 0x52); // R
+    header.setUint8(1, 0x49); // I
+    header.setUint8(2, 0x46); // F
+    header.setUint8(3, 0x46); // F
+    header.setUint32(4, fileSize, Endian.little);
+    header.setUint8(8, 0x57); // W
+    header.setUint8(9, 0x41); // A
+    header.setUint8(10, 0x56); // V
+    header.setUint8(11, 0x45); // E
+
+    // fmt chunk
+    header.setUint8(12, 0x66); // f
+    header.setUint8(13, 0x6D); // m
+    header.setUint8(14, 0x74); // t
+    header.setUint8(15, 0x20); // space
+    header.setUint32(16, 16, Endian.little); // PCM chunk size
+    header.setUint16(20, 1, Endian.little); // PCM format
+    header.setUint16(22, 1, Endian.little); // Mono
+    header.setUint32(24, sampleRate, Endian.little);
+    header.setUint32(28, sampleRate * 2, Endian.little); // Byte rate
+    header.setUint16(32, 2, Endian.little); // Block align
+    header.setUint16(34, 16, Endian.little); // Bits per sample
+
+    // data chunk
+    header.setUint8(36, 0x64); // d
+    header.setUint8(37, 0x61); // a
+    header.setUint8(38, 0x74); // t
+    header.setUint8(39, 0x61); // a
+    header.setUint32(40, dataSize, Endian.little);
+
+    final bytes = BytesBuilder();
+    bytes.add(header.buffer.asUint8List());
+    bytes.add(pcmSamples);
+    return bytes.toBytes();
   }
 }
 
@@ -484,7 +683,12 @@ class AppWallpaperScaffold extends StatelessWidget {
         if (AppPrefs.wallpaperType == 'gallery') {
           final file = File(AppPrefs.wallpaperValue);
           if (file.existsSync()) {
-            bgImage = Image.file(file, fit: BoxFit.cover, width: double.infinity, height: double.infinity);
+            bgImage = Image.file(
+              file,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+            );
           }
         } else if (AppPrefs.wallpaperType == 'cloud') {
           bgImage = Image.network(
@@ -507,7 +711,8 @@ class AppWallpaperScaffold extends StatelessWidget {
             bgImage,
             IgnorePointer(
               child: Container(
-                color: (isDark ? Colors.black : Colors.white).withOpacity(dimOpacity),
+                color: (isDark ? Colors.black : Colors.white)
+                    .withOpacity(dimOpacity),
               ),
             ),
             Theme(
