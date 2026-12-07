@@ -162,7 +162,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
-        // قائمة عناصر الإعدادات مع دعم البحث المصغر
         final List<Widget> notificationsGroup = [
           if (_matchesSearch(
             'الإشعارات',
@@ -286,7 +285,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
         ];
 
-        // فصل إعداد تحديث التطبيق كخيار مستقل في القائمة الرئيسية للإعدادات
         final List<Widget> updateAndAboutGroup = [
           if (_matchesSearch(
             'تحديث التطبيق',
@@ -360,7 +358,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             fontWeight: FontWeight.bold, fontSize: 20),
                       ),
                 actions: [
-                  // أيقونة بحث مصغّرة في أعلى الإعدادات
                   IconButton(
                     tooltip: AppPrefs.tr('بحث في الإعدادات', 'Search settings'),
                     icon: Icon(
@@ -384,7 +381,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               body: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
                 children: [
-                  // بطاقة الحساب الجامعي في أعلى الإعدادات (تفتح صفحة مستقلة بسهم رجوع)
                   if (_searchQuery.isEmpty)
                     _samsungGroupCard(context, [
                       ListTile(
@@ -442,16 +438,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ]),
 
-                  // الإشعارات (بعد حذف صفحة الأصوات المستقلة واعتماد النغمة الموحدة)
                   _samsungGroupCard(context, notificationsGroup),
-
-                  // المظهر والقفل والحماية
                   _samsungGroupCard(context, appearanceSecurityGroup),
-
-                  // المزامنة والإدارة العامة
                   _samsungGroupCard(context, syncGeneralGroup),
-
-                  // تحديث التطبيق المستقل وحول التطبيق
                   _samsungGroupCard(context, updateAndAboutGroup),
                 ],
               ),
@@ -479,13 +468,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-/// ----------------------------------------------------------------------------
-/// صفحة «معلومات الحساب الجامعي» المستقلة (v1.6.0):
-/// - تغيير الصورة الشخصية من معرض الهاتف وحفظها
-/// - الصندوق الداخلي المؤطّر باللون الأخضر المزرق الفاتح بكافة البيانات
-/// - تصحيح اتجاه البريد الجامعي (27094070@su.edu.ye) مع علامة التوثيق ✓
-/// - حقل ربط أو تحديث البريد الجامعي وحفظه في قاعدة البيانات
-/// ----------------------------------------------------------------------------
 class _AccountInfoSubPage extends StatefulWidget {
   final String name;
   final String studentId;
@@ -619,7 +601,6 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   children: [
-                    // الصورة الشخصية مع زر الكاميرا/التعديل
                     Stack(
                       alignment: Alignment.bottomRight,
                       children: [
@@ -676,7 +657,6 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                     ),
                     const SizedBox(height: 18),
 
-                    // الصندوق الداخلي المؤطّر باللون الأخضر المزرق الفاتح
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
@@ -837,9 +817,6 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
   }
 }
 
-/// ----------------------------------------------------------------------------
-/// صفحة «الإشعارات» (تتضمن خيار الاهتزاز + نغمة التطبيق الموحدة التلقائية)
-/// ----------------------------------------------------------------------------
 class _NotificationsSubPage extends StatelessWidget {
   const _NotificationsSubPage();
 
@@ -1847,12 +1824,8 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
           ),
           content: Text(
             AppPrefs.tr(
-              'سيتم مسح جميع البيانات الموجودة على التطبيق نهائياً بما في ذلك الملفات والمراجع المحفوظة وكذلك سجل حضورك بالكامل.
-
-هل توافق على المتابعة؟',
-              'All app data including saved files, references, and your attendance log will be permanently erased.
-
-Do you agree to continue?',
+              'سيتم مسح جميع البيانات الموجودة على التطبيق نهائياً بما في ذلك الملفات والمراجع المحفوظة وكذلك سجل حضورك بالكامل.\n\nهل توافق على المتابعة؟',
+              'All app data including saved files, references, and your attendance log will be permanently erased.\n\nDo you agree to continue?',
             ),
             style: const TextStyle(height: 1.5),
           ),
@@ -2213,10 +2186,6 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
   }
 }
 
-/// ----------------------------------------------------------------------------
-/// صفحة «تحديث التطبيق» المستقلة (مفصولة عن حول التطبيق في القائمة الرئيسية للإعدادات)
-/// تتصل بـ Supabase للتحقق من وجود إصدار أحدث وتنزيله وتثبيته مباشرة داخل التطبيق
-/// ----------------------------------------------------------------------------
 class _AppUpdateSubPage extends StatefulWidget {
   const _AppUpdateSubPage();
 
@@ -2472,11 +2441,6 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
   }
 }
 
-/// ----------------------------------------------------------------------------
-/// صفحة «حول التطبيق» (v1.6.0):
-/// - تحتوي على بطاقة معلومات التطبيق والإصدار v1.6.0
-/// - تضم تبويب «دليل الاستخدام والتعليمات» نظيفاً بدون كلمة (PDF) أو أيقونتها
-/// ----------------------------------------------------------------------------
 class _AboutAppSubPage extends StatelessWidget {
   const _AboutAppSubPage();
 
@@ -2533,7 +2497,6 @@ class _AboutAppSubPage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            // تبويب دليل الاستخدام والتعليمات داخل حول التطبيق بدون كلمة (PDF) أو أيقونتها
             Card(
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(22)),
