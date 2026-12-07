@@ -140,7 +140,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
 
     await _loadCachedCollections(prefs);
-    // جدولة تنبيهات المحاضرات والتحضير أوفلاين من النسخة المخزنة محلياً
     await NotificationService.instance.syncScheduleOfflineAlarms(_schedules);
     await _syncCloudDataSilently();
   }
@@ -186,7 +185,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final client = Supabase.instance.client;
       final prefs = await SharedPreferences.getInstance();
 
-      // 1. جلب إعدادات التطبيق الديناميكية من VIP
       try {
         final settingsRows = await client
             .from('app_settings')
@@ -258,7 +256,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       } catch (_) {}
 
-      // 2. جلب المواد، الإعلانات، الجدول، التكاليف، البطاقات المرجعية، والدردشة
       try {
         final subRows = await client.from('subjects').select().order('id');
         final filtered = subRows
@@ -293,7 +290,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         await prefs.setString(
             'cache_schedules_$_studentGender', jsonEncode(filtered));
         if (mounted) setState(() => _schedules = filtered);
-        // تحديث المنبهات المحلية الأوفلاين للمحاضرات والتحضير
         await NotificationService.instance.syncScheduleOfflineAlarms(filtered);
       } catch (_) {}
 
@@ -467,7 +463,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             textDirection: AppPrefs.textDirection,
             child: AppWallpaperScaffold(
               child: Scaffold(
-                // تم إلغاء القائمة الجانبية (Drawer) نهائياً في v1.6.0
                 backgroundColor: AppPrefs.hasActiveWallpaper
                     ? Colors.transparent
                     : (isDark
@@ -515,8 +510,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           ),
                         ],
                       ),
-
-                      // الشريط الجانبي العائم بأيقونات الهاتف فقط (بدون نصوص عريضة تستهلك الشاشة)
                       _buildPhoneEdgeIconsFloatingDock(
                           cardBg, primary, isDark),
                     ],
@@ -574,9 +567,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// الترويسة الصيدلانية المحدثة لـ v1.6.0:
-  /// - شعار التطبيق الرسمي بدون إطار دائري مقصوص يقتطع أطرافه
-  /// - استبدال زر القائمة الجانبية بأيقونة الإعدادات (⚙️) مباشرة
   Widget _buildPharmaTopHeader(Color cardBg, Color primary) {
     final firstName = _studentName.split(' ').first;
     return Padding(
@@ -585,7 +575,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         children: [
           Row(
             children: [
-              // التحية واسم الطالب
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -607,7 +596,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-              // شعار التطبيق الرسمي الواضح بدون إطار دائري يقص أطرافه
               SizedBox(
                 height: 46,
                 width: 56,
@@ -631,7 +619,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
               ),
-              // شارة التاريخ أو المناسبة
               Expanded(
                 child: Align(
                   alignment: AppPrefs.isEnglish
@@ -668,7 +655,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ],
           ),
           const SizedBox(height: 12),
-          // صف الأزرار السريعة: الرادار، المزامنة، الإدارة (للمشرفين)، الإشعارات، والإعدادات (⚙️)
           Row(
             children: [
               _circleActionBtn(
@@ -752,7 +738,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// الشريط الجانبي العائم بأيقونات الهاتف الأنيقة فقط (Edge Panel Icons Only)
   Widget _buildPhoneEdgeIconsFloatingDock(
       Color cardBg, Color primary, bool isDark) {
     final tools = [
@@ -939,7 +924,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// التبويب الأول: الرئيسية (بدون شريط البحث الكبير + أرشيف المواد بجانب تبديل العرض + أيقونات ملونة لكل مادة)
   Widget _buildMainDashboardTab(Color cardBg, Color primary, bool isDark) {
     final orderedSubjects = AppPrefs.applySubjectOrder(_subjects);
 
@@ -954,13 +938,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          // بطاقة التصويت / الإعلان التفاعلي
           if (AppPrefs.showAnnouncements && activeAnnouncements.isNotEmpty) ...[
             _buildPollOrAnnouncementCard(activeAnnouncements.first, primary),
             const SizedBox(height: 14),
           ],
 
-          // البطاقتان المزدوجتان (الجدول + سجل حضوري)
           if (AppPrefs.showQuickCards) ...[
             Row(
               children: [
@@ -992,7 +974,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             const SizedBox(height: 18),
           ],
 
-          // رأس قسم المواد الدراسية + أيقونة أرشيف المستويات + زر التبديل بين القائمة والشبكة
           Row(
             children: [
               Expanded(
@@ -1037,10 +1018,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 10),
                   Text(
                     AppPrefs.tr(
-                      'لا توجد مواد دراسية مضافة لهذا الشطر حالياً.
-اضغط على زر التحديث بالأعلى للمزامنة.',
-                      'No subjects found for this section yet.
-Tap the sync button above to refresh.',
+                      'لا توجد مواد دراسية مضافة لهذا الشطر حالياً.\nاضغط على زر التحديث بالأعلى للمزامنة.',
+                      'No subjects found for this section yet.\nTap the sync button above to refresh.',
                     ),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.grey, height: 1.5),
@@ -1071,7 +1050,6 @@ Tap the sync button above to refresh.',
     );
   }
 
-  /// بطاقة التصويت: تفصل مصفوفة الخيارات مثل ["تأجيل", "تعجيل"] إلى أزرار مستقلة بنسب التصويت
   Widget _buildPollOrAnnouncementCard(Map<String, dynamic> ann, Color primary) {
     final annId = (ann['id'] ?? ann['title']).toString();
     final title = (ann['title'] ?? 'إعلان الدفعة').toString();
@@ -1099,8 +1077,7 @@ Tap the sync button above to refresh.',
         }
       } else {
         options = rawOpts
-            .split('
-')
+            .split('\n')
             .map((e) => e.trim())
             .where((e) => e.isNotEmpty)
             .toList();
@@ -1285,7 +1262,6 @@ Tap the sync button above to refresh.',
     );
   }
 
-  /// بطاقة المادة بأيقونة ولون مميز لكل مادة
   Widget _buildSubjectCard(Map<String, dynamic> sub, Color cardBg, Color primary,
       {required bool isGrid}) {
     final name = AppLocalizer.localizeSubjectName(sub);
@@ -1377,7 +1353,6 @@ Tap the sync button above to refresh.',
     );
   }
 
-  /// التبويب الثاني: الجدول الأسبوعي
   Widget _buildScheduleTab(Color cardBg, Color primary) {
     final currentDayLabel = _weekDays[_selectedScheduleDayIndex];
     final currentDayRawAr = _arabicWeekDaysRaw[_selectedScheduleDayIndex];
@@ -1476,7 +1451,6 @@ Tap the sync button above to refresh.',
     );
   }
 
-  /// التبويب الثالث: التكاليف والواجبات
   Widget _buildAssignmentsTab(Color cardBg, Color primary) {
     if (_assignments.isEmpty) {
       return Center(
@@ -1541,7 +1515,6 @@ Tap the sync button above to refresh.',
     );
   }
 
-  /// التبويب الرابع: الدردشة العامة (تم حذف زر "إرسال استفسار خاص" من أعلاها)
   Widget _buildChatAndAssistantTab(Color cardBg, Color primary) {
     return Column(
       children: [
@@ -1663,9 +1636,6 @@ Tap the sync button above to refresh.',
     );
   }
 
-  /// --------------------------------------------------------------------------
-  /// النوافذ المنبثقة للأدوات وسجل الحضور والأرشيف
-  /// --------------------------------------------------------------------------
   void _showMyAttendanceDetailsSheet(Color cardBg, Color primary) {
     showModalBottomSheet(
       context: context,
@@ -1999,12 +1969,6 @@ Tap the sync button above to refresh.',
   }
 }
 
-/// ----------------------------------------------------------------------------
-/// شاشة «الدعم والأجهزة» المستقلة (مطابقة للتصميم المرجعي في v1.6.0):
-/// 1. بطاقة المساعد الذكي (روبوت الدعم) — للجميع
-/// 2. بطاقة صندوق المحادثات الخاصة والردود — للمشرفين فقط وتختفي تماماً عن الطلاب
-/// 3. قسم فريق الدعم الفني والمطورين والمناديب مع زر «محادثة» — للجميع
-/// ----------------------------------------------------------------------------
 class SupportAndDevicesScreen extends StatefulWidget {
   final String studentId;
   final String studentName;
@@ -2039,7 +2003,6 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
     setState(() => _loading = true);
     try {
       final client = Supabase.instance.client;
-      // جلب فريق الدعم الفني والمطورين والمناديب المضافين من لوحة الإدارة
       final admins = await client
           .from('students')
           .select('student_id, full_name, name, role_title, is_admin, is_vip_admin')
@@ -2047,7 +2010,6 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
       _supportTeam =
           admins.map((e) => Map<String, dynamic>.from(e)).toList();
 
-      // جلب صندوق المحادثات الخاصة والردود للمشرفين فقط
       if (widget.isAdmin) {
         final inquiries = await client
             .from('assistant_inquiries')
@@ -2314,7 +2276,6 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // 1. بطاقة المساعد الذكي (روبوت الدعم) — تظهر للجميع
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -2374,7 +2335,6 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
               ),
             ),
 
-            // 2. بطاقة صندوق المحادثات الخاصة والردود — تظهر للمشرفين فقط وتختفي تماماً عن الطلاب
             if (widget.isAdmin) ...[
               const SizedBox(height: 14),
               Container(
