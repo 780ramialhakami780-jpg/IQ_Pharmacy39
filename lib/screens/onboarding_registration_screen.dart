@@ -23,12 +23,6 @@ class OnboardingRegistrationScreen extends StatefulWidget {
 class _OnboardingRegistrationScreenState
     extends State<OnboardingRegistrationScreen> {
   final PageController _introPageController = PageController();
-  // Steps:
-  // 0: Welcome & Terms + Permissions
-  // 1: University Identity Verification
-  // 2: Profile Card & Uni Email
-  // 3: Standalone Security & App Lock Setup (NEW in v1.6.0)
-  // 4: Quick Setup (Dark Mode, Language, Practical Group)
   int _currentPhaseStep = 0;
   int _introSlideIndex = 0;
 
@@ -43,20 +37,17 @@ class _OnboardingRegistrationScreenState
 
   final TextEditingController _uniEmailPrefixController = TextEditingController();
 
-  // Security Step State
-  String _selectedLockType = 'none'; // 'none' | 'biometric' | 'pin' | 'password'
+  String _selectedLockType = 'none';
   final TextEditingController _customLockSecretController =
       TextEditingController();
   bool _biometricVerified = false;
 
-  // Quick Setup State
   bool _isDarkMode = false;
   String _selectedLanguage = 'ar';
   String _selectedPracticalGroup = 'A';
 
   String _customAboutBio =
-      'بُني هذا التطبيق بجهود متواصلة وساعات طويلة من العمل والحرص ليكون عوناً حقيقياً لكم في مسيرتكم الدراسية في دفعة 39 صيدلة (صناع الدواء)، ولتسهيل الوصول إلى المحاضرات والجداول والتكاليف والتحضير والمراجعة في كل وقت.
-لا تنسونا من الدعاء بارك الله فيكم.';
+      'بُني هذا التطبيق بجهود متواصلة وساعات طويلة من العمل والحرص ليكون عوناً حقيقياً لكم في مسيرتكم الدراسية في دفعة 39 صيدلة (صناع الدواء)، ولتسهيل الوصول إلى المحاضرات والجداول والتكاليف والتحضير والمراجعة في كل وقت.\nلا تنسونا من الدعاء بارك الله فيكم.';
 
   List<Map<String, dynamic>> get _esIntroSlides => [
         {
@@ -338,10 +329,8 @@ class _OnboardingRegistrationScreenState
       setState(() {
         _isVerifying = false;
         _authErrorMessage = AppPrefs.tr(
-          'تعذر الاتصال بالخادم للتحقق من الهوية. تأكد من اتصالك بالإنترنت أو جرّب تبديل الشبكة.
-($e)',
-          'Unable to reach server for verification. Check your internet connection.
-($e)',
+          'تعذر الاتصال بالخادم للتحقق من الهوية. تأكد من اتصالك بالإنترنت أو جرّب تبديل الشبكة.\n($e)',
+          'Unable to reach server for verification. Check your internet connection.\n($e)',
         );
       });
     }
@@ -424,7 +413,6 @@ class _OnboardingRegistrationScreenState
     );
 
     if (isOwner == true) {
-      // Go to Step 3: Standalone Security & App Lock Setup before Quick Setup
       setState(() => _currentPhaseStep = 3);
     } else if (isOwner == false) {
       setState(() {
@@ -1066,7 +1054,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// NEW Step 3: Standalone Security & App Lock Setup Screen (Before Quick Setup)
   Widget _buildSecurityLockSetupStep() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -1265,7 +1252,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// Step 4: Clean Quick Setup Screen (Dark Mode, Language, Practical Group only)
   Widget _buildQuickSetupStep() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
