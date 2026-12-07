@@ -4,7 +4,10 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
 import '../app_prefs.dart';
 
 class NotificationService {
@@ -15,8 +18,15 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
 
   Timer? _dhikrTimer;
+  bool _initialized = false;
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
+
+  static const String _unifiedChannelId = 'sonaa_aldawa_unified_v3';
+  static const String _lectureChannelId = 'sonaa_aldawa_lectures_exact_v3';
+  static const String _attendanceChannelId = 'sonaa_aldawa_attendance_exact_v3';
+  static const String _dhikrChannelId = 'sonaa_aldawa_dhikr_exact_v3';
+  static const String _savedOfflineAlarmsKey = 'sonaa_offline_exact_alarms_v3';
 
   static List<String> customDhikrList = [
     'اذكر الله: سبحان الله وبحمده، سبحان الله العظيم 🌿',
@@ -43,7 +53,10 @@ class NotificationService {
       body: body,
       payload: payload != null
           ? {'raw': payload, if (category != null) 'category': category}
-          : {'route': 'radar_alert', if (category != null) 'category': category},
+          : {
+              'route': 'radar_alert',
+              if (category != null) 'category': category
+            },
     );
   }
 
@@ -69,8 +82,22 @@ class NotificationService {
   }
 
   Future<void> initialize() async {
+    if (_initialized) return;
+
+    // 1. تهيئة المنطقة الزمنية لضمان عمل المنبهات المحلية بدقة حتى عند إغلاق التطبيق
+    tz.initializeTimeZones();
+    try {
+      tz.setLocalLocation(tz.getLocation('Asia/Aden'));
+    } catch (_) {
+      tz.setLocalLocation(tz.UTC);
+    }
+
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const iosInit = DarwinInitializationSettings();
+    const iosInit = DarwinInitializationSettings(
+      requestAlertPermission: true,
+      requestBadgePermission: true,
+      requestSoundPermission: true,
+    );
     const initSettings = InitializationSettings(
       android: androidInit,
       iOS: iosInit,
@@ -85,6 +112,60 @@ class NotificationService {
       },
     );
 
+    // 2. إنشاء قنوات الإشعارات عالية الأولوية وطلب أذونات المنبهات الدقيقة في الخلفية
+    final androidPlugin = _localPlugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (androidPlugin != null) {
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _unifiedChannelId,
+          'إشعارات صناع الدواء',
+          description: 'إشعارات الدفعة والإعلانات والرسائل بنغمة موحدة',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+        ),
+      );
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _lectureChannelId,
+          'تذكير وبدء المحاضرات (أوفلاين)',
+          description: 'تنبيهات المحاضرات والتذكير المسبق حتى والتطبيق مغلق',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+        ),
+      );
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _attendanceChannelId,
+          'بدء وقت التحضير (أوفلاين)',
+          description: 'تنبيهات فتح التحضير للمحاضرات حتى والتطبيق مغلق',
+          importance: Importance.max,
+          playSound: true,
+          enableVibration: true,
+        ),
+      );
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _dhikrChannelId,
+          'الأذكار والتذكير الدوري (أوفلاين)',
+          description: 'تنبيهات الأذكار الدورية حتى والتطبيق مغلق',
+          importance: Importance.high,
+          playSound: true,
+          enableVibration: true,
+        ),
+      );
+
+      await androidPlugin.requestNotificationsPermission();
+      await androidPlugin.requestExactAlarmsPermission();
+    }
+
+    _initialized = true;
+
+    // 3. إعادة تفعيل جميع المنبهات المحلية المحفوظة في نظام أندرويد
+    await _restorePersistedOfflineAlarms();
+
     final launchDetails =
         await _localPlugin.getNotificationAppLaunchDetails();
     if (launchDetails?.didNotificationLaunchApp == true &&
@@ -96,24 +177,168 @@ class NotificationService {
     }
   }
 
+  /// جدولة إشعار محلي دقيق يعمل في الخلفية حتى لو تم إغلاق التطبيق نهائياً أو إزالته من التطبيقات المفتوحة مؤخراً
+  Future<void> scheduleExactOfflineNotification({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime scheduledTime,
+    required String channelId,
+    required String channelName,
+    Map<String, dynamic> payload = const {},
+    bool persist = true,
+  }) async {
+    if (!AppPrefs.notifyAll) return;
+    if (!_initialized) await initialize();
+    if (scheduledTime.isBefore(DateTime.now())) return;
+
+    try {
+      if (await Permission.scheduleExactAlarm.isDenied) {
+        await Permission.scheduleExactAlarm.request();
+      }
+    } catch (_) {}
+
+    final tzDate = tz.TZDateTime.from(scheduledTime, tz.local);
+    final androidDetails = AndroidNotificationDetails(
+      channelId,
+      channelName,
+      channelDescription: channelName,
+      importance: Importance.max,
+      priority: Priority.max,
+      playSound: true,
+      enableVibration: AppPrefs.vibrationEnabled,
+      category: AndroidNotificationCategory.alarm,
+      visibility: NotificationVisibility.public,
+      fullScreenIntent: true,
+    );
+
+    await _localPlugin.zonedSchedule(
+      id,
+      title,
+      body,
+      tzDate,
+      NotificationDetails(
+        android: androidDetails,
+        iOS: const DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+        ),
+      ),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      payload: jsonEncode(payload),
+    );
+
+    if (persist) {
+      await _persistAlarm({
+        'id': id,
+        'title': title,
+        'body': body,
+        'timestamp': scheduledTime.millisecondsSinceEpoch,
+        'channelId': channelId,
+        'channelName': channelName,
+        'payload': payload,
+      });
+    }
+  }
+
+  /// جدولة تنبيهات الجدول الدراسي تلقائياً (التذكير قبل المحاضرة بـ 15 دقيقة + وقت بدء المحاضرة + وقت بدء التحضير) 100% أوفلاين
+  Future<void> syncScheduleOfflineAlarms(
+      List<Map<String, dynamic>> schedules) async {
+    if (!AppPrefs.notifyAll || !AppPrefs.notifyAcademic) return;
+    if (!_initialized) await initialize();
+
+    const dayMap = {
+      'الإثنين': DateTime.monday,
+      'الاثنين': DateTime.monday,
+      'الثلاثاء': DateTime.tuesday,
+      'الأربعاء': DateTime.wednesday,
+      'الاربعاء': DateTime.wednesday,
+      'الخميس': DateTime.thursday,
+      'الجمعة': DateTime.friday,
+      'السبت': DateTime.saturday,
+      'الأحد': DateTime.sunday,
+      'الاحد': DateTime.sunday,
+    };
+
+    for (int idx = 0; idx < schedules.length; idx++) {
+      final lec = schedules[idx];
+      final dayName = (lec['day_name'] ?? lec['day'] ?? '').toString().trim();
+      final weekday = dayMap[dayName];
+      if (weekday == null) continue;
+
+      final subject =
+          (lec['subject_name'] ?? lec['title'] ?? 'محاضرة').toString().trim();
+      final hall = (lec['hall'] ?? 'القاعة').toString().trim();
+      final timeRange = (lec['time_range'] ?? '').toString().trim();
+
+      final parsed = _parseStartHourMinute(timeRange);
+      if (parsed == null) continue;
+
+      final nextStart = _nextInstanceOfWeekdayTime(
+        weekday: weekday,
+        hour: parsed.hour,
+        minute: parsed.minute,
+      );
+
+      final int baseId = 40000 + ((lec['id'] ?? idx).hashCode.abs() % 5000);
+
+      // 1. التذكير قبل المحاضرة بـ 15 دقيقة
+      final reminderTime = nextStart.subtract(const Duration(minutes: 15));
+      if (reminderTime.isAfter(DateTime.now())) {
+        await scheduleExactOfflineNotification(
+          id: baseId * 10 + 1,
+          title: '⏰ تذكير بمحاضرة $subject',
+          body: 'تبدأ المحاضرة بعد 15 دقيقة في $hall',
+          scheduledTime: reminderTime,
+          channelId: _lectureChannelId,
+          channelName: 'تذكير وبدء المحاضرات (أوفلاين)',
+          payload: {'route': 'lecture_reminder', 'category': 'academic'},
+        );
+      }
+
+      // 2. وقت بدء المحاضرة
+      await scheduleExactOfflineNotification(
+        id: baseId * 10 + 2,
+        title: '📚 بدأت الآن محاضرة $subject',
+        body: 'المكان: $hall — نتمنى لك محاضرة موفقة',
+        scheduledTime: nextStart,
+        channelId: _lectureChannelId,
+        channelName: 'تذكير وبدء المحاضرات (أوفلاين)',
+        payload: {'route': 'lecture_start', 'category': 'academic'},
+      );
+
+      // 3. وقت بدء التحضير الخاص بالمحاضرة
+      await scheduleExactOfflineNotification(
+        id: baseId * 10 + 3,
+        title: '📡 بدء وقت التحضير — $subject',
+        body: 'افتح أداة التحضير الآن لتسجيل حضورك في $hall',
+        scheduledTime: nextStart,
+        channelId: _attendanceChannelId,
+        channelName: 'بدء وقت التحضير (أوفلاين)',
+        payload: {'route': 'attendance_open', 'category': 'academic'},
+      );
+    }
+  }
+
+  /// جدولة سلسلة الأذكار الدورية في نظام أندرويد (AlarmManager) لتصل حتى والتطبيق مغلق تماماً
   void startPeriodicDhikrReminder({BuildContext? context}) {
     _dhikrTimer?.cancel();
     final mins = AppPrefs.dhikrIntervalMinutes;
-    if (mins <= 0) return;
+    if (mins <= 0 || !AppPrefs.notifyAll) return;
 
+    // جدولة 36 تنبيه ذكر مسبق في النظام (تعمل أوفلاين والتطبيق مغلق)
+    _scheduleBackgroundDhikrBatch(mins);
+
+    // بالإضافة إلى التنبيه اللحظي داخل التطبيق إذا كان مفتوحاً
     _dhikrTimer = Timer.periodic(Duration(minutes: mins), (_) async {
       if (!AppPrefs.notifyAll) return;
       final list = customDhikrList.isNotEmpty
           ? customDhikrList
           : ['سبحان الله وبحمده، سبحان الله العظيم 🌿'];
       final randomText = list[Random().nextInt(list.length)];
-
-      await showInstantLocalNotification(
-        id: 3915,
-        title: 'تذكير • صناع الدواء',
-        body: randomText,
-        payload: {'route': 'dhikr_reminder'},
-      );
 
       final currentContext = context ?? navigatorKey.currentContext;
       if (currentContext != null && currentContext.mounted) {
@@ -141,16 +366,34 @@ class NotificationService {
     });
   }
 
+  Future<void> _scheduleBackgroundDhikrBatch(int intervalMinutes) async {
+    if (!_initialized) await initialize();
+    final list = customDhikrList.isNotEmpty
+        ? customDhikrList
+        : ['سبحان الله وبحمده، سبحان الله العظيم 🌿'];
+    final now = DateTime.now();
+
+    for (int i = 1; i <= 36; i++) {
+      final fireTime = now.add(Duration(minutes: intervalMinutes * i));
+      final text = list[(i - 1) % list.length];
+      await scheduleExactOfflineNotification(
+        id: 39100 + i,
+        title: 'تذكير • صناع الدواء',
+        body: text,
+        scheduledTime: fireTime,
+        channelId: _dhikrChannelId,
+        channelName: 'الأذكار والتذكير الدوري (أوفلاين)',
+        payload: {'route': 'dhikr_reminder'},
+      );
+    }
+  }
+
   void stopPeriodicDhikrReminder() {
     _dhikrTimer?.cancel();
     _dhikrTimer = null;
   }
 
   Future<void> playSelectedTonePreview(String soundKey) async {
-    if (soundKey == 'silent') {
-      HapticFeedback.mediumImpact();
-      return;
-    }
     await SystemSound.play(SystemSoundType.alert);
     if (AppPrefs.vibrationEnabled) {
       HapticFeedback.lightImpact();
@@ -164,23 +407,20 @@ class NotificationService {
     required Map<String, dynamic> payload,
   }) async {
     if (!AppPrefs.notifyAll) return;
+    if (!_initialized) await initialize();
+
     final cat = payload['category']?.toString() ?? '';
     if (cat == 'academic' && !AppPrefs.notifyAcademic) return;
     if (cat == 'private' && !AppPrefs.notifyPrivate) return;
     if (cat == 'chat' && AppPrefs.muteBatchChat) return;
 
-    final isSilent = AppPrefs.notificationSound == 'silent';
-    final channelId = isSilent
-        ? 'sonaa_aldawa_silent_v2'
-        : 'sonaa_aldawa_${AppPrefs.notificationSound}_v2';
-
     final androidDetails = AndroidNotificationDetails(
-      channelId,
+      _unifiedChannelId,
       'إشعارات صناع الدواء',
       channelDescription: 'إشعارات المحاضرات والتحضير والتذكيرات المحلية',
       importance: Importance.max,
-      priority: Priority.high,
-      playSound: !isSilent,
+      priority: Priority.max,
+      playSound: true,
       enableVibration: AppPrefs.vibrationEnabled,
     );
     const iosDetails = DarwinNotificationDetails();
@@ -261,5 +501,79 @@ class NotificationService {
     if (onDeepLinkTriggered != null) {
       onDeepLinkTriggered!(enrichedPayload);
     }
+  }
+
+  Future<void> _persistAlarm(Map<String, dynamic> alarm) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_savedOfflineAlarmsKey);
+      final List<Map<String, dynamic>> list = raw != null && raw.isNotEmpty
+          ? List<Map<String, dynamic>>.from(
+              (jsonDecode(raw) as List)
+                  .map((e) => Map<String, dynamic>.from(e as Map)),
+            )
+          : [];
+      list.removeWhere((e) => e['id'] == alarm['id']);
+      list.add(alarm);
+      await prefs.setString(_savedOfflineAlarmsKey, jsonEncode(list));
+    } catch (_) {}
+  }
+
+  Future<void> _restorePersistedOfflineAlarms() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_savedOfflineAlarmsKey);
+      if (raw == null || raw.isEmpty) return;
+      final list = List<Map<String, dynamic>>.from(
+        (jsonDecode(raw) as List)
+            .map((e) => Map<String, dynamic>.from(e as Map)),
+      );
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final valid = <Map<String, dynamic>>[];
+
+      for (final a in list) {
+        final ts = (a['timestamp'] as num).toInt();
+        if (ts > nowMs) {
+          valid.add(a);
+          await scheduleExactOfflineNotification(
+            id: (a['id'] as num).toInt(),
+            title: (a['title'] ?? '').toString(),
+            body: (a['body'] ?? '').toString(),
+            scheduledTime: DateTime.fromMillisecondsSinceEpoch(ts),
+            channelId: (a['channelId'] ?? _lectureChannelId).toString(),
+            channelName:
+                (a['channelName'] ?? 'تنبيهات صناع الدواء').toString(),
+            payload: Map<String, dynamic>.from((a['payload'] ?? {}) as Map),
+            persist: false,
+          );
+        }
+      }
+      await prefs.setString(_savedOfflineAlarmsKey, jsonEncode(valid));
+    } catch (_) {}
+  }
+
+  ({int hour, int minute})? _parseStartHourMinute(String timeRange) {
+    final match = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(timeRange);
+    if (match == null) return null;
+    int hour = int.tryParse(match.group(1)!) ?? 8;
+    final int minute = int.tryParse(match.group(2)!) ?? 0;
+    // تحويل ساعات الظهيرة الجامعية (1 إلى 5) إلى نظام 24 ساعة إذا لم يذكر صباحاً
+    if (hour >= 1 && hour <= 5 && !timeRange.contains('ص')) {
+      hour += 12;
+    }
+    return (hour: hour, minute: minute);
+  }
+
+  DateTime _nextInstanceOfWeekdayTime({
+    required int weekday,
+    required int hour,
+    required int minute,
+  }) {
+    final now = DateTime.now();
+    DateTime scheduled = DateTime(now.year, now.month, now.day, hour, minute);
+    while (scheduled.weekday != weekday || !scheduled.isAfter(now)) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    return scheduled;
   }
 }
