@@ -209,7 +209,7 @@ jobs:
           EOF
 
       - name: Save Keystore Secret File (First Run Only)
-        if: ${{ secrets.KEYSTORE_BASE64 == '' }}
+        if: hashFiles('/tmp/keystore_base64.txt') != ''
         uses: actions/upload-artifact@v4
         with:
           name: keystore-base64-secret
