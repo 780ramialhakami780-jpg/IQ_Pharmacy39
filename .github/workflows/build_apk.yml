@@ -57,9 +57,10 @@ jobs:
             flutter create --platforms=android --project-name iq_pharmacy39 .
           fi
 
+          rm -f android/app/sonaa-release.jks
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > android/app/sonaa-release.jks
-          elif [ ! -f "android/app/sonaa-release.jks" ]; then
+          else
             keytool -genkeypair -v -keystore android/app/sonaa-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias sonaa_key -storepass SonaaAlDawa39 -keypass SonaaAlDawa39 -dname "CN=Sonaa Al-Dawa Batch 39, OU=Pharmacy, O=Sanaa University, L=Sanaa, S=Sanaa, C=YE"
             base64 -w 0 android/app/sonaa-release.jks > /tmp/keystore_base64.txt
           fi
