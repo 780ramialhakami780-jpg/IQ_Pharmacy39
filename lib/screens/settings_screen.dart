@@ -166,16 +166,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (_matchesSearch(
             'الإشعارات',
             'Notifications',
-            'إشعارات الدفعة، التكاليف، الاهتزاز، والأذكار',
-            'Batch, assignments, vibration & reminders',
+            'إشعارات الدفعة، التكاليف، النغمة الموحدة، والأذكار',
+            'Batch, assignments, unified tone & reminders',
           ))
             _samsungNavTile(
               icon: Icons.notifications_active_rounded,
               iconBg: const Color(0xFFEF5350),
               title: AppPrefs.tr('الإشعارات', 'Notifications'),
               subtitle: AppPrefs.tr(
-                'إشعارات الدفعة، التكاليف، الاهتزاز، والأذكار',
-                'Batch, assignments, vibration & reminders',
+                'إشعارات الدفعة، النغمة الموحدة، الاهتزاز، والأذكار',
+                'Batch alerts, unified tone, vibration & reminders',
               ),
               onTap: () => Navigator.push(
                 context,
@@ -846,16 +846,39 @@ class _NotificationsSubPage extends StatelessWidget {
                               'Enable all app notifications'),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        subtitle: Text(
-                          AppPrefs.tr(
-                            'نغمة إشعارات موحّدة تلقائية لجميع التنبيهات',
-                            'Unified automatic tone for all notifications',
-                          ),
-                        ),
                         value: AppPrefs.notifyAll,
                         activeColor: AppPrefs.pharmaPrimary,
                         onChanged: (v) =>
                             AppPrefs.setTogglePref('notify_all', v),
+                      ),
+                      const Divider(height: 1),
+                      // بطاقة النغمة الموحدة التلقائية للتطبيق مع زر معاينة الصوت
+                      ListTile(
+                        leading: const Icon(Icons.music_note_rounded,
+                            color: AppPrefs.pharmaPrimary),
+                        title: Text(
+                          AppPrefs.tr('نغمة الإشعارات الموحدة (تلقائية)',
+                              'Unified App Notification Tone (Auto)'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          AppPrefs.tr(
+                            'معتمدة تلقائياً لكافة تنبيهات المحاضرات والتحضير والدفعة',
+                            'Automatically applied to all lectures, attendance & batch alerts',
+                          ),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: IconButton(
+                          tooltip: AppPrefs.tr('تجربة النغمة', 'Test Tone'),
+                          icon: const Icon(Icons.volume_up_rounded,
+                              color: AppPrefs.pharmaPrimary),
+                          onPressed: () {
+                            AppSoundEffects.playAttendanceConfirmed();
+                            NotificationService.instance
+                                .playSelectedTonePreview('unified_default');
+                          },
+                        ),
                       ),
                       const Divider(height: 1),
                       SwitchListTile(
@@ -1414,32 +1437,49 @@ class _SecurityLockSubPage extends StatelessWidget {
 
   Future<void> _configurePin(BuildContext context) async {
     final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          title: Text(AppPrefs.tr('تعيين رمز PIN للتطبيق', 'Set App PIN')),
-          content: TextField(
-            controller: ctrl,
-            keyboardType: TextInputType.number,
-            obscureText: true,
-            maxLength: 6,
-            decoration: InputDecoration(
-                labelText: AppPrefs.tr(
-                    'أدخل رمز PIN من 4 إلى 6 أرقام', 'Enter 4-6 digit PIN')),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(AppPrefs.tr('تعيين رمز PIN للتطبيق', 'Set App PIN'),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                autofocus: true,
+                maxLength: 6,
+                decoration: InputDecoration(
+                  labelText: AppPrefs.tr(
+                      'أدخل رمز PIN من 4 إلى 6 أرقام', 'Enter 4-6 digit PIN'),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppPrefs.pharmaPrimary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                onPressed: () {
+                  if (ctrl.text.trim().length >= 4) Navigator.pop(ctx, true);
+                },
+                child: Text(AppPrefs.tr('حفظ الرمز', 'Save PIN')),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
-            ElevatedButton(
-              onPressed: () {
-                if (ctrl.text.trim().length >= 4) Navigator.pop(ctx, true);
-              },
-              child: Text(AppPrefs.tr('حفظ الرمز', 'Save PIN')),
-            ),
-          ],
         ),
       ),
     );
@@ -1450,32 +1490,50 @@ class _SecurityLockSubPage extends StatelessWidget {
 
   Future<void> _configurePassword(BuildContext context) async {
     final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          title:
-              Text(AppPrefs.tr('تعيين كلمة مرور للتطبيق', 'Set App Password')),
-          content: TextField(
-            controller: ctrl,
-            obscureText: true,
-            decoration: InputDecoration(
-                labelText: AppPrefs.tr(
-                    'اكتب كلمة المرور (4 أحرف على الأقل)',
-                    'Enter password (min 4 chars)')),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                  AppPrefs.tr(
+                      'تعيين كلمة مرور للتطبيق', 'Set App Password'),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                obscureText: true,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: AppPrefs.tr(
+                      'اكتب كلمة المرور (4 أحرف على الأقل)',
+                      'Enter password (min 4 chars)'),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppPrefs.pharmaPrimary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                onPressed: () {
+                  if (ctrl.text.trim().length >= 4) Navigator.pop(ctx, true);
+                },
+                child: Text(AppPrefs.tr('حفظ كلمة المرور', 'Save Password')),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
-            ElevatedButton(
-              onPressed: () {
-                if (ctrl.text.trim().length >= 4) Navigator.pop(ctx, true);
-              },
-              child: Text(AppPrefs.tr('حفظ كلمة المرور', 'Save Password')),
-            ),
-          ],
         ),
       ),
     );
@@ -1486,9 +1544,10 @@ class _SecurityLockSubPage extends StatelessWidget {
   }
 
   Future<void> _configurePattern(BuildContext context) async {
-    final patternStr = await showDialog<String>(
+    final patternStr = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => const _PatternSetupDialog(),
+      isScrollControlled: true,
+      builder: (ctx) => const _PatternSetupSheet(),
     );
     if (patternStr != null && patternStr.length >= 4) {
       await AppPrefs.setAppLockConfig(
@@ -1631,26 +1690,31 @@ class _SecurityLockSubPage extends StatelessWidget {
   }
 }
 
-class _PatternSetupDialog extends StatefulWidget {
-  const _PatternSetupDialog();
+class _PatternSetupSheet extends StatefulWidget {
+  const _PatternSetupSheet();
 
   @override
-  State<_PatternSetupDialog> createState() => _PatternSetupDialogState();
+  State<_PatternSetupSheet> createState() => _PatternSetupSheetState();
 }
 
-class _PatternSetupDialogState extends State<_PatternSetupDialog> {
+class _PatternSetupSheetState extends State<_PatternSetupSheet> {
   final List<int> _selectedNodes = [];
 
   @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: AppPrefs.textDirection,
-      child: AlertDialog(
-        title: Text(AppPrefs.tr('تعيين نقش النمط (اختر 4 نقاط على الأقل)',
-            'Set Pattern (Select at least 4 nodes)')),
-        content: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Text(
+              AppPrefs.tr('تعيين نقش النمط (اختر 4 نقاط على الأقل)',
+                  'Set Pattern (Select at least 4 nodes)'),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
             Text(
               _selectedNodes.isEmpty
                   ? AppPrefs.tr('اضغط على النقاط بالترتيب لتكوين النمط',
@@ -1661,16 +1725,16 @@ class _PatternSetupDialogState extends State<_PatternSetupDialog> {
                   color: AppPrefs.pharmaPrimary,
                   fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             SizedBox(
-              width: 210,
-              height: 210,
+              width: 220,
+              height: 220,
               child: GridView.builder(
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 3,
-                  mainAxisSpacing: 16,
-                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 18,
+                  crossAxisSpacing: 18,
                 ),
                 itemCount: 9,
                 itemBuilder: (_, i) {
@@ -1697,24 +1761,32 @@ class _PatternSetupDialogState extends State<_PatternSetupDialog> {
                 },
               ),
             ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => setState(() => _selectedNodes.clear()),
+                    child: Text(AppPrefs.tr('مسح', 'Clear')),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppPrefs.pharmaPrimary,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: _selectedNodes.length >= 4
+                        ? () => Navigator.pop(context, _selectedNodes.join('-'))
+                        : null,
+                    child: Text(AppPrefs.tr('اعتماد النمط', 'Confirm Pattern')),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => setState(() => _selectedNodes.clear()),
-            child: Text(AppPrefs.tr('مسح', 'Clear')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppPrefs.tr('إلغاء', 'Cancel')),
-          ),
-          ElevatedButton(
-            onPressed: _selectedNodes.length >= 4
-                ? () => Navigator.pop(context, _selectedNodes.join('-'))
-                : null,
-            child: Text(AppPrefs.tr('اعتماد النمط', 'Confirm Pattern')),
-          ),
-        ],
       ),
     );
   }
@@ -1743,24 +1815,46 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
   }
 
   Future<void> _handleResetDefaults() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showModalBottomSheet<bool>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          title: Text(AppPrefs.tr(
-              'إعادة ضبط الإعدادات الافتراضية', 'Reset Default Settings')),
-          content: Text(AppPrefs.tr(
-              'هل تريد إعادة جميع إعدادات المظهر والخطوط والإشعارات إلى وضعها الافتراضي؟ لن يتم حذف ملفاتك أو تسجيل خروجك.',
-              'Reset appearance, fonts and notification settings to defaults? Your files and login will remain intact.')),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(AppPrefs.tr('رفض', 'Cancel'))),
-            ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(AppPrefs.tr('موافق', 'Confirm'))),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                  AppPrefs.tr('إعادة ضبط الإعدادات الافتراضية',
+                      'Reset Default Settings'),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              Text(AppPrefs.tr(
+                  'هل تريد إعادة جميع إعدادات المظهر والخطوط والإشعارات إلى وضعها الافتراضي؟ لن يتم حذف ملفاتك أو تسجيل خروجك.',
+                  'Reset appearance, fonts and notification settings to defaults? Your files and login will remain intact.')),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(AppPrefs.tr('رفض', 'Cancel'))),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: AppPrefs.pharmaPrimary,
+                            foregroundColor: Colors.white),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text(AppPrefs.tr('موافق', 'Confirm'))),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1779,28 +1873,46 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
   }
 
   Future<void> _handleFactoryReset() async {
-    final step1 = await showDialog<bool>(
+    final step1 = await showModalBottomSheet<bool>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          title:
-              Text(AppPrefs.tr('إعادة ضبط إعدادات المصنع', 'Factory Reset')),
-          content: Text(AppPrefs.tr(
-              'هل أنت متأكد من رغبتك في بدء عملية إعادة ضبط إعدادات المصنع للتطبيق؟',
-              'Are you sure you want to initiate a factory reset for the app?')),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(AppPrefs.tr('رفض', 'Cancel'))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.redAccent,
-                  foregroundColor: Colors.white),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(AppPrefs.tr('موافق', 'Proceed')),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                  AppPrefs.tr('إعادة ضبط إعدادات المصنع', 'Factory Reset'),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              Text(AppPrefs.tr(
+                  'هل أنت متأكد من رغبتك في بدء عملية إعادة ضبط إعدادات المصنع للتطبيق؟',
+                  'Are you sure you want to initiate a factory reset for the app?')),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(AppPrefs.tr('رفض', 'Cancel'))),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.redAccent,
+                          foregroundColor: Colors.white),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(AppPrefs.tr('موافق', 'Proceed')),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1809,37 +1921,56 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
     final lockVerified = await AppLockVerifier.verifyUserLock(context);
     if (!lockVerified || !mounted) return;
 
-    final finalApprove = await showDialog<bool>(
+    final finalApprove = await showModalBottomSheet<bool>(
       context: context,
-      barrierDismissible: false,
+      isDismissible: false,
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          title: Row(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.warning_amber_rounded, color: Colors.red),
-              const SizedBox(width: 8),
-              Text(AppPrefs.tr('تحذير نهائي', 'Final Warning')),
+              Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: Colors.red),
+                  const SizedBox(width: 8),
+                  Text(AppPrefs.tr('تحذير نهائي', 'Final Warning'),
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                AppPrefs.tr(
+                  'سيتم مسح جميع البيانات الموجودة على التطبيق نهائياً بما في ذلك الملفات والمراجع المحفوظة وكذلك سجل حضورك بالكامل.\n\nهل توافق على المتابعة؟',
+                  'All app data including saved files, references, and your attendance log will be permanently erased.\n\nDo you agree to continue?',
+                ),
+                style: const TextStyle(height: 1.5),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(AppPrefs.tr('رفض', 'Cancel'))),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red,
+                          foregroundColor: Colors.white),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(AppPrefs.tr('موافقة', 'Erase All')),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          content: Text(
-            AppPrefs.tr(
-              'سيتم مسح جميع البيانات الموجودة على التطبيق نهائياً بما في ذلك الملفات والمراجع المحفوظة وكذلك سجل حضورك بالكامل.\n\nهل توافق على المتابعة؟',
-              'All app data including saved files, references, and your attendance log will be permanently erased.\n\nDo you agree to continue?',
-            ),
-            style: const TextStyle(height: 1.5),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(AppPrefs.tr('رفض', 'Cancel'))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red, foregroundColor: Colors.white),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(AppPrefs.tr('موافقة', 'Erase All')),
-            ),
-          ],
         ),
       ),
     );
@@ -2534,6 +2665,11 @@ class _AboutAppSubPage extends StatelessWidget {
   }
 }
 
+/// ----------------------------------------------------------------------------
+/// عارض «دليل الاستخدام والتعليمات»:
+/// يجلب الملف المرفوع من لوحة الإدارة (`user_guide_pdf_url` في Supabase) ويحفظه محلياً
+/// ليعمل أوفلاين، ويعرض الدليل الافتراضي فقط في حال عدم رفع ملف من الإدارة بعد.
+/// ----------------------------------------------------------------------------
 class _AppUserGuidePdfScreen extends StatefulWidget {
   const _AppUserGuidePdfScreen();
 
@@ -2543,21 +2679,87 @@ class _AppUserGuidePdfScreen extends StatefulWidget {
 
 class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
   File? _pdfFile;
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _prepareIllustratedPdfGuide();
+    _loadCloudOrLocalGuide();
   }
 
-  Future<void> _prepareIllustratedPdfGuide() async {
+  Future<void> _loadCloudOrLocalGuide() async {
     final dir = await getApplicationDocumentsDirectory();
-    final file = File('${dir.path}/Sonaa_AlDawa_User_Guide_v1.6.pdf');
-    if (!file.existsSync()) {
-      final bytes = _buildMinimalValidPdf();
-      await file.writeAsBytes(bytes);
+    final prefs = await SharedPreferences.getInstance();
+    String remoteUrl = prefs.getString('cache_user_guide_pdf_url') ?? '';
+
+    try {
+      final row = await Supabase.instance.client
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'user_guide_pdf_url')
+          .maybeSingle();
+      final fetched = (row?['value'] ?? '').toString().trim();
+      if (fetched.isNotEmpty) {
+        remoteUrl = fetched;
+        await prefs.setString('cache_user_guide_pdf_url', fetched);
+      }
+    } catch (_) {}
+
+    if (remoteUrl.isNotEmpty) {
+      final safeHash = remoteUrl.hashCode.abs();
+      final cachedCloudFile =
+          File('${dir.path}/Sonaa_AlDawa_Admin_Guide_$safeHash.pdf');
+      if (cachedCloudFile.existsSync() && cachedCloudFile.lengthSync() > 100) {
+        if (mounted) {
+          setState(() {
+            _pdfFile = cachedCloudFile;
+            _loading = false;
+          });
+        }
+        return;
+      }
+
+      final client = HttpClient();
+      try {
+        final req = await client.getUrl(Uri.parse(remoteUrl));
+        final resp = await req.close();
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final sink = cachedCloudFile.openWrite();
+          await for (final chunk in resp) {
+            sink.add(chunk);
+          }
+          await sink.flush();
+          await sink.close();
+
+          if (cachedCloudFile.existsSync() &&
+              cachedCloudFile.lengthSync() > 100) {
+            if (mounted) {
+              setState(() {
+                _pdfFile = cachedCloudFile;
+                _loading = false;
+              });
+            }
+            return;
+          }
+        }
+      } catch (_) {
+      } finally {
+        client.close();
+      }
     }
-    if (mounted) setState(() => _pdfFile = file);
+
+    // في حال عدم رفع ملف من لوحة الإدارة بعد، نعرض الدليل المدمج الافتراضي
+    final fallbackFile = File('${dir.path}/Sonaa_AlDawa_User_Guide_v1.6.pdf');
+    if (!fallbackFile.existsSync()) {
+      final bytes = _buildMinimalValidPdf();
+      await fallbackFile.writeAsBytes(bytes);
+    }
+    if (mounted) {
+      setState(() {
+        _pdfFile = fallbackFile;
+        _loading = false;
+      });
+    }
   }
 
   List<int> _buildMinimalValidPdf() {
@@ -2611,8 +2813,17 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
         appBar: AppBar(
           title: Text(AppPrefs.tr(
               'دليل الاستخدام والتعليمات', 'User Guide & Instructions')),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: () {
+                setState(() => _loading = true);
+                _loadCloudOrLocalGuide();
+              },
+            ),
+          ],
         ),
-        body: _pdfFile == null
+        body: _loading || _pdfFile == null
             ? const Center(child: CircularProgressIndicator())
             : SfPdfViewer.file(_pdfFile!),
       ),
@@ -2640,54 +2851,85 @@ class AppLockVerifier {
     }
 
     if (type == 'pattern') {
-      final entered = await showDialog<String>(
+      final entered = await showModalBottomSheet<String>(
         context: context,
-        barrierDismissible: false,
-        builder: (_) => const _PatternSetupDialog(),
+        isDismissible: false,
+        isScrollControlled: true,
+        builder: (_) => const _PatternSetupSheet(),
       );
       return entered == AppPrefs.appPattern;
     }
 
     final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showModalBottomSheet<bool>(
       context: context,
-      barrierDismissible: false,
+      isDismissible: false,
+      isScrollControlled: true,
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          title: Text(type == 'pin'
-              ? AppPrefs.tr('أدخل رمز PIN الخاص بالتطبيق', 'Enter App PIN')
-              : AppPrefs.tr('أدخل كلمة مرور التطبيق', 'Enter App Password')),
-          content: TextField(
-            controller: ctrl,
-            obscureText: true,
-            keyboardType:
-                type == 'pin' ? TextInputType.number : TextInputType.text,
-            decoration: InputDecoration(
-                labelText: AppPrefs.tr('رمز التحقق', 'Verification Code')),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                type == 'pin'
+                    ? AppPrefs.tr('أدخل رمز PIN الخاص بالتطبيق', 'Enter App PIN')
+                    : AppPrefs.tr('أدخل كلمة مرور التطبيق', 'Enter App Password'),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                obscureText: true,
+                autofocus: true,
+                keyboardType:
+                    type == 'pin' ? TextInputType.number : TextInputType.text,
+                decoration: InputDecoration(
+                  labelText: AppPrefs.tr('رمز التحقق', 'Verification Code'),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: AppPrefs.pharmaPrimary,
+                          foregroundColor: Colors.white),
+                      onPressed: () {
+                        final expected = type == 'pin'
+                            ? AppPrefs.appPin
+                            : AppPrefs.appPassword;
+                        if (ctrl.text.trim() == expected) {
+                          Navigator.pop(ctx, true);
+                        } else {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                                content: Text(AppPrefs.tr(
+                                    '❌ الرمز غير صحيح', '❌ Incorrect code')),
+                                backgroundColor: Colors.red),
+                          );
+                        }
+                      },
+                      child: Text(AppPrefs.tr('متابعة', 'Continue')),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
-            ElevatedButton(
-              onPressed: () {
-                final expected =
-                    type == 'pin' ? AppPrefs.appPin : AppPrefs.appPassword;
-                if (ctrl.text.trim() == expected) {
-                  Navigator.pop(ctx, true);
-                } else {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    SnackBar(
-                        content: Text(AppPrefs.tr(
-                            '❌ الرمز غير صحيح', '❌ Incorrect code')),
-                        backgroundColor: Colors.red),
-                  );
-                }
-              },
-              child: Text(AppPrefs.tr('متابعة', 'Continue')),
-            ),
-          ],
         ),
       ),
     );

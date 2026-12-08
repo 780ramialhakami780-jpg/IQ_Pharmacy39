@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_prefs.dart';
@@ -399,40 +401,67 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<bool> _onWillPopExit() async {
-    final shouldExit = await showDialog<bool>(
+    final shouldExit = await showModalBottomSheet<bool>(
       context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.exit_to_app_rounded, color: Colors.red),
-              const SizedBox(width: 8),
-              Text(AppPrefs.tr('تأكيد الخروج', 'Confirm Exit')),
+              Row(
+                children: [
+                  const Icon(Icons.exit_to_app_rounded, color: Colors.red),
+                  const SizedBox(width: 8),
+                  Text(AppPrefs.tr('تأكيد الخروج', 'Confirm Exit'),
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                AppPrefs.tr(
+                  'هل تريد إغلاق تطبيق صناع الدواء الآن؟ سيتم حفظ كافة بياناتك المحلية بأمان.',
+                  'Do you want to close Sonaa Al-Dawa now? All your offline data is safely saved.',
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(AppPrefs.tr('البقاء', 'Stay')),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(AppPrefs.tr('خروج نهائي', 'Exit App')),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          content: Text(
-            AppPrefs.tr(
-              'هل تريد إغلاق تطبيق صناع الدواء الآن؟ سيتم حفظ كافة بياناتك المحلية بأمان.',
-              'Do you want to close Sonaa Al-Dawa now? All your offline data is safely saved.',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(AppPrefs.tr('البقاء', 'Stay')),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
-              ),
-              child: Text(AppPrefs.tr('خروج نهائي', 'Exit App')),
-            ),
-          ],
         ),
       ),
     );
@@ -987,7 +1016,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 tooltip: AppPrefs.tr(
                     'أرشيف المستويات الدراسية', 'Academic Levels Archive'),
                 icon: Icon(Icons.inventory_2_rounded, color: primary),
-                onPressed: () => _showLevelArchiveSheet(cardBg, primary),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => LevelsArchiveScreen(
+                        currentSubjects: _subjects,
+                      ),
+                    ),
+                  );
+                },
               ),
               IconButton(
                 tooltip: AppPrefs.tr('تبديل طريقة العرض', 'Toggle View Mode'),
@@ -1641,7 +1679,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       backgroundColor: cardBg,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       builder: (_) => Directionality(
         textDirection: AppPrefs.textDirection,
         child: Padding(
@@ -1701,7 +1739,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isScrollControlled: true,
       backgroundColor: cardBg,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => Directionality(
           textDirection: AppPrefs.textDirection,
@@ -1787,7 +1825,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       backgroundColor: cardBg,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       builder: (_) => Directionality(
         textDirection: AppPrefs.textDirection,
         child: Padding(
@@ -1852,7 +1890,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       backgroundColor: cardBg,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       builder: (_) => Directionality(
         textDirection: AppPrefs.textDirection,
         child: Padding(
@@ -1899,76 +1937,437 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
   }
+}
 
-  void _showLevelArchiveSheet(Color cardBg, Color primary) {
+/// ----------------------------------------------------------------------------
+/// واجهة «أرشيف المستويات الدراسية» المستقلة (v1.6.0):
+/// - تظهر كواجهة كاملة عند الضغط على أيقونة الأرشيف بجانب تبديل العرض
+/// - تعرض كافة الأرشيفات المحفوظة على الهاتف فوراً، وتتيح تصفح موادها أوفلاين ومشاركتها
+/// ----------------------------------------------------------------------------
+class LevelsArchiveScreen extends StatefulWidget {
+  final List<Map<String, dynamic>> currentSubjects;
+
+  const LevelsArchiveScreen({
+    super.key,
+    required this.currentSubjects,
+  });
+
+  @override
+  State<LevelsArchiveScreen> createState() => _LevelsArchiveScreenState();
+}
+
+class _LevelsArchiveScreenState extends State<LevelsArchiveScreen> {
+  bool _loading = true;
+  bool _saving = false;
+  List<Map<String, dynamic>> _savedArchives = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedArchives();
+  }
+
+  Future<void> _loadSavedArchives() async {
+    setState(() => _loading = true);
+    final prefs = await SharedPreferences.getInstance();
+    final List<Map<String, dynamic>> loaded = [];
+
+    // 1. قراءة الأرشيفات المحفوظة في SharedPreferences
+    final levels = prefs.getStringList('archived_levels_list') ?? [];
+    for (final lvl in levels) {
+      final raw = prefs.getString('archived_level_$lvl');
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          final map = Map<String, dynamic>.from(jsonDecode(raw));
+          loaded.add(map);
+        } catch (_) {}
+      }
+    }
+
+    // 2. مسح ملفات الأرشيف JSON في مجلد المستندات إن وُجدت
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final files = dir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.contains('Sonaa_AlDawa_Level') && f.path.endsWith('.json'))
+          .toList();
+      for (final f in files) {
+        try {
+          final raw = await f.readAsString();
+          final map = Map<String, dynamic>.from(jsonDecode(raw));
+          map['_file_path'] = f.path;
+          final already = loaded.any((e) =>
+              (e['level_label'] ?? e['level_number']).toString() ==
+              (map['level_label'] ?? map['level_number']).toString());
+          if (!already) {
+            loaded.add(map);
+          } else {
+            for (final existing in loaded) {
+              if ((existing['level_label'] ?? existing['level_number']).toString() ==
+                  (map['level_label'] ?? map['level_number']).toString()) {
+                existing['_file_path'] = f.path;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _savedArchives = loaded;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _archiveCurrentLevelNow() async {
+    setState(() => _saving = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final Map<String, List<Map<String, dynamic>>> materialsBySub = {};
+      final Map<String, List<Map<String, dynamic>>> questionsBySub = {};
+
+      for (final sub in widget.currentSubjects) {
+        final sid = sub['id'].toString();
+        try {
+          final mRaw = prefs.getString('cache_materials_$sid') ?? '[]';
+          materialsBySub[sid] = List<Map<String, dynamic>>.from(
+            (jsonDecode(mRaw) as List).map((e) => Map<String, dynamic>.from(e)),
+          );
+        } catch (_) {}
+        try {
+          final qRaw = prefs.getString('cache_questions_$sid') ?? '[]';
+          questionsBySub[sid] = List<Map<String, dynamic>>.from(
+            (jsonDecode(qRaw) as List).map((e) => Map<String, dynamic>.from(e)),
+          );
+        } catch (_) {}
+      }
+
+      final int levelNum = _savedArchives.length + 1;
+      final file = await LevelArchiveManager.exportFullLevelArchive(
+        levelNumber: levelNum,
+        subjects: widget.currentSubjects,
+        materialsBySubject: materialsBySub,
+        questionsBySubject: questionsBySub,
+        referencesBySubject: {},
+      );
+
+      // إضافة اسم المستوى النشط ووقت الحفظ داخل الحزمة
+      final raw = await file.readAsString();
+      final bundle = Map<String, dynamic>.from(jsonDecode(raw));
+      bundle['level_label'] = AppPrefs.activeLevelLabel;
+      bundle['saved_date'] =
+          '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}-${DateTime.now().day.toString().padLeft(2, '0')}';
+      await file.writeAsString(jsonEncode(bundle));
+      await prefs.setString('archived_level_$levelNum', jsonEncode(bundle));
+
+      await _loadSavedArchives();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppPrefs.tr(
+                '✅ تم حفظ وأرشفة (${AppPrefs.activeLevelLabel}) بنجاح وظهوره في القائمة.',
+                '✅ Archived (${AppPrefs.activeLevelLabel}) successfully.',
+              ),
+            ),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _openArchivedLevelDetails(Map<String, dynamic> archive) {
+    final subjects = List<Map<String, dynamic>>.from(
+      (archive['subjects'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)),
+    );
+    final label = (archive['level_label'] ??
+            '${AppPrefs.tr('المستوى', 'Level')} ${archive['level_number'] ?? 1}')
+        .toString();
+
     showModalBottomSheet(
       context: context,
-      backgroundColor: cardBg,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '${AppPrefs.tr('أرشفة المستوى الدراسي', 'Academic Level Archive')} (${AppPrefs.activeLevelLabel})',
-                style: TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.bold, color: primary),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                AppPrefs.tr(
-                  'احفظ نسخة كاملة من مواد المستوى الحالي لتبقى متاحة أوفلاين في جميع الأعوام القادمة.',
-                  'Save a complete offline snapshot of current level subjects for upcoming academic years.',
+        child: SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.72,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$label (${subjects.length} ${AppPrefs.tr('مواد', 'subjects')})',
+                  style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppPrefs.pharmaPrimary),
                 ),
-              ),
-              const SizedBox(height: 14),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: primary, foregroundColor: Colors.white),
-                icon: const Icon(Icons.archive_rounded),
-                label: Text(
-                  AppPrefs.tr(
-                    'حفظ وأرشفة المستوى الحالي الآن',
-                    'Save & Archive Current Level Now',
-                  ),
-                ),
-                onPressed: () async {
-                  await LevelArchiveManager.exportFullLevelArchive(
-                    levelNumber: 1,
-                    subjects: _subjects,
-                    materialsBySubject: {},
-                    questionsBySubject: {},
-                    referencesBySubject: {},
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          AppPrefs.tr(
-                            '✅ تم حفظ أرشيف المستوى على هاتفك بنجاح.',
-                            '✅ Level archive saved on your device successfully.',
+                const SizedBox(height: 12),
+                Expanded(
+                  child: subjects.isEmpty
+                      ? Center(
+                          child: Text(
+                            AppPrefs.tr('لا توجد مواد محفوظة في هذا الأرشيف.',
+                                'No subjects saved in this archive.'),
                           ),
+                        )
+                      : ListView.builder(
+                          itemCount: subjects.length,
+                          itemBuilder: (_, i) {
+                            final sub = subjects[i];
+                            final name = AppLocalizer.localizeSubjectName(sub);
+                            final visuals = AppPrefs.subjectVisuals(name);
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor:
+                                      visuals.color.withOpacity(0.15),
+                                  child: Icon(visuals.icon,
+                                      color: visuals.color),
+                                ),
+                                title: Text(name,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold)),
+                                subtitle: Text(
+                                    (sub['description'] ?? '').toString()),
+                                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                                onTap: () {
+                                  Navigator.pop(ctx);
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => SubjectScreen(
+                                        subject: sub,
+                                        defaultColor: visuals.color,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            );
+                          },
                         ),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
-                  }
-                },
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const primary = AppPrefs.pharmaPrimary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
+
+    return Directionality(
+      textDirection: AppPrefs.textDirection,
+      child: Scaffold(
+        backgroundColor:
+            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        appBar: AppBar(
+          title: Text(
+            AppPrefs.tr('أرشيف المستويات الدراسية', 'Academic Levels Archive'),
+          ),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            // بطاقة أرشفة المستوى النشط الحالي
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: primary.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: primary.withOpacity(0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: primary,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(Icons.inventory_2_rounded,
+                            color: Colors.white, size: 26),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              AppPrefs.activeLevelLabel,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 15.5),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${widget.currentSubjects.length} ${AppPrefs.tr('مواد دراسية جاهزة للأرشفة الأوفلاين', 'subjects ready for offline archive')}',
+                              style: const TextStyle(
+                                  fontSize: 12, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 46,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primary,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      icon: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.archive_rounded),
+                      label: Text(
+                        AppPrefs.tr(
+                          'حفظ وأرشفة المستوى الحالي الآن',
+                          'Save & Archive Current Level Now',
+                        ),
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      onPressed: _saving ? null : _archiveCurrentLevelNow,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 20),
+            Text(
+              '${AppPrefs.tr('المستويات المؤرشفة المحفوظة', 'Saved Archived Levels')} (${_savedArchives.length})',
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+
+            if (_loading)
+              const Center(
+                  child: Padding(
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(),
+              ))
+            else if (_savedArchives.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  color: cardBg,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Icons.folder_off_rounded,
+                        size: 46, color: Colors.grey.shade400),
+                    const SizedBox(height: 10),
+                    Text(
+                      AppPrefs.tr(
+                        'لا توجد مستويات مؤرشفة بعد.\nاضغط على زر الحفظ بالأعلى لأرشفة المستوى الحالي.',
+                        'No archived levels yet.\nTap Save above to archive the current level.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.grey, height: 1.5),
+                    ),
+                  ],
+                ),
+              )
+            else
+              ..._savedArchives.map((arch) {
+                final title = (arch['level_label'] ??
+                        '${AppPrefs.tr('المستوى', 'Level')} ${arch['level_number'] ?? 1}')
+                    .toString();
+                final subsCount = (arch['subjects'] as List? ?? []).length;
+                final savedDate = (arch['saved_date'] ??
+                        (arch['exported_at'] ?? '').toString().split('T').first)
+                    .toString();
+                final filePath = (arch['_file_path'] ?? '').toString();
+
+                return Card(
+                  color: cardBg,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18)),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
+                    leading: CircleAvatar(
+                      backgroundColor: primary.withOpacity(0.15),
+                      child: const Icon(Icons.inventory_2_rounded,
+                          color: primary),
+                    ),
+                    title: Text(title,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15)),
+                    subtitle: Text(
+                      '$subsCount ${AppPrefs.tr('مواد', 'subjects')} • ${AppPrefs.tr('تاريخ الأرشفة:', 'Archived:')} $savedDate',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (filePath.isNotEmpty && File(filePath).existsSync())
+                          IconButton(
+                            tooltip: AppPrefs.tr('مشاركة ملف الأرشيف', 'Share Archive'),
+                            icon: const Icon(Icons.share_rounded,
+                                color: primary, size: 20),
+                            onPressed: () async {
+                              await Share.shareXFiles([XFile(filePath)],
+                                  text: title);
+                            },
+                          ),
+                        Icon(
+                          AppPrefs.isEnglish
+                              ? Icons.chevron_right_rounded
+                              : Icons.chevron_left_rounded,
+                          color: Colors.grey,
+                        ),
+                      ],
+                    ),
+                    onTap: () => _openArchivedLevelDetails(arch),
+                  ),
+                );
+              }),
+          ],
         ),
       ),
     );
   }
 }
 
+/// ----------------------------------------------------------------------------
+/// شاشة «الدعم والأجهزة» المستقلة:
+/// 1. بطاقة المساعد الذكي (روبوت الدعم) — للجميع
+/// 2. بطاقة صندوق المحادثات الخاصة والردود — للمشرفين فقط وتختفي تماماً عن الطلاب والطالبات
+/// 3. قسم فريق الدعم الفني والمطورين والمناديب مع زر «محادثة» — للجميع
+/// ----------------------------------------------------------------------------
 class SupportAndDevicesScreen extends StatefulWidget {
   final String studentId;
   final String studentName;
@@ -1990,32 +2389,39 @@ class SupportAndDevicesScreen extends StatefulWidget {
 
 class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
   bool _loading = true;
+  late bool _hasAdminAccess;
   List<Map<String, dynamic>> _supportTeam = [];
   List<Map<String, dynamic>> _privateInquiries = [];
 
   @override
   void initState() {
     super.initState();
+    _hasAdminAccess = widget.isAdmin;
     _loadSupportData();
   }
 
   Future<void> _loadSupportData() async {
     setState(() => _loading = true);
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final isAdm = prefs.getBool('is_admin') ?? false;
+      final isVip = prefs.getBool('is_vip_admin') ?? false;
+      _hasAdminAccess = widget.isAdmin || isAdm || isVip;
+
       final client = Supabase.instance.client;
       final admins = await client
           .from('students')
-          .select('student_id, full_name, name, role_title, is_admin, is_vip_admin')
+          .select('student_id, full_name, name, is_admin, is_vip_admin')
           .or('is_admin.eq.true,is_vip_admin.eq.true');
       _supportTeam =
           admins.map((e) => Map<String, dynamic>.from(e)).toList();
 
-      if (widget.isAdmin) {
+      if (_hasAdminAccess) {
         final inquiries = await client
             .from('assistant_inquiries')
             .select()
             .order('id', ascending: false)
-            .limit(40);
+            .limit(50);
         _privateInquiries =
             inquiries.map((e) => Map<String, dynamic>.from(e)).toList();
       }
@@ -2029,7 +2435,7 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
         child: Padding(
@@ -2071,6 +2477,9 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppPrefs.pharmaPrimary,
                   foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
                 ),
                 icon: const Icon(Icons.send_rounded),
                 label: Text(AppPrefs.tr('إرسال للمساعد', 'Send to Bot')),
@@ -2112,64 +2521,170 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
   }
 
   void _openAdminPrivateInboxSheet() {
+    if (!_hasAdminAccess) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => Directionality(
-        textDirection: AppPrefs.textDirection,
-        child: SizedBox(
-          height: MediaQuery.of(ctx).size.height * 0.72,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppPrefs.tr(
-                    'صندوق المحادثات الخاصة والردود (${_privateInquiries.length})',
-                    'Private Conversations & Replies Inbox (${_privateInquiries.length})',
-                  ),
-                  style: const TextStyle(
-                      fontSize: 16.5, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: _privateInquiries.isEmpty
-                      ? Center(
-                          child: Text(
-                            AppPrefs.tr(
-                              'لا توجد رسائل خاصة واردة حالياً.',
-                              'No incoming private messages right now.',
-                            ),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Directionality(
+          textDirection: AppPrefs.textDirection,
+          child: SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.78,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          AppPrefs.tr(
+                            'صندوق المحادثات الخاصة والردود (${_privateInquiries.length})',
+                            'Private Conversations & Replies (${_privateInquiries.length})',
                           ),
-                        )
-                      : ListView.builder(
-                          itemCount: _privateInquiries.length,
-                          itemBuilder: (_, i) {
-                            final q = _privateInquiries[i];
-                            return Card(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              child: ListTile(
-                                leading: const CircleAvatar(
-                                  backgroundColor: AppPrefs.pharmaPrimary,
-                                  child: Icon(Icons.person_rounded,
-                                      color: Colors.white),
-                                ),
-                                title: Text(
-                                  (q['student_name'] ?? 'طالب').toString(),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold),
-                                ),
-                                subtitle: Text(
-                                    (q['question_text'] ?? '').toString()),
-                              ),
-                            );
-                          },
+                          style: const TextStyle(
+                              fontSize: 16.5, fontWeight: FontWeight.bold),
                         ),
-                ),
-              ],
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.refresh_rounded),
+                        onPressed: () async {
+                          await _loadSupportData();
+                          setSheet(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: _privateInquiries.isEmpty
+                        ? Center(
+                            child: Text(
+                              AppPrefs.tr(
+                                'لا توجد رسائل خاصة واردة حالياً.',
+                                'No incoming private messages right now.',
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: _privateInquiries.length,
+                            itemBuilder: (_, i) {
+                              final q = _privateInquiries[i];
+                              final replyText =
+                                  (q['admin_reply'] ?? '').toString().trim();
+                              final replyCtrl =
+                                  TextEditingController(text: replyText);
+
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16)),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const CircleAvatar(
+                                            radius: 16,
+                                            backgroundColor:
+                                                AppPrefs.pharmaPrimary,
+                                            child: Icon(Icons.person_rounded,
+                                                color: Colors.white, size: 18),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              '${q['student_name'] ?? 'طالب'} (${q['student_id'] ?? ''})',
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 13.5),
+                                            ),
+                                          ),
+                                          Chip(
+                                            label: Text(
+                                              replyText.isNotEmpty
+                                                  ? AppPrefs.tr(
+                                                      'تم الرد ✓', 'Replied ✓')
+                                                  : AppPrefs.tr(
+                                                      'بانتظار الرد', 'Pending'),
+                                              style: const TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.bold),
+                                            ),
+                                            backgroundColor: (replyText.isNotEmpty
+                                                    ? Colors.green
+                                                    : Colors.orange)
+                                                .withOpacity(0.15),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        (q['question_text'] ?? '').toString(),
+                                        style: const TextStyle(fontSize: 13.5),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: TextField(
+                                              controller: replyCtrl,
+                                              decoration: InputDecoration(
+                                                hintText: AppPrefs.tr(
+                                                    'اكتب ردك هنا...',
+                                                    'Write your reply...'),
+                                                isDense: true,
+                                                border:
+                                                    const OutlineInputBorder(),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          ElevatedButton.icon(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  AppPrefs.pharmaPrimary,
+                                              foregroundColor: Colors.white,
+                                            ),
+                                            icon: const Icon(
+                                                Icons.reply_rounded,
+                                                size: 17),
+                                            label: Text(
+                                                AppPrefs.tr('رد', 'Reply')),
+                                            onPressed: () async {
+                                              final r = replyCtrl.text.trim();
+                                              if (r.isEmpty) return;
+                                              try {
+                                                await Supabase.instance.client
+                                                    .from('assistant_inquiries')
+                                                    .update({
+                                                  'admin_reply': r,
+                                                  'status': 'answered',
+                                                }).eq('id', q['id']);
+                                                setSheet(() {
+                                                  q['admin_reply'] = r;
+                                                });
+                                              } catch (_) {}
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2183,7 +2698,7 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
         child: Padding(
@@ -2215,6 +2730,9 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppPrefs.pharmaPrimary,
                   foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
                 ),
                 icon: const Icon(Icons.send_rounded),
                 label: Text(AppPrefs.tr('إرسال الرسالة', 'Send Message')),
@@ -2276,6 +2794,7 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // 1. بطاقة المساعد الذكي (روبوت الدعم) — للجميع
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -2335,7 +2854,8 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
               ),
             ),
 
-            if (widget.isAdmin) ...[
+            // 2. بطاقة صندوق المحادثات الخاصة والردود — للمشرفين فقط وتختفي تماماً عن الطلاب والطالبات
+            if (_hasAdminAccess) ...[
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(16),
@@ -2374,8 +2894,8 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                           const SizedBox(height: 2),
                           Text(
                             AppPrefs.tr(
-                              'عرض جميع محادثاتك الخاصة مع المطورين والمناديب والطلاب',
-                              'View all private messages with developers, reps, and students',
+                              'عرض والرد على جميع المحادثات الخاصة مع المطورين والمناديب والطلاب',
+                              'View and reply to private messages with developers, reps, and students',
                             ),
                             style: const TextStyle(
                                 fontSize: 11.5, color: Colors.black54),
@@ -2457,12 +2977,11 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                         member['name'] ??
                         AppPrefs.tr('مشرف الدفعة', 'Batch Admin'))
                     .toString();
-                final mRole = (member['role_title'] ??
-                        (member['is_vip_admin'] == true
-                            ? AppPrefs.tr('مطور التطبيق / إدارة VIP',
-                                'App Developer / VIP Admin')
-                            : AppPrefs.tr(
-                                'مندوب / مشرف الدفعة', 'Batch Representative')))
+                final mRole = (member['is_vip_admin'] == true
+                        ? AppPrefs.tr('مطور التطبيق / إدارة VIP',
+                            'App Developer / VIP Admin')
+                        : AppPrefs.tr(
+                            'مندوب / مشرف الدفعة', 'Batch Representative'))
                     .toString();
 
                 return Card(

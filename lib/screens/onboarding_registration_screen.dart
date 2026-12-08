@@ -37,11 +37,14 @@ class _OnboardingRegistrationScreenState
 
   final TextEditingController _uniEmailPrefixController = TextEditingController();
 
-  String _selectedLockType = 'none';
-  final TextEditingController _customLockSecretController =
-      TextEditingController();
+  // Security Step State (Samsung OneUI style)
+  String _selectedLockType = 'none'; // 'none' | 'biometric' | 'pattern' | 'pin' | 'password'
+  String _configuredPin = '';
+  String _configuredPattern = '';
+  String _configuredPassword = '';
   bool _biometricVerified = false;
 
+  // Quick Setup State
   bool _isDarkMode = false;
   String _selectedLanguage = 'ar';
   String _selectedPracticalGroup = 'A';
@@ -134,33 +137,39 @@ class _OnboardingRegistrationScreenState
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showModalBottomSheet<bool>(
       context: context,
-      barrierDismissible: false,
+      isDismissible: false,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              const Icon(Icons.verified_user_rounded,
-                  color: AppPrefs.pharmaPrimary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  AppPrefs.tr(
-                    'الأذونات المطلوبة للتطبيق',
-                    'Required App Permissions',
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: Column(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Row(
+                children: [
+                  const Icon(Icons.verified_user_rounded,
+                      color: AppPrefs.pharmaPrimary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      AppPrefs.tr(
+                        'الأذونات المطلوبة للتطبيق',
+                        'Required App Permissions',
+                      ),
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               Text(
                 AppPrefs.tr(
                   'لضمان عمل جميع ميزات تطبيق صناع الدواء بكفاءة (بما في ذلك الإشعارات في الخلفية)، سيطلب التطبيق الأذونات التالية:',
@@ -191,8 +200,8 @@ class _OnboardingRegistrationScreenState
               _PermissionRow(
                 icon: Icons.notifications_active_rounded,
                 title: AppPrefs.tr(
-                  'الإشعارات والمنبّهات الدقيقة (والعمل في الخلفية)',
-                  'Notifications, Exact Alarms & Background',
+                  'الإشعارات والتنبيهات في الخلفية',
+                  'Notifications & Background Alerts',
                 ),
                 subtitle: AppPrefs.tr(
                   'لتنبيهك قبل المحاضرات وعند بدء التحضير والأذكار حتى والتطبيق مغلق.',
@@ -207,22 +216,39 @@ class _OnboardingRegistrationScreenState
                   'For scanning attendance QR codes.',
                 ),
               ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(AppPrefs.tr('إلغاء', 'Cancel')),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppPrefs.pharmaPrimary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(
+                          AppPrefs.tr('السماح والمتابعة', 'Allow & Continue')),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(AppPrefs.tr('إلغاء', 'Cancel')),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppPrefs.pharmaPrimary,
-                foregroundColor: Colors.white,
-              ),
-              child: Text(AppPrefs.tr('السماح والمتابعة', 'Allow & Continue')),
-            ),
-          ],
         ),
       ),
     );
@@ -230,8 +256,6 @@ class _OnboardingRegistrationScreenState
     if (confirmed == true) {
       await [
         Permission.notification,
-        Permission.scheduleExactAlarm,
-        Permission.ignoreBatteryOptimizations,
         Permission.bluetoothScan,
         Permission.bluetoothAdvertise,
         Permission.bluetoothConnect,
@@ -378,36 +402,76 @@ class _OnboardingRegistrationScreenState
 
   Future<void> _confirmAccountOwnership() async {
     final studentName = _getStudentName(_matchedStudent);
-    final isOwner = await showDialog<bool>(
+    final isOwner = await showModalBottomSheet<bool>(
       context: context,
-      barrierDismissible: false,
+      isDismissible: false,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
       builder: (ctx) => Directionality(
         textDirection: AppPrefs.textDirection,
-        child: AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Text(
-            AppPrefs.tr('تأكيد ملكية الحساب', 'Confirm Account Ownership'),
-          ),
-          content: Text(
-            AppPrefs.tr(
-              'هل أنت متأكد أن هذا الحساب ($studentName) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
-              'Are you sure this account ($studentName) belongs to you? It will be permanently linked to this device.',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(
-                AppPrefs.tr('لست أنا', 'Not Me'),
-                style: const TextStyle(color: Colors.red),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.verified_user_rounded,
+                      color: AppPrefs.pharmaPrimary, size: 26),
+                  const SizedBox(width: 10),
+                  Text(
+                    AppPrefs.tr(
+                        'تأكيد ملكية الحساب', 'Confirm Account Ownership'),
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ],
               ),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(AppPrefs.tr('متابعة', 'Continue')),
-            ),
-          ],
+              const SizedBox(height: 12),
+              Text(
+                AppPrefs.tr(
+                  'هل أنت متأكد أن هذا الحساب ($studentName) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
+                  'Are you sure this account ($studentName) belongs to you? It will be permanently linked to this device.',
+                ),
+                style: const TextStyle(fontSize: 14, height: 1.5),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: const BorderSide(color: Colors.red),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(AppPrefs.tr('لست أنا', 'Not Me')),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppPrefs.pharmaPrimary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: Text(AppPrefs.tr('متابعة', 'Continue'),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -422,7 +486,8 @@ class _OnboardingRegistrationScreenState
     }
   }
 
-  Future<void> _testBiometricSetup() async {
+  /// واجهات إعداد مخصصة لكل نوع قفل بنمط سامسونج (OneUI)
+  Future<void> _configureBiometricSetup() async {
     try {
       final auth = LocalAuthentication();
       final supported =
@@ -433,8 +498,8 @@ class _OnboardingRegistrationScreenState
           SnackBar(
             content: Text(
               AppPrefs.tr(
-                'جهازك لا يدعم المصادقة الحيوية، يمكنك اختيار رمز PIN أو كلمة مرور.',
-                'Device biometrics unavailable; please choose PIN or Password.',
+                'جهازك لا يدعم المصادقة الحيوية، يمكنك اختيار النقش أو رمز PIN أو كلمة المرور.',
+                'Device biometrics unavailable; please choose Pattern, PIN or Password.',
               ),
             ),
           ),
@@ -451,34 +516,353 @@ class _OnboardingRegistrationScreenState
           biometricOnly: false,
         ),
       );
-      if (mounted) {
+      if (mounted && ok) {
         setState(() {
-          _biometricVerified = ok;
-          if (ok) _selectedLockType = 'biometric';
+          _biometricVerified = true;
+          _selectedLockType = 'biometric';
         });
       }
     } catch (_) {}
   }
 
-  Future<void> _proceedFromSecurityStep() async {
-    if (_selectedLockType == 'biometric' && !_biometricVerified) {
-      await _testBiometricSetup();
-      if (!_biometricVerified) return;
-    }
-    if ((_selectedLockType == 'pin' || _selectedLockType == 'password') &&
-        _customLockSecretController.text.trim().length < 4) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppPrefs.tr(
-              'يرجى إدخال 4 أحرف أو أرقام على الأقل.',
-              'Please enter at least 4 characters or digits.',
+  Future<void> _openSamsungPatternSetupSheet() async {
+    final List<int> nodes = [];
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Directionality(
+          textDirection: AppPrefs.textDirection,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                      color: Colors.grey.shade300,
+                      borderRadius: BorderRadius.circular(4)),
+                ),
+                const Icon(Icons.pattern_rounded,
+                    size: 36, color: AppPrefs.pharmaPrimary),
+                const SizedBox(height: 8),
+                Text(
+                  AppPrefs.tr('تعيين نقش النمط (Pattern)',
+                      'Set Unlock Pattern'),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  nodes.isEmpty
+                      ? AppPrefs.tr(
+                          'اختر 4 نقاط على الأقل بالترتيب لتكوين النمط',
+                          'Select at least 4 dots in sequence to form pattern')
+                      : '${AppPrefs.tr('التسلسل المختار:', 'Selected:')} ${nodes.map((e) => e + 1).join(' → ')}',
+                  style: const TextStyle(
+                      fontSize: 13,
+                      color: AppPrefs.pharmaPrimary,
+                      fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: 225,
+                  height: 225,
+                  child: GridView.builder(
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      mainAxisSpacing: 18,
+                      crossAxisSpacing: 18,
+                    ),
+                    itemCount: 9,
+                    itemBuilder: (_, i) {
+                      final active = nodes.contains(i);
+                      return GestureDetector(
+                        onTap: () {
+                          if (!active) {
+                            setSheet(() => nodes.add(i));
+                          }
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: active
+                                ? AppPrefs.pharmaPrimary
+                                : Colors.grey.withOpacity(0.18),
+                            border: Border.all(
+                              color: active
+                                  ? AppPrefs.pharmaPrimary
+                                  : Colors.grey.shade400,
+                              width: 2,
+                            ),
+                          ),
+                          child: Center(
+                            child: Text(
+                              '${i + 1}',
+                              style: TextStyle(
+                                color: active ? Colors.white : Colors.black87,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => setSheet(() => nodes.clear()),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: Text(AppPrefs.tr('مسح النمط', 'Clear')),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: nodes.length >= 4
+                            ? () => Navigator.pop(ctx, nodes.join('-'))
+                            : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppPrefs.pharmaPrimary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: Text(
+                            AppPrefs.tr('اعتماد النمط', 'Confirm Pattern'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-          backgroundColor: Colors.red,
         ),
-      );
-      return;
+      ),
+    );
+
+    if (result != null && result.isNotEmpty && mounted) {
+      setState(() {
+        _configuredPattern = result;
+        _selectedLockType = 'pattern';
+      });
+    }
+  }
+
+  Future<void> _openSamsungPinSetupSheet() async {
+    final pinCtrl = TextEditingController(text: _configuredPin);
+    String? err;
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Directionality(
+          textDirection: AppPrefs.textDirection,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(Icons.pin_rounded,
+                    size: 36, color: AppPrefs.pharmaPrimary),
+                const SizedBox(height: 8),
+                Text(
+                  AppPrefs.tr('تعيين رمز PIN رقمي', 'Set Numeric PIN'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  AppPrefs.tr('أدخل رمزاً مكوناً من 4 إلى 6 أرقام',
+                      'Enter a 4 to 6 digit numeric PIN'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13, color: Colors.grey),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: pinCtrl,
+                  keyboardType: TextInputType.number,
+                  obscureText: true,
+                  autofocus: true,
+                  maxLength: 6,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 22,
+                      letterSpacing: 8,
+                      fontWeight: FontWeight.bold),
+                  decoration: InputDecoration(
+                    hintText: '••••',
+                    errorText: err,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppPrefs.pharmaPrimary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () {
+                    final v = pinCtrl.text.trim();
+                    if (v.length < 4) {
+                      setSheet(() => err = AppPrefs.tr(
+                          'يجب إدخال 4 أرقام على الأقل',
+                          'Enter at least 4 digits'));
+                    } else {
+                      Navigator.pop(ctx, v);
+                    }
+                  },
+                  child: Text(AppPrefs.tr('حفظ رمز PIN', 'Save PIN'),
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (result != null && result.isNotEmpty && mounted) {
+      setState(() {
+        _configuredPin = result;
+        _selectedLockType = 'pin';
+      });
+    }
+  }
+
+  Future<void> _openSamsungPasswordSetupSheet() async {
+    final passCtrl = TextEditingController(text: _configuredPassword);
+    String? err;
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Directionality(
+          textDirection: AppPrefs.textDirection,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(Icons.password_rounded,
+                    size: 36, color: AppPrefs.pharmaPrimary),
+                const SizedBox(height: 8),
+                Text(
+                  AppPrefs.tr('تعيين كلمة مرور مخصصة', 'Set Custom Password'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  AppPrefs.tr('اكتب كلمة مرور مكونة من 4 أحرف أو أرقام على الأقل',
+                      'Enter at least 4 characters or digits'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13, color: Colors.grey),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText:
+                        AppPrefs.tr('كلمة المرور الجديدة', 'New Password'),
+                    errorText: err,
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppPrefs.pharmaPrimary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () {
+                    final v = passCtrl.text.trim();
+                    if (v.length < 4) {
+                      setSheet(() => err = AppPrefs.tr(
+                          'يجب إدخال 4 أحرف على الأقل',
+                          'Enter at least 4 characters'));
+                    } else {
+                      Navigator.pop(ctx, v);
+                    }
+                  },
+                  child: Text(
+                      AppPrefs.tr('حفظ كلمة المرور', 'Save Password'),
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (result != null && result.isNotEmpty && mounted) {
+      setState(() {
+        _configuredPassword = result;
+        _selectedLockType = 'password';
+      });
+    }
+  }
+
+  Future<void> _proceedFromSecurityStep() async {
+    if (_selectedLockType == 'biometric' && !_biometricVerified) {
+      await _configureBiometricSetup();
+      if (!_biometricVerified) return;
+    }
+    if (_selectedLockType == 'pattern' && _configuredPattern.length < 4) {
+      await _openSamsungPatternSetupSheet();
+      if (_configuredPattern.length < 4) return;
+    }
+    if (_selectedLockType == 'pin' && _configuredPin.length < 4) {
+      await _openSamsungPinSetupSheet();
+      if (_configuredPin.length < 4) return;
+    }
+    if (_selectedLockType == 'password' && _configuredPassword.length < 4) {
+      await _openSamsungPasswordSetupSheet();
+      if (_configuredPassword.length < 4) return;
     }
     setState(() => _currentPhaseStep = 4);
   }
@@ -518,11 +902,11 @@ class _OnboardingRegistrationScreenState
     await AppPrefs.setThemePreset(_isDarkMode ? 'dark' : 'light');
     await AppPrefs.setLang(_selectedLanguage);
 
-    final secret = _customLockSecretController.text.trim();
     await AppPrefs.setAppLockConfig(
       lockType: _selectedLockType,
-      pin: _selectedLockType == 'pin' ? secret : '',
-      password: _selectedLockType == 'password' ? secret : '',
+      pin: _selectedLockType == 'pin' ? _configuredPin : '',
+      pattern: _selectedLockType == 'pattern' ? _configuredPattern : '',
+      password: _selectedLockType == 'password' ? _configuredPassword : '',
     );
 
     setState(() => _isVerifying = false);
@@ -1054,13 +1438,14 @@ class _OnboardingRegistrationScreenState
     );
   }
 
+  /// Step 3: Samsung OneUI-Style Security & App Lock Setup Screen
   Widget _buildSecurityLockSetupStep() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Center(
             child: Container(
               padding: const EdgeInsets.all(18),
@@ -1070,12 +1455,12 @@ class _OnboardingRegistrationScreenState
               ),
               child: const Icon(
                 Icons.shield_rounded,
-                size: 54,
+                size: 52,
                 color: AppPrefs.pharmaPrimary,
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Text(
             AppPrefs.tr('الأمان وقفل التطبيق', 'Security & App Lock'),
             textAlign: TextAlign.center,
@@ -1084,47 +1469,71 @@ class _OnboardingRegistrationScreenState
           const SizedBox(height: 6),
           Text(
             AppPrefs.tr(
-              'اختر وسيلة حماية حسابك وسجل حضورك عند فتح التطبيق (يدعم بصمة الإصبع، الوجه، النمط، أو رمز PIN)',
-              'Choose how to protect your account on startup (supports Fingerprint, Face ID, Pattern, or PIN)',
+              'اختر نوع القفل المطلوب واضغط عليه لضبطه بنمط الحماية المخصص',
+              'Select a lock type and tap it to configure its dedicated security screen',
             ),
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13.5, color: Colors.black54),
+            style: const TextStyle(fontSize: 13.5, color: Colors.grey),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
           _buildLockOptionCard(
             value: 'biometric',
             icon: Icons.fingerprint_rounded,
             title: AppPrefs.tr(
-              'قفل النظام الذكي (البصمة / الوجه / النمط)',
-              'Smart Device Lock (Biometrics / Face / Pattern)',
+              'البصمة / قفل النظام الذكي',
+              'Biometrics / Smart Device Lock',
             ),
-            subtitle: AppPrefs.tr(
-              'يفتح تلقائياً ببصمة الهاتف أو قفل الشاشة المعتمد في جهازك',
-              'Unlocks automatically using your phone fingerprint, face, or screen lock',
-            ),
-            trailing: _biometricVerified
-                ? const Icon(Icons.check_circle_rounded, color: Colors.green)
-                : null,
+            subtitle: _biometricVerified
+                ? AppPrefs.tr('تم التحقق والتفعيل ✓', 'Verified & Enabled ✓')
+                : AppPrefs.tr(
+                    'فتح التطبيق ببصمة الإصبع أو الوجه أو قفل الهاتف',
+                    'Unlock using fingerprint, face, or screen lock',
+                  ),
+            isConfigured: _biometricVerified,
+            onTap: _configureBiometricSetup,
+          ),
+          const SizedBox(height: 10),
+          _buildLockOptionCard(
+            value: 'pattern',
+            icon: Icons.pattern_rounded,
+            title: AppPrefs.tr('نقش نمط (Pattern)', 'Pattern Lock'),
+            subtitle: _configuredPattern.isNotEmpty
+                ? AppPrefs.tr('تم تعيين النمط بنجاح ✓', 'Pattern configured ✓')
+                : AppPrefs.tr(
+                    'رسم نمط اتصال بين النقاط لفتح التطبيق',
+                    'Draw a dot-connection pattern to unlock',
+                  ),
+            isConfigured: _configuredPattern.isNotEmpty,
+            onTap: _openSamsungPatternSetupSheet,
           ),
           const SizedBox(height: 10),
           _buildLockOptionCard(
             value: 'pin',
             icon: Icons.pin_rounded,
-            title: AppPrefs.tr('رمز PIN مخصص', 'Custom PIN Code'),
-            subtitle: AppPrefs.tr(
-              'رمز رقمي خاص بالتطبيق (4 أرقام أو أكثر)',
-              'Dedicated numeric code for the app (4+ digits)',
-            ),
+            title: AppPrefs.tr('رمز PIN رقمي', 'Numeric PIN Code'),
+            subtitle: _configuredPin.isNotEmpty
+                ? AppPrefs.tr('تم تعيين رمز PIN بنجاح ✓', 'PIN configured ✓')
+                : AppPrefs.tr(
+                    'رمز رقمي خاص بالتطبيق (4 إلى 6 أرقام)',
+                    'Dedicated numeric PIN code (4-6 digits)',
+                  ),
+            isConfigured: _configuredPin.isNotEmpty,
+            onTap: _openSamsungPinSetupSheet,
           ),
           const SizedBox(height: 10),
           _buildLockOptionCard(
             value: 'password',
             icon: Icons.password_rounded,
             title: AppPrefs.tr('كلمة مرور مخصصة', 'Custom Password'),
-            subtitle: AppPrefs.tr(
-              'كلمة مرور نصية أو رقمية خاصة بالتطبيق',
-              'Dedicated alphanumeric password for the app',
-            ),
+            subtitle: _configuredPassword.isNotEmpty
+                ? AppPrefs.tr(
+                    'تم تعيين كلمة المرور بنجاح ✓', 'Password configured ✓')
+                : AppPrefs.tr(
+                    'كلمة مرور نصية أو رقمية خاصة بالتطبيق',
+                    'Dedicated alphanumeric password for the app',
+                  ),
+            isConfigured: _configuredPassword.isNotEmpty,
+            onTap: _openSamsungPasswordSetupSheet,
           ),
           const SizedBox(height: 10),
           _buildLockOptionCard(
@@ -1135,28 +1544,10 @@ class _OnboardingRegistrationScreenState
               'يمكنك تفعيل القفل لاحقاً في أي وقت من الإعدادات',
               'You can enable app lock anytime later from Settings',
             ),
+            isConfigured: false,
+            onTap: () => setState(() => _selectedLockType = 'none'),
           ),
-          if (_selectedLockType == 'pin' ||
-              _selectedLockType == 'password') ...[
-            const SizedBox(height: 16),
-            TextField(
-              controller: _customLockSecretController,
-              obscureText: true,
-              keyboardType: _selectedLockType == 'pin'
-                  ? TextInputType.number
-                  : TextInputType.visiblePassword,
-              decoration: InputDecoration(
-                labelText: _selectedLockType == 'pin'
-                    ? AppPrefs.tr('أدخل رمز PIN الجديد', 'Enter New PIN')
-                    : AppPrefs.tr('أدخل كلمة المرور الجديدة', 'Enter New Password'),
-                prefixIcon: const Icon(Icons.vpn_key_rounded),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 28),
+          const SizedBox(height: 26),
           SizedBox(
             height: 50,
             child: ElevatedButton(
@@ -1186,24 +1577,20 @@ class _OnboardingRegistrationScreenState
     required IconData icon,
     required String title,
     required String subtitle,
-    Widget? trailing,
+    required bool isConfigured,
+    required VoidCallback onTap,
   }) {
     final selected = _selectedLockType == value;
     return InkWell(
-      onTap: () async {
-        setState(() => _selectedLockType = value);
-        if (value == 'biometric') {
-          await _testBiometricSetup();
-        }
-      },
-      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: selected
               ? AppPrefs.pharmaPrimary.withOpacity(0.08)
               : Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selected ? AppPrefs.pharmaPrimary : Colors.grey.shade300,
             width: selected ? 2 : 1,
@@ -1211,10 +1598,18 @@ class _OnboardingRegistrationScreenState
         ),
         child: Row(
           children: [
-            Icon(
-              icon,
-              color: selected ? AppPrefs.pharmaPrimary : Colors.grey.shade700,
-              size: 28,
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: (selected ? AppPrefs.pharmaPrimary : Colors.grey)
+                    .withOpacity(0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                icon,
+                color: selected ? AppPrefs.pharmaPrimary : Colors.grey.shade700,
+                size: 24,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1224,27 +1619,32 @@ class _OnboardingRegistrationScreenState
                   Text(
                     title,
                     style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 14),
+                        fontWeight: FontWeight.bold, fontSize: 14.5),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style:
-                        const TextStyle(fontSize: 12, color: Colors.black54),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isConfigured ? Colors.green.shade700 : Colors.grey,
+                      fontWeight:
+                          isConfigured ? FontWeight.bold : FontWeight.normal,
+                    ),
                   ),
                 ],
               ),
             ),
-            if (trailing != null) trailing,
+            if (isConfigured)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(Icons.check_circle_rounded,
+                    color: Colors.green, size: 20),
+              ),
             Radio<String>(
               value: value,
               groupValue: _selectedLockType,
               activeColor: AppPrefs.pharmaPrimary,
-              onChanged: (v) async {
-                if (v == null) return;
-                setState(() => _selectedLockType = v);
-                if (v == 'biometric') await _testBiometricSetup();
-              },
+              onChanged: (_) => onTap(),
             ),
           ],
         ),
@@ -1252,6 +1652,7 @@ class _OnboardingRegistrationScreenState
     );
   }
 
+  /// Step 4: Quick Setup Screen (Dark Mode, لغة التطبيق, Practical Group)
   Widget _buildQuickSetupStep() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -1299,7 +1700,7 @@ class _OnboardingRegistrationScreenState
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.language_rounded),
-                  title: Text(AppPrefs.tr('لغة الواجهة', 'Interface Language')),
+                  title: Text(AppPrefs.tr('لغة التطبيق', 'App Language')),
                   trailing: DropdownButton<String>(
                     value: _selectedLanguage,
                     underline: const SizedBox.shrink(),
