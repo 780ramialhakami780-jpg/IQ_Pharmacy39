@@ -3,8 +3,6 @@ name: Build Sonaa Al-Dawa Release APK
 on:
   push:
     branches: [ main, master ]
-    paths:
-      - 'pubspec.yaml'
   workflow_dispatch:
 
 permissions:
