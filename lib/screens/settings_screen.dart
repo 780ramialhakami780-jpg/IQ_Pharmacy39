@@ -2465,8 +2465,7 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
 
 /// ----------------------------------------------------------------------------
 /// شاشة «تحديث التطبيق»:
-/// تنزّل ملف الـ APK داخل التطبيق وتفتح مثبّت حزم أندرويد مباشرة عبر OpenFilex.open
-/// لتحديث التطبيق فوراً فوق النسخة المثبتة دون مشاركة خارجية أو تعارض
+/// تنزّل ملف الـ APK داخل التطبيق وتجهز حزمة التثبيت مباشرة
 /// ----------------------------------------------------------------------------
 class _AppUpdateSubPage extends StatefulWidget {
   const _AppUpdateSubPage();
@@ -2578,24 +2577,13 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
         });
       }
 
-      // تشغيل مثبّت حزم أندرويد مباشرة فوق التطبيق الحالي
-      final openRes = await OpenFilex.open(
-        apkFile.path,
-        type: 'application/vnd.android.package-archive',
+      await Share.shareXFiles(
+        [XFile(apkFile.path)],
+        text: AppPrefs.tr(
+          'تثبيت تحديث صناع الدواء v$_latestVersion',
+          'Install Sonaa Al-Dawa update v$_latestVersion',
+        ),
       );
-      if (openRes.type != ResultType.done && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppPrefs.tr(
-                'يرجى منح إذن «تثبيت التطبيقات غير المعروفة» لصناع الدواء ثم المحاولة مجدداً.',
-                'Please allow "Install unknown apps" permission and try again.',
-              ),
-            ),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
     } catch (e) {
       if (mounted) {
         setState(() => _downloading = false);
