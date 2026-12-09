@@ -2,7 +2,7 @@ name: iq_pharmacy39
 description: "تطبيق دفعة 39 صيدلة (صناع الدواء)"
 publish_to: 'none'
 
-version: 2.3.0+23
+version: 2.4.0+24
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
