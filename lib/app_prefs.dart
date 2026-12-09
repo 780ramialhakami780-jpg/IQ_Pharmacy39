@@ -1,214 +1,207 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
+import 'dart:math';
 import 'dart:typed_data';
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class AppPrefs {
-  static final themeNotifier = ValueNotifier<ThemeMode>(ThemeMode.light);
-  static final localeNotifier = ValueNotifier<Locale>(const Locale('ar'));
-  static final settingsNotifier = ValueNotifier<int>(0);
+  static final ValueNotifier<int> settingsNotifier = ValueNotifier<int>(0);
+  static final ValueNotifier<ThemeMode> themeNotifier =
+      ValueNotifier<ThemeMode>(ThemeMode.light);
+  static final ValueNotifier<Locale> localeNotifier =
+      ValueNotifier<Locale>(const Locale('ar'));
 
-  static const Color pharmaPrimary = Color(0xFF00796B);
+  static const Color pharmaPrimary = Color(0xFF00897B);
   static const Color pharmaScaffoldBg = Color(0xFFF4F8F7);
   static const Color darkScaffoldBg = Color(0xFF0F172A);
   static const Color darkCardBg = Color(0xFF1E293B);
 
   static String themePreset = 'light';
-  static String wallpaperType = 'none';
-  static String wallpaperValue = '';
-  static double wallpaperDim = 0.35;
-
+  static String langCode = 'ar';
   static String fontFamily = 'system';
   static double fontScale = 1.0;
-  static List<Map<String, dynamic>> customCloudFonts = [];
-  static List<Map<String, dynamic>> customCloudWallpapers = [];
-  static List<Map<String, dynamic>> customCloudRingtones = [];
 
-  static bool subjectsGrid = false;
-  static List<String> subjectOrder = [];
-  static String activeLevelLabel = 'المستوى الأول — الفصل الثاني';
+  static String wallpaperType = 'none';
+  static String wallpaperValue = '';
+  static double wallpaperDim = 0.25;
 
-  static double cardRadius = 16.0;
-  static bool showAnnouncements = true;
-  static bool showQuickCards = true;
-  static bool quizHaptics = true;
-  static bool dataSaver = false;
+  // Security & Biometrics (Samsung OneUI style)
+  static String appLockType = 'none'; // 'none' | 'pin' | 'password' | 'pattern'
+  static String appPin = '';
+  static String appPassword = '';
+  static String appPattern = '';
+  static bool fingerprintEnabled = false;
+  static bool faceUnlockEnabled = false;
 
-  static String notificationSound = 'unified_default';
-  static String notificationSoundName = 'نغمة التطبيق الموحدة';
-  static bool vibrationEnabled = true;
+  // Notifications
   static bool notifyAll = true;
   static bool notifyAcademic = true;
   static bool notifyPrivate = true;
   static bool muteBatchChat = false;
-  static int dhikrIntervalMinutes = 15;
+  static bool vibrationEnabled = true;
+  static int dhikrIntervalMinutes = 30;
+  static String unifiedTonePath = '';
 
-  static String appLockType = 'none'; // 'none' | 'biometric' | 'pin' | 'pattern' | 'password'
-  static bool pinEnabled = false;
-  static String appPin = '';
-  static String appPattern = '';
-  static String appPassword = '';
-  static bool biometricEnabled = false;
+  // Dashboard
+  static bool subjectsGrid = false;
+  static bool showAnnouncements = true;
+  static bool showQuickCards = true;
+  static List<String> subjectOrder = [];
+  static String activeLevelLabel = 'المستوى الأول — الفصل الثاني';
 
-  static bool get isEnglish => localeNotifier.value.languageCode == 'en';
+  static List<Map<String, dynamic>> cloudFonts = [];
+  static List<Map<String, dynamic>> cloudWallpapers = [];
+  static List<Map<String, dynamic>> cloudRingtones = [];
+
   static bool get isDark => themePreset == 'dark';
+  static bool get isEnglish => langCode == 'en';
   static TextDirection get textDirection =>
       isEnglish ? TextDirection.ltr : TextDirection.rtl;
   static bool get hasActiveWallpaper =>
-      wallpaperType != 'none' && wallpaperValue.trim().isNotEmpty;
+      wallpaperType != 'none' && wallpaperValue.isNotEmpty;
 
   static String tr(String ar, String en) => isEnglish ? en : ar;
 
-  static void _notify() {
-    settingsNotifier.value++;
-  }
-
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final lang = prefs.getString('lang_code') ?? 'ar';
-    localeNotifier.value = Locale(lang);
-
     themePreset = prefs.getString('theme_preset') ?? 'light';
-    themeNotifier.value =
-        themePreset == 'dark' ? ThemeMode.dark : ThemeMode.light;
-
-    wallpaperType = prefs.getString('wallpaper_type') ?? 'none';
-    wallpaperValue = prefs.getString('wallpaper_value') ?? '';
-    wallpaperDim = (prefs.getDouble('wallpaper_dim') ?? 0.35).clamp(0.0, 0.95);
-
+    langCode = prefs.getString('lang_code') ?? 'ar';
     fontFamily = prefs.getString('font_family') ?? 'system';
     fontScale = prefs.getDouble('font_scale') ?? 1.0;
 
-    subjectsGrid = prefs.getBool('subjects_grid') ?? false;
-    subjectOrder = prefs.getStringList('subject_order') ?? [];
-    activeLevelLabel =
-        prefs.getString('active_level_label') ?? 'المستوى الأول — الفصل الثاني';
+    wallpaperType = prefs.getString('wallpaper_type') ?? 'none';
+    wallpaperValue = prefs.getString('wallpaper_value') ?? '';
+    wallpaperDim = prefs.getDouble('wallpaper_dim') ?? 0.25;
 
-    cardRadius = prefs.getDouble('card_radius') ?? 16.0;
-    showAnnouncements = prefs.getBool('show_announcements') ?? true;
-    showQuickCards = prefs.getBool('show_quick_cards') ?? true;
-    quizHaptics = prefs.getBool('quiz_haptics') ?? true;
-    dataSaver = prefs.getBool('data_saver') ?? false;
+    appLockType = prefs.getString('app_lock_type') ?? 'none';
+    appPin = prefs.getString('app_pin') ?? '';
+    appPassword = prefs.getString('app_password') ?? '';
+    appPattern = prefs.getString('app_pattern') ?? '';
+    fingerprintEnabled = prefs.getBool('fingerprint_enabled') ?? false;
+    faceUnlockEnabled = prefs.getBool('face_unlock_enabled') ?? false;
 
-    notificationSound =
-        prefs.getString('notification_sound') ?? 'unified_default';
-    notificationSoundName =
-        prefs.getString('notification_sound_name') ?? 'نغمة التطبيق الموحدة';
-    vibrationEnabled = prefs.getBool('vibration_enabled') ?? true;
+    // Backward compatibility if old 'biometric' lockType was saved
+    if (appLockType == 'biometric') {
+      fingerprintEnabled = true;
+    }
+
     notifyAll = prefs.getBool('notify_all') ?? true;
     notifyAcademic = prefs.getBool('notify_academic') ?? true;
     notifyPrivate = prefs.getBool('notify_private') ?? true;
     muteBatchChat = prefs.getBool('mute_batch_chat') ?? false;
-    dhikrIntervalMinutes = prefs.getInt('dhikr_interval_minutes') ?? 15;
+    vibrationEnabled = prefs.getBool('vibration_enabled') ?? true;
+    dhikrIntervalMinutes = prefs.getInt('dhikr_interval_minutes') ?? 30;
+    unifiedTonePath = prefs.getString('unified_tone_path') ?? '';
 
-    appLockType = prefs.getString('app_lock_type') ?? 'none';
-    pinEnabled = prefs.getBool('pin_enabled') ?? false;
-    appPin = prefs.getString('app_pin') ?? '';
-    appPattern = prefs.getString('app_pattern') ?? '';
-    appPassword = prefs.getString('app_password') ?? '';
-    biometricEnabled = prefs.getBool('biometric_enabled') ?? false;
+    subjectsGrid = prefs.getBool('subjects_grid') ?? false;
+    showAnnouncements = prefs.getBool('show_announcements') ?? true;
+    showQuickCards = prefs.getBool('show_quick_cards') ?? true;
+    subjectOrder = prefs.getStringList('subject_order') ?? [];
+    activeLevelLabel =
+        prefs.getString('active_level_label') ?? 'المستوى الأول — الفصل الثاني';
 
-    try {
-      customCloudFonts = List<Map<String, dynamic>>.from(
-        (jsonDecode(prefs.getString('cache_custom_fonts') ?? '[]') as List)
-            .map((e) => Map<String, dynamic>.from(e as Map)),
-      );
-      customCloudWallpapers = List<Map<String, dynamic>>.from(
-        (jsonDecode(prefs.getString('cache_custom_wallpapers') ?? '[]') as List)
-            .map((e) => Map<String, dynamic>.from(e as Map)),
-      );
-      customCloudRingtones = List<Map<String, dynamic>>.from(
-        (jsonDecode(prefs.getString('cache_custom_ringtones') ?? '[]') as List)
-            .map((e) => Map<String, dynamic>.from(e as Map)),
-      );
-    } catch (_) {}
-
-    if (fontFamily.startsWith('custom_')) {
-      await ensureCustomFontLoaded(fontFamily);
-    }
+    themeNotifier.value = isDark ? ThemeMode.dark : ThemeMode.light;
+    localeNotifier.value = Locale(langCode);
+    await ensureUnifiedChimeFile();
+    settingsNotifier.value++;
   }
 
-  static Future<void> updateCloudAssets({
-    List<Map<String, dynamic>>? fonts,
-    List<Map<String, dynamic>>? wallpapers,
-    List<Map<String, dynamic>>? ringtones,
-    String? activeLevel,
-  }) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (fonts != null) {
-      customCloudFonts = fonts;
-      await prefs.setString('cache_custom_fonts', jsonEncode(fonts));
-    }
-    if (wallpapers != null) {
-      customCloudWallpapers = wallpapers;
-      await prefs.setString('cache_custom_wallpapers', jsonEncode(wallpapers));
-    }
-    if (ringtones != null) {
-      customCloudRingtones = ringtones;
-      await prefs.setString('cache_custom_ringtones', jsonEncode(ringtones));
-    }
-    if (activeLevel != null && activeLevel.trim().isNotEmpty) {
-      activeLevelLabel = activeLevel.trim();
-      await prefs.setString('active_level_label', activeLevelLabel);
-    }
-    _notify();
-  }
-
-  static Future<void> ensureCustomFontLoaded(String familyKey) async {
+  /// توليد ملف نغمة WAV موحدة ونقية للتطبيق ليعمل كصوت إشعار فعلي في أندرويد
+  static Future<String> ensureUnifiedChimeFile() async {
     try {
-      final match = customCloudFonts.firstWhere(
-        (f) => 'custom_${f['id'] ?? f['name']}' == familyKey,
-        orElse: () => {},
-      );
-      final url = (match['url'] ?? '').toString().trim();
-      if (url.isEmpty) return;
-
       final dir = await getApplicationDocumentsDirectory();
-      final fontsDir = Directory('${dir.path}/custom_fonts');
-      if (!fontsDir.existsSync()) fontsDir.createSync(recursive: true);
-
-      final safeName = familyKey.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-      final file = File('${fontsDir.path}/$safeName.ttf');
-      if (!file.existsSync()) {
-        final resp = await http.get(Uri.parse(url));
-        if (resp.statusCode == 200) {
-          await file.writeAsBytes(resp.bodyBytes);
-        }
+      final file = File('${dir.path}/sonaa_aldawa_unified_chime.wav');
+      if (!file.existsSync() || file.lengthSync() < 1000) {
+        final bytes = _generatePleasantChimeWav();
+        await file.writeAsBytes(bytes, flush: true);
       }
-      if (file.existsSync()) {
-        final bytes = await file.readAsBytes();
-        final loader = FontLoader(familyKey);
-        loader.addFont(Future.value(ByteData.sublistView(bytes)));
-        await loader.load();
-      }
-    } catch (_) {}
+      unifiedTonePath = file.path;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('unified_tone_path', file.path);
+      return file.path;
+    } catch (_) {
+      return '';
+    }
   }
 
-  static Future<void> setDark(bool dark) async {
-    await setThemePreset(dark ? 'dark' : 'light');
+  static Uint8List _generatePleasantChimeWav() {
+    const int sampleRate = 22050;
+    const double durationSec = 0.65;
+    final int numSamples = (sampleRate * durationSec).toInt();
+    final int dataSize = numSamples * 2;
+    final ByteData buffer = ByteData(44 + dataSize);
+
+    void writeStr(int offset, String s) {
+      for (int i = 0; i < s.length; i++) {
+        buffer.setUint8(offset + i, s.codeUnitAt(i));
+      }
+    }
+
+    writeStr(0, 'RIFF');
+    buffer.setUint32(4, 36 + dataSize, Endian.little);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    buffer.setUint32(16, 16, Endian.little);
+    buffer.setUint16(20, 1, Endian.little); // PCM
+    buffer.setUint16(22, 1, Endian.little); // Mono
+    buffer.setUint32(24, sampleRate, Endian.little);
+    buffer.setUint32(28, sampleRate * 2, Endian.little);
+    buffer.setUint16(32, 2, Endian.little);
+    buffer.setUint16(34, 16, Endian.little);
+    writeStr(36, 'data');
+    buffer.setUint32(40, dataSize, Endian.little);
+
+    // Dual-note pharmaceutical chime: E5 (659.25 Hz) -> B5 (987.77 Hz)
+    for (int i = 0; i < numSamples; i++) {
+      final double t = i / sampleRate;
+      final double freq = t < 0.24 ? 659.25 : 987.77;
+      final double localT = t < 0.24 ? t : (t - 0.24);
+      final double env = exp(-localT * 6.5) * (1.0 - exp(-localT * 180.0));
+      final double sample =
+          (sin(2 * pi * freq * t) + 0.35 * sin(2 * pi * freq * 2 * t)) *
+              env *
+              0.55;
+      final int pcm = (sample.clamp(-1.0, 1.0) * 32767).toInt();
+      buffer.setInt16(44 + i * 2, pcm, Endian.little);
+    }
+
+    return buffer.buffer.asUint8List();
   }
+
+  static bool get hasAnySecurityLock =>
+      appLockType != 'none' || fingerprintEnabled || faceUnlockEnabled;
 
   static Future<void> setThemePreset(String preset) async {
     themePreset = preset;
-    themeNotifier.value = preset == 'dark' ? ThemeMode.dark : ThemeMode.light;
+    themeNotifier.value = isDark ? ThemeMode.dark : ThemeMode.light;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('theme_preset', preset);
-    await prefs.setBool('is_dark', preset == 'dark');
-    _notify();
+    settingsNotifier.value++;
   }
 
   static Future<void> setLang(String code) async {
+    langCode = code;
     localeNotifier.value = Locale(code);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('lang_code', code);
-    _notify();
+    settingsNotifier.value++;
+  }
+
+  static Future<void> setFontFamily(String family) async {
+    fontFamily = family;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('font_family', family);
+    settingsNotifier.value++;
+  }
+
+  static Future<void> setFontScale(double scale) async {
+    fontScale = scale;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble('font_scale', scale);
+    settingsNotifier.value++;
   }
 
   static Future<void> setWallpaper(String type, String value) async {
@@ -217,122 +210,14 @@ class AppPrefs {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('wallpaper_type', type);
     await prefs.setString('wallpaper_value', value);
-    _notify();
+    settingsNotifier.value++;
   }
 
   static Future<void> setWallpaperDim(double dim) async {
-    wallpaperDim = dim.clamp(0.0, 0.95);
+    wallpaperDim = dim;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('wallpaper_dim', wallpaperDim);
-    _notify();
-  }
-
-  static Future<void> setFontFamily(String family) async {
-    fontFamily = family;
-    if (family.startsWith('custom_')) {
-      await ensureCustomFontLoaded(family);
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('font_family', family);
-    _notify();
-  }
-
-  static Future<void> setFontScale(double scale) async {
-    fontScale = scale;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('font_scale', scale);
-    _notify();
-  }
-
-  static Future<void> setSubjectsGrid(bool grid) async {
-    subjectsGrid = grid;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('subjects_grid', grid);
-    _notify();
-  }
-
-  static Future<void> setSubjectOrder(List<String> order) async {
-    subjectOrder = order;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('subject_order', order);
-    _notify();
-  }
-
-  static List<dynamic> applySubjectOrder(List<dynamic> rawSubjects) {
-    if (subjectOrder.isEmpty || rawSubjects.isEmpty) {
-      return List.from(rawSubjects);
-    }
-    final list = List<dynamic>.from(rawSubjects);
-    list.sort((a, b) {
-      final idA = (a['id'] ?? '').toString();
-      final idB = (b['id'] ?? '').toString();
-      final idxA = subjectOrder.indexOf(idA);
-      final idxB = subjectOrder.indexOf(idB);
-      if (idxA == -1 && idxB == -1) return 0;
-      if (idxA == -1) return 1;
-      if (idxB == -1) return -1;
-      return idxA.compareTo(idxB);
-    });
-    return list;
-  }
-
-  static Future<void> setCardRadius(double radius) async {
-    cardRadius = radius;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('card_radius', radius);
-    _notify();
-  }
-
-  static Future<void> setNotificationSound(
-      String soundKey, String soundName) async {
-    notificationSound = soundKey;
-    notificationSoundName = soundName;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('notification_sound', soundKey);
-    await prefs.setString('notification_sound_name', soundName);
-    _notify();
-  }
-
-  static Future<void> setDhikrInterval(int minutes) async {
-    dhikrIntervalMinutes = minutes;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('dhikr_interval_minutes', minutes);
-    _notify();
-  }
-
-  static Future<void> setTogglePref(String key, bool val) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(key, val);
-    switch (key) {
-      case 'show_announcements':
-        showAnnouncements = val;
-        break;
-      case 'show_quick_cards':
-        showQuickCards = val;
-        break;
-      case 'quiz_haptics':
-        quizHaptics = val;
-        break;
-      case 'data_saver':
-        dataSaver = val;
-        break;
-      case 'vibration_enabled':
-        vibrationEnabled = val;
-        break;
-      case 'notify_all':
-        notifyAll = val;
-        break;
-      case 'notify_academic':
-        notifyAcademic = val;
-        break;
-      case 'notify_private':
-        notifyPrivate = val;
-        break;
-      case 'mute_batch_chat':
-        muteBatchChat = val;
-        break;
-    }
-    _notify();
+    await prefs.setDouble('wallpaper_dim', dim);
+    settingsNotifier.value++;
   }
 
   static Future<void> setAppLockConfig({
@@ -340,147 +225,153 @@ class AppPrefs {
     String pin = '',
     String pattern = '',
     String password = '',
+    bool? fingerprint,
+    bool? faceUnlock,
   }) async {
     appLockType = lockType;
-    appPin = pin;
-    appPattern = pattern;
-    appPassword = password;
-    pinEnabled = lockType != 'none';
-    biometricEnabled = lockType == 'biometric';
+    if (lockType == 'pin' && pin.isNotEmpty) appPin = pin;
+    if (lockType == 'pattern' && pattern.isNotEmpty) appPattern = pattern;
+    if (lockType == 'password' && password.isNotEmpty) appPassword = password;
+    if (fingerprint != null) fingerprintEnabled = fingerprint;
+    if (faceUnlock != null) faceUnlockEnabled = faceUnlock;
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('app_lock_type', lockType);
-    await prefs.setBool('pin_enabled', pinEnabled);
-    await prefs.setBool('biometric_enabled', biometricEnabled);
-    await prefs.setString('app_pin', pin);
-    await prefs.setString('app_pattern', pattern);
-    await prefs.setString('app_password', password);
-    await prefs.setBool('app_lock_enabled', pinEnabled);
-    _notify();
+    await prefs.setString('app_lock_type', appLockType);
+    await prefs.setString('app_pin', appPin);
+    await prefs.setString('app_pattern', appPattern);
+    await prefs.setString('app_password', appPassword);
+    await prefs.setBool('fingerprint_enabled', fingerprintEnabled);
+    await prefs.setBool('face_unlock_enabled', faceUnlockEnabled);
+    settingsNotifier.value++;
   }
 
-  static Future<void> setAppPin(bool enabled, String pin) async {
-    await setAppLockConfig(
-      lockType: enabled ? 'pin' : 'none',
-      pin: enabled ? pin : '',
-    );
+  static Future<void> setBiometricToggles({
+    bool? fingerprint,
+    bool? faceUnlock,
+  }) async {
+    if (fingerprint != null) fingerprintEnabled = fingerprint;
+    if (faceUnlock != null) faceUnlockEnabled = faceUnlock;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('fingerprint_enabled', fingerprintEnabled);
+    await prefs.setBool('face_unlock_enabled', faceUnlockEnabled);
+    settingsNotifier.value++;
   }
 
-  /// Distinct icon and accent color per pharmacy subject
-  static ({IconData icon, Color color}) subjectVisuals(String subjectName) {
-    final name = subjectName.toLowerCase();
-    if (name.contains('انجليز') || name.contains('إنجليز') || name.contains('english')) {
-      return (icon: Icons.translate_rounded, color: const Color(0xFF1E88E5));
+  static Future<void> setTogglePref(String key, bool val) async {
+    if (key == 'notify_all') notifyAll = val;
+    if (key == 'notify_academic') notifyAcademic = val;
+    if (key == 'notify_private') notifyPrivate = val;
+    if (key == 'mute_batch_chat') muteBatchChat = val;
+    if (key == 'vibration_enabled') vibrationEnabled = val;
+    if (key == 'show_announcements') showAnnouncements = val;
+    if (key == 'show_quick_cards') showQuickCards = val;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(key, val);
+    settingsNotifier.value++;
+  }
+
+  static Future<void> setDhikrInterval(int mins) async {
+    dhikrIntervalMinutes = mins;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('dhikr_interval_minutes', mins);
+    settingsNotifier.value++;
+  }
+
+  static Future<void> setSubjectsGrid(bool grid) async {
+    subjectsGrid = grid;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('subjects_grid', grid);
+    settingsNotifier.value++;
+  }
+
+  static Future<void> updateCloudAssets({
+    List<Map<String, dynamic>>? fonts,
+    List<Map<String, dynamic>>? wallpapers,
+    List<Map<String, dynamic>>? ringtones,
+    String? activeLevel,
+  }) async {
+    if (fonts != null) cloudFonts = fonts;
+    if (wallpapers != null) cloudWallpapers = wallpapers;
+    if (ringtones != null) cloudRingtones = ringtones;
+    if (activeLevel != null && activeLevel.isNotEmpty) {
+      activeLevelLabel = activeLevel;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('active_level_label', activeLevel);
     }
-    if (name.contains('عرب') || name.contains('arabic')) {
-      return (icon: Icons.edit_note_rounded, color: const Color(0xFF00897B));
+    settingsNotifier.value++;
+  }
+
+  static List<Map<String, dynamic>> applySubjectOrder(
+      List<Map<String, dynamic>> list) {
+    if (subjectOrder.isEmpty) return list;
+    final copy = List<Map<String, dynamic>>.from(list);
+    copy.sort((a, b) {
+      final ia = subjectOrder.indexOf((a['id'] ?? '').toString());
+      final ib = subjectOrder.indexOf((b['id'] ?? '').toString());
+      if (ia == -1 && ib == -1) return 0;
+      if (ia == -1) return 1;
+      if (ib == -1) return -1;
+      return ia.compareTo(ib);
+    });
+    return copy;
+  }
+
+  static ({IconData icon, Color color}) subjectVisuals(String name) {
+    final n = name.toLowerCase();
+    if (n.contains('كيمياء') || n.contains('chem')) {
+      return (icon: Icons.science_rounded, color: const Color(0xFF00897B));
     }
-    if (name.contains('حساب') || name.contains('رياض') || name.contains('calc')) {
+    if (n.contains('أحياء') || n.contains('نبات') || n.contains('bio')) {
+      return (icon: Icons.biotech_rounded, color: const Color(0xFF2E7D32));
+    }
+    if (n.contains('حسابات') || n.contains('math') || n.contains('calc')) {
       return (icon: Icons.calculate_rounded, color: const Color(0xFF8E24AA));
     }
-    if (name.contains('حاسوب') || name.contains('كمبيوتر') || name.contains('computer')) {
-      return (icon: Icons.computer_rounded, color: const Color(0xFF3949AB));
+    if (n.contains('إنجليز') || n.contains('english')) {
+      return (icon: Icons.translate_rounded, color: const Color(0xFF1E88E5));
     }
-    if (name.contains('فيزيائ') || name.contains('physical')) {
-      return (icon: Icons.science_rounded, color: const Color(0xFFE53935));
+    if (n.contains('عرب') || n.contains('arab')) {
+      return (icon: Icons.edit_note_rounded, color: const Color(0xFF00796B));
     }
-    if (name.contains('كيمياء') || name.contains('عضو') || name.contains('تحليل') || name.contains('chem')) {
-      return (icon: Icons.biotech_rounded, color: const Color(0xFFD81B60));
+    if (n.contains('تشريح') || n.contains('فسيولوج') || n.contains('anat')) {
+      return (icon: Icons.monitor_heart_rounded, color: const Color(0xFFE53935));
     }
-    if (name.contains('تشريح') || name.contains('فسيولوج') || name.contains('أحياء') || name.contains('احياء') || name.contains('anatomy') || name.contains('physio')) {
-      return (icon: Icons.monitor_heart_rounded, color: const Color(0xFF00ACC1));
+    if (n.contains('صيدلان') || n.contains('دواء') || n.contains('pharm')) {
+      return (icon: Icons.medication_liquid_rounded, color: const Color(0xFF00897B));
     }
-    if (name.contains('صيدلان') || name.contains('دواء') || name.contains('عقاقير') || name.contains('pharm')) {
-      return (icon: Icons.medication_liquid_rounded, color: const Color(0xFF2E7D32));
-    }
-    if (name.contains('ثقاف') || name.contains('إسلام') || name.contains('اسلام') || name.contains('قرآن')) {
-      return (icon: Icons.auto_stories_rounded, color: const Color(0xFFF57C00));
-    }
-    return (icon: Icons.local_pharmacy_rounded, color: pharmaPrimary);
+    return (icon: Icons.menu_book_rounded, color: const Color(0xFF00897B));
   }
 
   static TextTheme applyFontToTextTheme(TextTheme base) {
-    String? familyName;
-    if (fontFamily.startsWith('custom_')) {
-      familyName = fontFamily;
-    } else {
-      switch (fontFamily) {
-        case 'cairo':
-          familyName = GoogleFonts.cairo().fontFamily;
-          break;
-        case 'tajawal':
-          familyName = GoogleFonts.tajawal().fontFamily;
-          break;
-        case 'amiri':
-          familyName = GoogleFonts.amiri().fontFamily;
-          break;
-        case 'ruqaa':
-          familyName = GoogleFonts.arefRuqaa().fontFamily;
-          break;
-        case 'almarai':
-          familyName = GoogleFonts.almarai().fontFamily;
-          break;
-        default:
-          return base;
-      }
-    }
-    return base.apply(fontFamily: familyName);
+    if (fontFamily == 'system') return base;
+    return base.apply(fontFamily: fontFamily);
   }
 
   static String exportBackupJson() {
-    return const JsonEncoder.withIndent('  ').convert({
-      'app': 'IQ_Pharmacy39',
-      'version': 3,
+    return jsonEncode({
       'theme_preset': themePreset,
-      'lang_code': localeNotifier.value.languageCode,
-      'wallpaper_type': wallpaperType == 'gallery' ? 'none' : wallpaperType,
-      'wallpaper_value': wallpaperType == 'gallery' ? '' : wallpaperValue,
-      'wallpaper_dim': wallpaperDim,
+      'lang_code': langCode,
       'font_family': fontFamily,
       'font_scale': fontScale,
       'subjects_grid': subjectsGrid,
-      'subject_order': subjectOrder,
-      'card_radius': cardRadius,
-      'notification_sound': notificationSound,
-      'notification_sound_name': notificationSoundName,
-      'vibration_enabled': vibrationEnabled,
-      'notify_all': notifyAll,
-      'notify_academic': notifyAcademic,
-      'notify_private': notifyPrivate,
-      'mute_batch_chat': muteBatchChat,
       'dhikr_interval_minutes': dhikrIntervalMinutes,
     });
   }
 
-  static Future<bool> importBackupJson(String rawJson) async {
+  static Future<bool> importBackupJson(String raw) async {
     try {
-      final map = jsonDecode(rawJson) as Map<String, dynamic>;
-      if (map['app'] != 'IQ_Pharmacy39') return false;
-
-      if (map['theme_preset'] != null) await setThemePreset(map['theme_preset']);
-      if (map['lang_code'] != null) await setLang(map['lang_code']);
-      if (map['wallpaper_type'] != null) {
-        await setWallpaper(map['wallpaper_type'], map['wallpaper_value'] ?? '');
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      if (map['theme_preset'] != null) {
+        await setThemePreset(map['theme_preset'].toString());
       }
-      if (map['wallpaper_dim'] != null) {
-        await setWallpaperDim((map['wallpaper_dim'] as num).toDouble());
+      if (map['lang_code'] != null) {
+        await setLang(map['lang_code'].toString());
       }
-      if (map['font_family'] != null) await setFontFamily(map['font_family']);
-      if (map['font_scale'] != null) {
+      if (map['font_family'] != null) {
+        await setFontFamily(map['font_family'].toString());
+      }
+      if (map['font_scale'] is num) {
         await setFontScale((map['font_scale'] as num).toDouble());
-      }
-      if (map['subjects_grid'] != null) await setSubjectsGrid(map['subjects_grid']);
-      if (map['subject_order'] != null) {
-        await setSubjectOrder(List<String>.from(map['subject_order']));
-      }
-      if (map['card_radius'] != null) {
-        await setCardRadius((map['card_radius'] as num).toDouble());
-      }
-      if (map['notification_sound'] != null) {
-        await setNotificationSound(
-          map['notification_sound'],
-          map['notification_sound_name'] ?? 'نغمة التطبيق الموحدة',
-        );
       }
       return true;
     } catch (_) {
@@ -491,176 +382,31 @@ class AppPrefs {
   static Future<void> resetAllSettings() async {
     await setThemePreset('light');
     await setLang('ar');
-    await setWallpaper('none', '');
-    await setWallpaperDim(0.35);
     await setFontFamily('system');
     await setFontScale(1.0);
-    await setSubjectsGrid(false);
-    await setSubjectOrder([]);
-    await setCardRadius(16.0);
-    await setNotificationSound('unified_default', 'نغمة التطبيق الموحدة');
-    await setTogglePref('vibration_enabled', true);
-    await setTogglePref('notify_all', true);
-    await setTogglePref('notify_academic', true);
-    await setTogglePref('notify_private', true);
-    await setTogglePref('mute_batch_chat', false);
-    await setDhikrInterval(15);
+    await setWallpaper('none', '');
+    await setDhikrInterval(30);
   }
 }
 
-/// 100% Offline Interactive Sound Effects Engine (Quiz Correct/Wrong & Attendance Check-in)
 class AppSoundEffects {
-  static final AudioPlayer _player = AudioPlayer();
-  static String? _correctPath;
-  static String? _wrongPath;
-  static String? _attendancePath;
-  static bool _initialized = false;
-
   static Future<void> init() async {
-    if (_initialized) return;
-    try {
-      final dir = await getApplicationDocumentsDirectory();
-      final soundsDir = Directory('${dir.path}/offline_sounds_v16');
-      if (!soundsDir.existsSync()) {
-        soundsDir.createSync(recursive: true);
-      }
-
-      final correctFile = File('${soundsDir.path}/correct_chime.wav');
-      if (!correctFile.existsSync()) {
-        await correctFile.writeAsBytes(
-          _buildToneSequenceWav([
-            (freq: 523.25, durationMs: 95, volume: 0.45), // C5
-            (freq: 659.25, durationMs: 95, volume: 0.50), // E5
-            (freq: 783.99, durationMs: 170, volume: 0.55), // G5
-          ]),
-        );
-      }
-      _correctPath = correctFile.path;
-
-      final wrongFile = File('${soundsDir.path}/wrong_alert.wav');
-      if (!wrongFile.existsSync()) {
-        await wrongFile.writeAsBytes(
-          _buildToneSequenceWav([
-            (freq: 240.0, durationMs: 140, volume: 0.50),
-            (freq: 185.0, durationMs: 210, volume: 0.55),
-          ]),
-        );
-      }
-      _wrongPath = wrongFile.path;
-
-      final attendanceFile = File('${soundsDir.path}/attendance_confirm.wav');
-      if (!attendanceFile.existsSync()) {
-        await attendanceFile.writeAsBytes(
-          _buildToneSequenceWav([
-            (freq: 659.25, durationMs: 110, volume: 0.55), // E5
-            (freq: 987.77, durationMs: 240, volume: 0.65), // B5
-          ]),
-        );
-      }
-      _attendancePath = attendanceFile.path;
-
-      _initialized = true;
-    } catch (_) {}
+    await AppPrefs.ensureUnifiedChimeFile();
   }
 
-  static Future<void> playCorrect() async {
-    try {
-      if (!_initialized) await init();
-      if (AppPrefs.quizHaptics) HapticFeedback.lightImpact();
-      if (_correctPath != null) {
-        await _player.stop();
-        await _player.play(DeviceFileSource(_correctPath!));
-      }
-    } catch (_) {}
+  static Future<void> playCorrectAnswer() async {
+    await SystemSound.play(SystemSoundType.click);
+    if (AppPrefs.vibrationEnabled) HapticFeedback.lightImpact();
   }
 
-  static Future<void> playWrong() async {
-    try {
-      if (!_initialized) await init();
-      if (AppPrefs.quizHaptics) HapticFeedback.heavyImpact();
-      if (_wrongPath != null) {
-        await _player.stop();
-        await _player.play(DeviceFileSource(_wrongPath!));
-      }
-    } catch (_) {}
+  static Future<void> playWrongAnswer() async {
+    await SystemSound.play(SystemSoundType.alert);
+    if (AppPrefs.vibrationEnabled) HapticFeedback.heavyImpact();
   }
 
   static Future<void> playAttendanceConfirmed() async {
-    try {
-      if (!_initialized) await init();
-      HapticFeedback.mediumImpact();
-      if (_attendancePath != null) {
-        await _player.stop();
-        await _player.play(DeviceFileSource(_attendancePath!));
-      }
-    } catch (_) {}
-  }
-
-  static Uint8List _buildToneSequenceWav(
-      List<({double freq, int durationMs, double volume})> notes) {
-    const int sampleRate = 22050;
-    final List<int> pcmSamples = [];
-
-    for (final note in notes) {
-      final int totalSamples = (sampleRate * note.durationMs / 1000).round();
-      for (int i = 0; i < totalSamples; i++) {
-        final double t = i / sampleRate;
-        // Smooth fade-in and fade-out envelope to avoid audio clicks
-        double env = 1.0;
-        final int fadeSamples = (sampleRate * 0.012).round();
-        if (i < fadeSamples) {
-          env = i / fadeSamples;
-        } else if (i > totalSamples - fadeSamples) {
-          env = (totalSamples - i) / fadeSamples;
-        }
-        final double wave = math.sin(2 * math.pi * note.freq * t) +
-            0.25 * math.sin(4 * math.pi * note.freq * t);
-        final int sample =
-            (wave * 0.8 * note.volume * env * 32767).round().clamp(-32768, 32767);
-        pcmSamples.add(sample & 0xFF);
-        pcmSamples.add((sample >> 8) & 0xFF);
-      }
-    }
-
-    final int dataSize = pcmSamples.length;
-    final int fileSize = 36 + dataSize;
-    final ByteData header = ByteData(44);
-
-    // RIFF header
-    header.setUint8(0, 0x52); // R
-    header.setUint8(1, 0x49); // I
-    header.setUint8(2, 0x46); // F
-    header.setUint8(3, 0x46); // F
-    header.setUint32(4, fileSize, Endian.little);
-    header.setUint8(8, 0x57); // W
-    header.setUint8(9, 0x41); // A
-    header.setUint8(10, 0x56); // V
-    header.setUint8(11, 0x45); // E
-
-    // fmt chunk
-    header.setUint8(12, 0x66); // f
-    header.setUint8(13, 0x6D); // m
-    header.setUint8(14, 0x74); // t
-    header.setUint8(15, 0x20); // space
-    header.setUint32(16, 16, Endian.little); // PCM chunk size
-    header.setUint16(20, 1, Endian.little); // PCM format
-    header.setUint16(22, 1, Endian.little); // Mono
-    header.setUint32(24, sampleRate, Endian.little);
-    header.setUint32(28, sampleRate * 2, Endian.little); // Byte rate
-    header.setUint16(32, 2, Endian.little); // Block align
-    header.setUint16(34, 16, Endian.little); // Bits per sample
-
-    // data chunk
-    header.setUint8(36, 0x64); // d
-    header.setUint8(37, 0x61); // a
-    header.setUint8(38, 0x74); // t
-    header.setUint8(39, 0x61); // a
-    header.setUint32(40, dataSize, Endian.little);
-
-    final bytes = BytesBuilder();
-    bytes.add(header.buffer.asUint8List());
-    bytes.add(pcmSamples);
-    return bytes.toBytes();
+    await SystemSound.play(SystemSoundType.alert);
+    if (AppPrefs.vibrationEnabled) HapticFeedback.mediumImpact();
   }
 }
 
@@ -670,60 +416,22 @@ class AppWallpaperScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
-      valueListenable: AppPrefs.settingsNotifier,
-      builder: (context, _, __) {
-        final hasWp = AppPrefs.hasActiveWallpaper;
-        if (!hasWp) return child;
-
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final dimOpacity = AppPrefs.wallpaperDim.clamp(0.0, 0.95);
-
-        Widget? bgImage;
-        if (AppPrefs.wallpaperType == 'gallery') {
-          final file = File(AppPrefs.wallpaperValue);
-          if (file.existsSync()) {
-            bgImage = Image.file(
-              file,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-            );
-          }
-        } else if (AppPrefs.wallpaperType == 'cloud') {
-          bgImage = Image.network(
-            AppPrefs.wallpaperValue,
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
-            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-          );
-        } else if (AppPrefs.wallpaperType == 'preset') {
-          final colorVal = int.tryParse(AppPrefs.wallpaperValue) ?? 0xFFE0F2F1;
-          bgImage = Container(color: Color(colorVal));
-        }
-
-        if (bgImage == null) return child;
-
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            bgImage,
-            IgnorePointer(
-              child: Container(
-                color: (isDark ? Colors.black : Colors.white)
-                    .withOpacity(dimOpacity),
-              ),
-            ),
-            Theme(
-              data: Theme.of(context).copyWith(
-                scaffoldBackgroundColor: Colors.transparent,
-              ),
-              child: child,
-            ),
-          ],
-        );
-      },
+    if (!AppPrefs.hasActiveWallpaper) return child;
+    final file = File(AppPrefs.wallpaperValue);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: file.existsSync()
+              ? Image.file(file, fit: BoxFit.cover)
+              : Container(color: AppPrefs.pharmaScaffoldBg),
+        ),
+        Positioned.fill(
+          child: Container(
+            color: Colors.black.withOpacity(AppPrefs.wallpaperDim),
+          ),
+        ),
+        child,
+      ],
     );
   }
 }

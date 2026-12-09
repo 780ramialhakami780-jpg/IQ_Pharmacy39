@@ -2,8 +2,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -81,7 +81,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
     _studentId = widget.studentId;
     _studentName = widget.studentName;
     _studentGender = widget.studentGender;
-    _appUnlocked = !_isLoggedIn || AppPrefs.appLockType == 'none';
+    _appUnlocked = !_isLoggedIn || !AppPrefs.hasAnySecurityLock;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _runStartupChecks();
     });
@@ -98,7 +98,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
     if (state == AppLifecycleState.resumed &&
         _isLoggedIn &&
         !_appUnlocked &&
-        AppPrefs.appLockType != 'none' &&
+        AppPrefs.hasAnySecurityLock &&
         !_isAuthenticating) {
       _triggerAppUnlock();
     }
@@ -121,7 +121,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
   }
 
   Future<void> _runStartupChecks() async {
-    if (_isLoggedIn && !_appUnlocked && AppPrefs.appLockType != 'none') {
+    if (_isLoggedIn && !_appUnlocked && AppPrefs.hasAnySecurityLock) {
       await _triggerAppUnlock();
     }
 
@@ -253,13 +253,8 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
                         }
                         await sink.flush();
                         await sink.close();
-                        await Share.shareXFiles(
-                          [XFile(file.path)],
-                          text: AppPrefs.tr(
-                            'تثبيت تحديث صناع الدواء v$targetVer',
-                            'Install Sonaa Al-Dawa update v$targetVer',
-                          ),
-                        );
+                        setDlg(() => downloading = false);
+                        await OpenFilex.open(file.path);
                       } catch (_) {
                         setDlg(() => downloading = false);
                       } finally {
@@ -331,7 +326,6 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
       builder: (context, _, __) {
         final isDark = AppPrefs.isDark;
 
-        // تثبيت وضوح أيقونات شريط الحالة العلوي للهاتف (البطارية، الشبكة، الواي فاي، الساعة)
         SystemChrome.setSystemUIOverlayStyle(
           SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
@@ -471,8 +465,10 @@ class _LockedSplashScreen extends StatelessWidget {
                   color: AppPrefs.pharmaPrimary.withOpacity(0.12),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
-                  Icons.fingerprint_rounded,
+                child: Icon(
+                  AppPrefs.faceUnlockEnabled
+                      ? Icons.face_unlock_rounded
+                      : Icons.fingerprint_rounded,
                   size: 68,
                   color: AppPrefs.pharmaPrimary,
                 ),
@@ -489,8 +485,8 @@ class _LockedSplashScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 AppPrefs.tr(
-                  'تحقق من هويتك بالبصمة أو قفل الجهاز للمتابعة',
-                  'Verify using biometrics or device lock to continue',
+                  'تحقق من هويتك بالبصمة أو قفل التطبيق للمتابعة',
+                  'Verify using biometrics or app lock to continue',
                 ),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.grey),
@@ -521,16 +517,153 @@ class _LockedSplashScreen extends StatelessWidget {
   }
 }
 
+/// لوحة رسم نمط سامسونج التفاعلية بالسحب الحقيقي (بدون أرقام مزعجة)
+class SamsungPatternPad extends StatefulWidget {
+  final void Function(String patternCode) onPatternCompleted;
+  final double size;
+
+  const SamsungPatternPad({
+    super.key,
+    required this.onPatternCompleted,
+    this.size = 240,
+  });
+
+  @override
+  State<SamsungPatternPad> createState() => _SamsungPatternPadState();
+}
+
+class _SamsungPatternPadState extends State<SamsungPatternPad> {
+  final List<int> _selected = [];
+  Offset? _currentDrag;
+
+  Offset _dotCenter(int index) {
+    final int row = index ~/ 3;
+    final int col = index % 3;
+    final double step = widget.size / 3;
+    return Offset(col * step + step / 2, row * step + step / 2);
+  }
+
+  void _checkHit(Offset localPos) {
+    final double hitRadius = widget.size / 6.5;
+    for (int i = 0; i < 9; i++) {
+      if (!_selected.contains(i)) {
+        final center = _dotCenter(i);
+        if ((localPos - center).distance <= hitRadius) {
+          setState(() => _selected.add(i));
+          HapticFeedback.selectionClick();
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: GestureDetector(
+        onPanStart: (details) {
+          setState(() {
+            _selected.clear();
+            _currentDrag = details.localPosition;
+          });
+          _checkHit(details.localPosition);
+        },
+        onPanUpdate: (details) {
+          setState(() => _currentDrag = details.localPosition);
+          _checkHit(details.localPosition);
+        },
+        onPanEnd: (_) {
+          final code = _selected.join('-');
+          setState(() => _currentDrag = null);
+          if (_selected.isNotEmpty) {
+            widget.onPatternCompleted(code);
+          }
+          Future.delayed(const Duration(milliseconds: 280), () {
+            if (mounted) setState(() => _selected.clear());
+          });
+        },
+        child: SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: CustomPaint(
+            painter: _PatternPainter(
+              selected: List<int>.from(_selected),
+              currentDrag: _currentDrag,
+              size: widget.size,
+              color: AppPrefs.pharmaPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PatternPainter extends CustomPainter {
+  final List<int> selected;
+  final Offset? currentDrag;
+  final double size;
+  final Color color;
+
+  _PatternPainter({
+    required this.selected,
+    required this.currentDrag,
+    required this.size,
+    required this.color,
+  });
+
+  Offset _center(int index) {
+    final int row = index ~/ 3;
+    final int col = index % 3;
+    final double step = size / 3;
+    return Offset(col * step + step / 2, row * step + step / 2);
+  }
+
+  @override
+  void paint(Canvas canvas, Size canvasSize) {
+    final linePaint = Paint()
+      ..color = color.withOpacity(0.75)
+      ..strokeWidth = 5.0
+      ..strokeCap = StrokeCap.round;
+
+    for (int i = 0; i < selected.length - 1; i++) {
+      canvas.drawLine(_center(selected[i]), _center(selected[i + 1]), linePaint);
+    }
+    if (selected.isNotEmpty && currentDrag != null) {
+      canvas.drawLine(_center(selected.last), currentDrag!, linePaint);
+    }
+
+    for (int i = 0; i < 9; i++) {
+      final c = _center(i);
+      final isSel = selected.contains(i);
+
+      if (isSel) {
+        final haloPaint = Paint()..color = color.withOpacity(0.18);
+        canvas.drawCircle(c, 22, haloPaint);
+      }
+
+      final dotPaint = Paint()
+        ..color = isSel ? color : Colors.grey.withOpacity(0.45);
+      canvas.drawCircle(c, isSel ? 9 : 7, dotPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PatternPainter oldDelegate) => true;
+}
+
 class AppLockSecurityGate {
   static final LocalAuthentication _auth = LocalAuthentication();
 
   static Future<bool> authenticateWithDeviceBiometrics() async {
     try {
-      final bool canCheckBiometrics = await _auth.canCheckBiometrics;
-      final bool isDeviceSupported = await _auth.isDeviceSupported();
-      if (!canCheckBiometrics && !isDeviceSupported) {
-        return true;
-      }
+      final bool canCheck = await _auth.canCheckBiometrics;
+      final bool isSupported = await _auth.isDeviceSupported();
+      if (!canCheck && !isSupported) return false;
+
+      final enrolled = await _auth.getAvailableBiometrics();
+      if (enrolled.isEmpty && !isSupported) return false;
+
       return await _auth.authenticate(
         localizedReason: AppPrefs.tr(
           'يرجى تأكيد هويتك لفتح تطبيق صناع الدواء',
@@ -547,15 +680,21 @@ class AppLockSecurityGate {
   }
 
   static Future<bool> verify(BuildContext context) async {
+    if (!AppPrefs.hasAnySecurityLock) return true;
+
+    // 1. إذا كانت بصمة الإصبع أو بصمة الوجه مفعّلة، نبدأ بالتحقق الحيوي أولاً
+    if (AppPrefs.fingerprintEnabled || AppPrefs.faceUnlockEnabled) {
+      final bioOk = await authenticateWithDeviceBiometrics();
+      if (bioOk) return true;
+      if (AppPrefs.appLockType == 'none') return false;
+    }
+
     final type = AppPrefs.appLockType;
     if (type == 'none') return true;
 
-    if (type == 'biometric') {
-      return await authenticateWithDeviceBiometrics();
-    }
-
+    // 2. إذا كان القفل الأساسي هو النمط (Pattern)
     if (type == 'pattern') {
-      final nodes = <int>[];
+      String? err;
       final ok = await showModalBottomSheet<bool>(
         context: context,
         isDismissible: false,
@@ -569,86 +708,42 @@ class AppLockSecurityGate {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    AppPrefs.tr('ارسم نقش النمط لفتح التطبيق',
+                    AppPrefs.tr('ارسم النمط لفتح التطبيق',
                         'Draw Pattern to Unlock'),
                     style: const TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.bold),
+                        fontSize: 18, fontWeight: FontWeight.bold),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    nodes.isEmpty
-                        ? AppPrefs.tr('اضغط على النقاط بالترتيب',
-                            'Tap dots in sequence')
-                        : nodes.map((e) => e + 1).join(' → '),
-                    style: const TextStyle(
-                        color: AppPrefs.pharmaPrimary,
-                        fontWeight: FontWeight.bold),
+                  if (err != null) ...[
+                    const SizedBox(height: 6),
+                    Text(err!,
+                        style: const TextStyle(
+                            color: Colors.red, fontWeight: FontWeight.bold)),
+                  ],
+                  const SizedBox(height: 14),
+                  SamsungPatternPad(
+                    onPatternCompleted: (code) {
+                      if (code == AppPrefs.appPattern) {
+                        Navigator.pop(ctx, true);
+                      } else {
+                        setSheet(() {
+                          err = AppPrefs.tr(
+                              'النمط غير صحيح، حاول مرة أخرى',
+                              'Incorrect pattern, try again');
+                        });
+                      }
+                    },
                   ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: 220,
-                    height: 220,
-                    child: GridView.builder(
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 18,
-                        crossAxisSpacing: 18,
-                      ),
-                      itemCount: 9,
-                      itemBuilder: (_, i) {
-                        final active = nodes.contains(i);
-                        return GestureDetector(
-                          onTap: () {
-                            if (!active) {
-                              setSheet(() => nodes.add(i));
-                            }
-                          },
-                          child: CircleAvatar(
-                            backgroundColor: active
-                                ? AppPrefs.pharmaPrimary
-                                : Colors.grey.withOpacity(0.22),
-                            child: Text(
-                              '${i + 1}',
-                              style: TextStyle(
-                                color: active ? Colors.white : Colors.black87,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        );
+                  if (AppPrefs.fingerprintEnabled ||
+                      AppPrefs.faceUnlockEnabled)
+                    TextButton.icon(
+                      onPressed: () async {
+                        final bioOk = await authenticateWithDeviceBiometrics();
+                        if (bioOk && ctx.mounted) Navigator.pop(ctx, true);
                       },
+                      icon: const Icon(Icons.fingerprint_rounded),
+                      label: Text(AppPrefs.tr(
+                          'استخدام البصمة', 'Use Biometrics')),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => setSheet(() => nodes.clear()),
-                          child: Text(AppPrefs.tr('مسح', 'Clear')),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppPrefs.pharmaPrimary,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: () {
-                            if (nodes.join('-') == AppPrefs.appPattern) {
-                              Navigator.pop(ctx, true);
-                            } else {
-                              setSheet(() => nodes.clear());
-                            }
-                          },
-                          child: Text(AppPrefs.tr('تأكيد', 'Unlock')),
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -658,6 +753,7 @@ class AppLockSecurityGate {
       return ok == true;
     }
 
+    // 3. رمز PIN أو كلمة المرور
     final controller = TextEditingController();
     String? errorMsg;
 
@@ -731,21 +827,22 @@ class AppLockSecurityGate {
                   child: Text(AppPrefs.tr('تأكيد', 'Confirm'),
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
-                TextButton.icon(
-                  onPressed: () async {
-                    final bioOk = await authenticateWithDeviceBiometrics();
-                    if (bioOk && ctx.mounted) {
-                      Navigator.pop(ctx, true);
-                    }
-                  },
-                  icon: const Icon(Icons.fingerprint_rounded),
-                  label: Text(
-                    AppPrefs.tr(
-                      'استخدام بصمة / قفل الهاتف',
-                      'Use Biometrics / Device Lock',
+                if (AppPrefs.fingerprintEnabled || AppPrefs.faceUnlockEnabled)
+                  TextButton.icon(
+                    onPressed: () async {
+                      final bioOk = await authenticateWithDeviceBiometrics();
+                      if (bioOk && ctx.mounted) {
+                        Navigator.pop(ctx, true);
+                      }
+                    },
+                    icon: const Icon(Icons.fingerprint_rounded),
+                    label: Text(
+                      AppPrefs.tr(
+                        'استخدام بصمة الإصبع / الوجه',
+                        'Use Fingerprint / Face',
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
