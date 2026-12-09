@@ -52,6 +52,9 @@ jobs:
       - name: Configure Android Platform, Package ID, Icon, Signing and Permissions
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --project-name iq_pharmacy39 .
@@ -61,13 +64,17 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > android/app/sonaa-release.jks
           else
-            keytool -genkeypair -v -keystore android/app/sonaa-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias sonaa_key -storepass SonaaAlDawa39 -keypass SonaaAlDawa39 -dname "CN=Sonaa Al-Dawa Batch 39, OU=Pharmacy, O=Sanaa University, L=Sanaa, S=Sanaa, C=YE"
+            keytool -genkeypair -v -keystore android/app/sonaa-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias "${KEY_ALIAS:-sonaa_key}" -storepass "${KEYSTORE_PASSWORD:-SonaaAlDawa39}" -keypass "${KEY_PASSWORD:-SonaaAlDawa39}" -dname "CN=Sonaa Al-Dawa Batch 39, OU=Pharmacy, O=Sanaa University, L=Sanaa, S=Sanaa, C=YE"
             base64 -w 0 android/app/sonaa-release.jks > /tmp/keystore_base64.txt
           fi
 
           python3 << 'EOF'
           import os, re, shutil, glob, subprocess
           nl = chr(10)
+
+          store_pass = os.environ.get("KEYSTORE_PASSWORD", "").strip() or "SonaaAlDawa39"
+          key_alias = os.environ.get("KEY_ALIAS", "").strip() or "sonaa_key"
+          key_pass = os.environ.get("KEY_PASSWORD", "").strip() or store_pass
 
           # 1. تحويل أيقونة التطبيق إلى PNG قياسي بأمان تام
           repo_icons = (
@@ -186,9 +193,9 @@ jobs:
                   '    signingConfigs {' + nl +
                   '        create("release") {' + nl +
                   '            storeFile = file("sonaa-release.jks")' + nl +
-                  '            storePassword = "SonaaAlDawa39"' + nl +
-                  '            keyAlias = "sonaa_key"' + nl +
-                  '            keyPassword = "SonaaAlDawa39"' + nl +
+                  f'            storePassword = "{store_pass}"' + nl +
+                  f'            keyAlias = "{key_alias}"' + nl +
+                  f'            keyPassword = "{key_pass}"' + nl +
                   '        }' + nl +
                   '    }' + nl
               )
