@@ -23,6 +23,7 @@ class AppPrefs {
   static String langCode = 'ar';
   static String fontFamily = 'system';
   static double fontScale = 1.0;
+  static double cardRadius = 18.0;
 
   static String wallpaperType = 'none';
   static String wallpaperValue = '';
