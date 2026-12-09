@@ -212,6 +212,41 @@ jobs:
                   content += nl + 'dependencies {' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + nl + '}' + nl
               with open(kts_path, "w", encoding="utf-8") as f:
                   f.write(content)
+
+          # 5. تحويل MainActivity.kt إلى FlutterFragmentActivity لعمل بصمة الإصبع والوجه (local_auth)
+          for kt in glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True):
+              with open(kt, "r", encoding="utf-8") as f:
+                  kt_src = f.read()
+              kt_src = kt_src.replace(
+                  "io.flutter.embedding.android.FlutterActivity",
+                  "io.flutter.embedding.android.FlutterFragmentActivity"
+              )
+              kt_src = kt_src.replace(": FlutterActivity()", ": FlutterFragmentActivity()")
+              with open(kt, "w", encoding="utf-8") as f:
+                  f.write(kt_src)
+
+          # 6. توليد ملف نغمة الإشعار الموحدة داخل res/raw/sonaa_chime.wav ليعمل بصوت فعلي في أندرويد وسامسونج
+          import struct, math
+          raw_dir = "android/app/src/main/res/raw"
+          os.makedirs(raw_dir, exist_ok=True)
+          wav_path = os.path.join(raw_dir, "sonaa_chime.wav")
+          sample_rate = 22050
+          duration = 0.65
+          num_samples = int(sample_rate * duration)
+          frames = bytearray()
+          for i in range(num_samples):
+              t = i / sample_rate
+              freq = 659.25 if t < 0.24 else 987.77
+              lt = t if t < 0.24 else (t - 0.24)
+              env = math.exp(-lt * 6.5) * (1.0 - math.exp(-lt * 180.0))
+              val = (math.sin(2 * math.pi * freq * t) + 0.35 * math.sin(2 * math.pi * freq * 2 * t)) * env * 0.65
+              pcm = max(-32767, min(32767, int(val * 32767)))
+              frames += struct.pack("<h", pcm)
+          data_size = len(frames)
+          with open(wav_path, "wb") as wf:
+              wf.write(b"RIFF" + struct.pack("<I", 36 + data_size) + b"WAVE")
+              wf.write(b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, sample_rate, sample_rate * 2, 2, 16))
+              wf.write(b"data" + struct.pack("<I", data_size) + frames)
           EOF
 
       - name: Save Keystore Secret File (First Run Only)
