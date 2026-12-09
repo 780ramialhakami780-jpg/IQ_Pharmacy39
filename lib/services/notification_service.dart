@@ -22,11 +22,11 @@ class NotificationService {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
-  static const String _unifiedChannelId = 'sonaa_aldawa_unified_v5';
-  static const String _lectureChannelId = 'sonaa_aldawa_lectures_v5';
-  static const String _attendanceChannelId = 'sonaa_aldawa_attendance_v5';
-  static const String _dhikrChannelId = 'sonaa_aldawa_dhikr_v5';
-  static const String _savedOfflineAlarmsKey = 'sonaa_offline_exact_alarms_v5';
+  static const String _unifiedChannelId = 'sonaa_aldawa_unified_v6';
+  static const String _lectureChannelId = 'sonaa_aldawa_lectures_v6';
+  static const String _attendanceChannelId = 'sonaa_aldawa_attendance_v6';
+  static const String _dhikrChannelId = 'sonaa_aldawa_dhikr_v6';
+  static const String _savedOfflineAlarmsKey = 'sonaa_offline_exact_alarms_v6';
 
   static List<String> customDhikrList = [
     'اذكر الله: سبحان الله وبحمده، سبحان الله العظيم 🌿',
@@ -81,12 +81,8 @@ class NotificationService {
     );
   }
 
-  AndroidNotificationSound? _getUnifiedAndroidSound() {
-    final path = AppPrefs.unifiedTonePath;
-    if (path.isNotEmpty && File(path).existsSync()) {
-      return UriAndroidNotificationSound(Uri.file(path).toString());
-    }
-    return null;
+  AndroidNotificationSound _getUnifiedAndroidSound() {
+    return const RawResourceAndroidNotificationSound('sonaa_chime');
   }
 
   Future<void> initialize() async {
@@ -367,7 +363,43 @@ class NotificationService {
     }
   }
 
-  /// جدولة إشعارات الأذكار كإشعارات نظام حقيقية في شريط الحالة (داخل التطبيق وفي الخلفية) بالنغمة الموحدة
+  /// عرض الشريط العائم الأسود للأذكار داخل التطبيق لمدة 5 ثوانٍ
+  void _showFloatingDhikrSnackBar(String text, {BuildContext? context}) {
+    final targetCtx = context ?? navigatorKey.currentContext;
+    if (targetCtx == null || !targetCtx.mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(targetCtx);
+    if (messenger == null) return;
+
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.auto_awesome_rounded,
+                color: Colors.amberAccent, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                text,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13.5,
+                ),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: const Color(0xFF1E1E1E),
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        duration: const Duration(seconds: 5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
+
+  /// تذكير الأذكار الدوري: يظهر كشريط أسود عائم لمدة 5 ثوانٍ داخل التطبيق بالإضافة لإشعارات الخلفية بالنغمة الموحدة
   void startPeriodicDhikrReminder({BuildContext? context}) {
     _dhikrTimer?.cancel();
     final mins = AppPrefs.dhikrIntervalMinutes;
@@ -375,12 +407,22 @@ class NotificationService {
 
     _scheduleBackgroundDhikrBatch(mins);
 
+    final list = customDhikrList.isNotEmpty
+        ? customDhikrList
+        : ['سبحان الله وبحمده، سبحان الله العظيم 🌿'];
+
+    // إظهار الذكر مباشرة في الشريط العائم الأسود لمدة 5 ثوانٍ عند الدخول للتطبيق
+    Future.delayed(const Duration(seconds: 2), () {
+      if (!AppPrefs.notifyAll) return;
+      final firstText = list[Random().nextInt(list.length)];
+      _showFloatingDhikrSnackBar(firstText, context: context);
+    });
+
     _dhikrTimer = Timer.periodic(Duration(minutes: mins), (_) async {
       if (!AppPrefs.notifyAll) return;
-      final list = customDhikrList.isNotEmpty
-          ? customDhikrList
-          : ['سبحان الله وبحمده، سبحان الله العظيم 🌿'];
       final randomText = list[Random().nextInt(list.length)];
+
+      _showFloatingDhikrSnackBar(randomText, context: context);
 
       await showInstantLocalNotification(
         id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
