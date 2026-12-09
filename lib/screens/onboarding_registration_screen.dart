@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_prefs.dart';
+import '../main.dart';
 
 class OnboardingRegistrationScreen extends StatefulWidget {
   final VoidCallback onCompleted;
@@ -37,12 +38,13 @@ class _OnboardingRegistrationScreenState
 
   final TextEditingController _uniEmailPrefixController = TextEditingController();
 
-  // Security Step State (Samsung OneUI style)
-  String _selectedLockType = 'none'; // 'none' | 'biometric' | 'pattern' | 'pin' | 'password'
+  // Samsung OneUI Screen Lock & Biometrics State
+  String _selectedLockType = 'none'; // 'none' | 'pin' | 'password' | 'pattern'
   String _configuredPin = '';
-  String _configuredPattern = '';
   String _configuredPassword = '';
-  bool _biometricVerified = false;
+  String _configuredPattern = '';
+  bool _faceEnabled = false;
+  bool _fingerprintEnabled = false;
 
   // Quick Setup State
   bool _isDarkMode = false;
@@ -486,47 +488,148 @@ class _OnboardingRegistrationScreenState
     }
   }
 
-  /// واجهات إعداد مخصصة لكل نوع قفل بنمط سامسونج (OneUI)
-  Future<void> _configureBiometricSetup() async {
-    try {
-      final auth = LocalAuthentication();
-      final supported =
-          await auth.canCheckBiometrics || await auth.isDeviceSupported();
-      if (!supported) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppPrefs.tr(
-                'جهازك لا يدعم المصادقة الحيوية، يمكنك اختيار النقش أو رمز PIN أو كلمة المرور.',
-                'Device biometrics unavailable; please choose Pattern, PIN or Password.',
-              ),
+  void _showRedErrorBar(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.error_outline_rounded, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(msg,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
             ),
+          ],
+        ),
+        backgroundColor: Colors.red.shade700,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
+
+  /// تفعيل بصمة الإصبع أو بصمة الوجه بنمط سامسونج OneUI مع إظهار شريط أحمر إذا لم تكن مفعّلة في الهاتف
+  Future<void> _toggleSamsungBiometric({
+    required bool isFace,
+    required bool enable,
+  }) async {
+    if (!enable) {
+      setState(() {
+        if (isFace) {
+          _faceEnabled = false;
+        } else {
+          _fingerprintEnabled = false;
+        }
+      });
+      return;
+    }
+
+    final auth = LocalAuthentication();
+    try {
+      final bool canCheck = await auth.canCheckBiometrics;
+      final bool isSupported = await auth.isDeviceSupported();
+      final List<BiometricType> available = await auth.getAvailableBiometrics();
+
+      if ((!canCheck && !isSupported) || available.isEmpty) {
+        _showRedErrorBar(
+          isFace
+              ? AppPrefs.tr(
+                  'يرجى تفعيل بصمة الوجه من إعدادات الهاتف أولاً.',
+                  'Please enable Face recognition in phone settings first.',
+                )
+              : AppPrefs.tr(
+                  'يرجى تفعيل بصمة الإصبع من إعدادات الهاتف أولاً.',
+                  'Please enable Fingerprints in phone settings first.',
+                ),
+        );
+        return;
+      }
+
+      if (isFace &&
+          !available.contains(BiometricType.face) &&
+          !available.contains(BiometricType.weak) &&
+          !available.contains(BiometricType.strong)) {
+        _showRedErrorBar(
+          AppPrefs.tr(
+            'يرجى تفعيل بصمة الوجه من إعدادات الهاتف أولاً.',
+            'Please enable Face recognition in phone settings first.',
           ),
         );
         return;
       }
-      final ok = await auth.authenticate(
-        localizedReason: AppPrefs.tr(
-          'تحقق لتفعيل قفل التطبيق التلقائي',
-          'Verify to enable automatic app lock',
-        ),
+
+      if (!isFace &&
+          !available.contains(BiometricType.fingerprint) &&
+          !available.contains(BiometricType.strong) &&
+          !available.contains(BiometricType.weak)) {
+        _showRedErrorBar(
+          AppPrefs.tr(
+            'يرجى تفعيل بصمة الإصبع من إعدادات الهاتف أولاً.',
+            'Please enable Fingerprints in phone settings first.',
+          ),
+        );
+        return;
+      }
+
+      final bool verified = await auth.authenticate(
+        localizedReason: isFace
+            ? AppPrefs.tr(
+                'تحقق ببصمة الوجه لتفعيل الدخول السريع',
+                'Verify Face recognition to enable quick unlock',
+              )
+            : AppPrefs.tr(
+                'المس مستشعر البصمة لتفعيل قفل بصمة الإصبع',
+                'Touch fingerprint sensor to enable fingerprint unlock',
+              ),
         options: const AuthenticationOptions(
           stickyAuth: true,
-          biometricOnly: false,
+          biometricOnly: true,
         ),
       );
-      if (mounted && ok) {
-        setState(() {
-          _biometricVerified = true;
-          _selectedLockType = 'biometric';
-        });
+
+      if (mounted) {
+        if (verified) {
+          setState(() {
+            if (isFace) {
+              _faceEnabled = true;
+            } else {
+              _fingerprintEnabled = true;
+            }
+          });
+        } else {
+          _showRedErrorBar(
+            isFace
+                ? AppPrefs.tr(
+                    'تعذر التحقق من بصمة الوجه، تأكد من تفعيلها في الهاتف أولاً.',
+                    'Face verification failed; ensure Face unlock is enabled on phone.',
+                  )
+                : AppPrefs.tr(
+                    'تعذر التحقق من بصمة الإصبع، تأكد من تفعيلها في الهاتف أولاً.',
+                    'Fingerprint verification failed; ensure Fingerprints are enabled on phone.',
+                  ),
+          );
+        }
       }
-    } catch (_) {}
+    } catch (_) {
+      _showRedErrorBar(
+        isFace
+            ? AppPrefs.tr(
+                'يرجى تفعيل بصمة الوجه من إعدادات الهاتف أولاً.',
+                'Please enable Face recognition in phone settings first.',
+              )
+            : AppPrefs.tr(
+                'يرجى تفعيل بصمة الإصبع من إعدادات الهاتف أولاً.',
+                'Please enable Fingerprints in phone settings first.',
+              ),
+      );
+    }
   }
 
+  /// شاشة رسم نمط سامسونج التفاعلية بالسحب
   Future<void> _openSamsungPatternSetupSheet() async {
-    final List<int> nodes = [];
+    String? errMsg;
     final result = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -553,108 +656,41 @@ class _OnboardingRegistrationScreenState
                     size: 36, color: AppPrefs.pharmaPrimary),
                 const SizedBox(height: 8),
                 Text(
-                  AppPrefs.tr('تعيين نقش النمط (Pattern)',
-                      'Set Unlock Pattern'),
+                  AppPrefs.tr('ارسم نمطاً لفتح التطبيق', 'Draw an Unlock Pattern'),
                   style: const TextStyle(
                       fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  nodes.isEmpty
-                      ? AppPrefs.tr(
-                          'اختر 4 نقاط على الأقل بالترتيب لتكوين النمط',
-                          'Select at least 4 dots in sequence to form pattern')
-                      : '${AppPrefs.tr('التسلسل المختار:', 'Selected:')} ${nodes.map((e) => e + 1).join(' → ')}',
-                  style: const TextStyle(
-                      fontSize: 13,
-                      color: AppPrefs.pharmaPrimary,
-                      fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: 225,
-                  height: 225,
-                  child: GridView.builder(
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 18,
-                      crossAxisSpacing: 18,
-                    ),
-                    itemCount: 9,
-                    itemBuilder: (_, i) {
-                      final active = nodes.contains(i);
-                      return GestureDetector(
-                        onTap: () {
-                          if (!active) {
-                            setSheet(() => nodes.add(i));
-                          }
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: active
-                                ? AppPrefs.pharmaPrimary
-                                : Colors.grey.withOpacity(0.18),
-                            border: Border.all(
-                              color: active
-                                  ? AppPrefs.pharmaPrimary
-                                  : Colors.grey.shade400,
-                              width: 2,
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              '${i + 1}',
-                              style: TextStyle(
-                                color: active ? Colors.white : Colors.black87,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                  errMsg ??
+                      AppPrefs.tr(
+                        'اسحب إصبعك لتوصيل 4 نقاط على الأقل',
+                        'Drag your finger to connect at least 4 dots',
+                      ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: errMsg != null ? Colors.red : AppPrefs.pharmaPrimary,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => setSheet(() => nodes.clear()),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                        ),
-                        child: Text(AppPrefs.tr('مسح النمط', 'Clear')),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: nodes.length >= 4
-                            ? () => Navigator.pop(ctx, nodes.join('-'))
-                            : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppPrefs.pharmaPrimary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                        ),
-                        child: Text(
-                            AppPrefs.tr('اعتماد النمط', 'Confirm Pattern'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 16),
+                SamsungPatternPad(
+                  size: 245,
+                  onPatternCompleted: (code) {
+                    final count = code.split('-').length;
+                    if (count < 4) {
+                      setSheet(() {
+                        errMsg = AppPrefs.tr(
+                          'يجب توصيل 4 نقاط على الأقل، أعد الرسم',
+                          'Connect at least 4 dots, draw again',
+                        );
+                      });
+                    } else {
+                      Navigator.pop(ctx, code);
+                    }
+                  },
                 ),
+                const SizedBox(height: 12),
               ],
             ),
           ),
@@ -848,10 +884,6 @@ class _OnboardingRegistrationScreenState
   }
 
   Future<void> _proceedFromSecurityStep() async {
-    if (_selectedLockType == 'biometric' && !_biometricVerified) {
-      await _configureBiometricSetup();
-      if (!_biometricVerified) return;
-    }
     if (_selectedLockType == 'pattern' && _configuredPattern.length < 4) {
       await _openSamsungPatternSetupSheet();
       if (_configuredPattern.length < 4) return;
@@ -907,6 +939,8 @@ class _OnboardingRegistrationScreenState
       pin: _selectedLockType == 'pin' ? _configuredPin : '',
       pattern: _selectedLockType == 'pattern' ? _configuredPattern : '',
       password: _selectedLockType == 'password' ? _configuredPassword : '',
+      fingerprint: _fingerprintEnabled,
+      faceUnlock: _faceEnabled,
     );
 
     setState(() => _isVerifying = false);
@@ -1438,115 +1472,178 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// Step 3: Samsung OneUI-Style Security & App Lock Setup Screen
+  /// Step 3: واجهة نوع قفل الشاشة والمصادقة الحيوية بنمط سامسونج OneUI (مثل الصورة المرفقة)
   Widget _buildSecurityLockSetupStep() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 8),
-          Center(
-            child: Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: AppPrefs.pharmaPrimary.withOpacity(0.12),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.shield_rounded,
-                size: 52,
-                color: AppPrefs.pharmaPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            AppPrefs.tr('الأمان وقفل التطبيق', 'Security & App Lock'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
           const SizedBox(height: 6),
           Text(
+            AppPrefs.tr('نوع قفل التطبيق والأمان', 'App Lock Type & Security'),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text(
             AppPrefs.tr(
-              'اختر نوع القفل المطلوب واضغط عليه لضبطه بنمط الحماية المخصص',
-              'Select a lock type and tap it to configure its dedicated security screen',
+              'اختر وسيلة قفل التطبيق وفعل البصمة أو التعرف على الوجه',
+              'Choose app lock method and enable Fingerprints or Face recognition',
             ),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13.5, color: Colors.grey),
+            style: const TextStyle(fontSize: 13, color: Colors.grey),
           ),
+          const SizedBox(height: 18),
+
+          // المجموعة الأولى: أنواع القفل (PIN, Password, Pattern, None)
+          Container(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                _samsungLockTypeRow(
+                  title: AppPrefs.tr('رمز PIN رقمي', 'PIN'),
+                  subtitle: _configuredPin.isNotEmpty
+                      ? AppPrefs.tr('أمان متوسط إلى عالٍ • تم الضبط ✓',
+                          'Medium-high security • Configured ✓')
+                      : AppPrefs.tr(
+                          'أمان متوسط إلى عالٍ', 'Medium-high security'),
+                  selected: _selectedLockType == 'pin',
+                  onTap: _openSamsungPinSetupSheet,
+                ),
+                const Divider(height: 1, indent: 20, endIndent: 20),
+                _samsungLockTypeRow(
+                  title: AppPrefs.tr('كلمة مرور', 'Password'),
+                  subtitle: _configuredPassword.isNotEmpty
+                      ? AppPrefs.tr(
+                          'أمان عالٍ • تم الضبط ✓', 'High security • Configured ✓')
+                      : AppPrefs.tr('أمان عالٍ', 'High security'),
+                  selected: _selectedLockType == 'password',
+                  onTap: _openSamsungPasswordSetupSheet,
+                ),
+                const Divider(height: 1, indent: 20, endIndent: 20),
+                _samsungLockTypeRow(
+                  title: AppPrefs.tr('نقش نمط (Pattern)', 'Pattern'),
+                  subtitle: _configuredPattern.isNotEmpty
+                      ? AppPrefs.tr('أمان متوسط • تم رسم النمط ✓',
+                          'Medium security • Pattern set ✓')
+                      : AppPrefs.tr('أمان متوسط', 'Medium security'),
+                  selected: _selectedLockType == 'pattern',
+                  onTap: _openSamsungPatternSetupSheet,
+                ),
+                const Divider(height: 1, indent: 20, endIndent: 20),
+                _samsungLockTypeRow(
+                  title: AppPrefs.tr('بدون قفل', 'None'),
+                  subtitle: AppPrefs.tr(
+                      'الدخول المباشر بدون قفل', 'No security'),
+                  selected: _selectedLockType == 'none',
+                  onTap: () => setState(() => _selectedLockType = 'none'),
+                ),
+              ],
+            ),
+          ),
+
           const SizedBox(height: 20),
-          _buildLockOptionCard(
-            value: 'biometric',
-            icon: Icons.fingerprint_rounded,
-            title: AppPrefs.tr(
-              'البصمة / قفل النظام الذكي',
-              'Biometrics / Smart Device Lock',
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Text(
+              AppPrefs.tr('المصادقة الحيوية (Biometrics)', 'Biometrics'),
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.bold,
+                color: Colors.grey,
+              ),
             ),
-            subtitle: _biometricVerified
-                ? AppPrefs.tr('تم التحقق والتفعيل ✓', 'Verified & Enabled ✓')
-                : AppPrefs.tr(
-                    'فتح التطبيق ببصمة الإصبع أو الوجه أو قفل الهاتف',
-                    'Unlock using fingerprint, face, or screen lock',
-                  ),
-            isConfigured: _biometricVerified,
-            onTap: _configureBiometricSetup,
           ),
-          const SizedBox(height: 10),
-          _buildLockOptionCard(
-            value: 'pattern',
-            icon: Icons.pattern_rounded,
-            title: AppPrefs.tr('نقش نمط (Pattern)', 'Pattern Lock'),
-            subtitle: _configuredPattern.isNotEmpty
-                ? AppPrefs.tr('تم تعيين النمط بنجاح ✓', 'Pattern configured ✓')
-                : AppPrefs.tr(
-                    'رسم نمط اتصال بين النقاط لفتح التطبيق',
-                    'Draw a dot-connection pattern to unlock',
-                  ),
-            isConfigured: _configuredPattern.isNotEmpty,
-            onTap: _openSamsungPatternSetupSheet,
-          ),
-          const SizedBox(height: 10),
-          _buildLockOptionCard(
-            value: 'pin',
-            icon: Icons.pin_rounded,
-            title: AppPrefs.tr('رمز PIN رقمي', 'Numeric PIN Code'),
-            subtitle: _configuredPin.isNotEmpty
-                ? AppPrefs.tr('تم تعيين رمز PIN بنجاح ✓', 'PIN configured ✓')
-                : AppPrefs.tr(
-                    'رمز رقمي خاص بالتطبيق (4 إلى 6 أرقام)',
-                    'Dedicated numeric PIN code (4-6 digits)',
-                  ),
-            isConfigured: _configuredPin.isNotEmpty,
-            onTap: _openSamsungPinSetupSheet,
-          ),
-          const SizedBox(height: 10),
-          _buildLockOptionCard(
-            value: 'password',
-            icon: Icons.password_rounded,
-            title: AppPrefs.tr('كلمة مرور مخصصة', 'Custom Password'),
-            subtitle: _configuredPassword.isNotEmpty
-                ? AppPrefs.tr(
-                    'تم تعيين كلمة المرور بنجاح ✓', 'Password configured ✓')
-                : AppPrefs.tr(
-                    'كلمة مرور نصية أو رقمية خاصة بالتطبيق',
-                    'Dedicated alphanumeric password for the app',
-                  ),
-            isConfigured: _configuredPassword.isNotEmpty,
-            onTap: _openSamsungPasswordSetupSheet,
-          ),
-          const SizedBox(height: 10),
-          _buildLockOptionCard(
-            value: 'none',
-            icon: Icons.lock_open_rounded,
-            title: AppPrefs.tr('بدون قفل (الدخول المباشر)', 'No Lock (Direct Entry)'),
-            subtitle: AppPrefs.tr(
-              'يمكنك تفعيل القفل لاحقاً في أي وقت من الإعدادات',
-              'You can enable app lock anytime later from Settings',
+
+          // المجموعة الثانية: المصادقة الحيوية (بصمة الوجه + بصمة الإصبع بمفاتيح تبديل مثل سامسونج)
+          Container(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
-            isConfigured: false,
-            onTap: () => setState(() => _selectedLockType = 'none'),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                  secondary: const Icon(Icons.face_unlock_rounded,
+                      color: AppPrefs.pharmaPrimary),
+                  title: Text(
+                    AppPrefs.tr('بصمة الوجه (Face)', 'Face'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  subtitle: Text(
+                    _faceEnabled
+                        ? AppPrefs.tr('مسجّل ومفعّل ✓', 'Registered')
+                        : AppPrefs.tr('فتح القفل بالتعرف على الوجه',
+                            'Unlock with face recognition'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: _faceEnabled ? AppPrefs.pharmaPrimary : Colors.grey,
+                      fontWeight:
+                          _faceEnabled ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                  value: _faceEnabled,
+                  activeColor: AppPrefs.pharmaPrimary,
+                  onChanged: (v) =>
+                      _toggleSamsungBiometric(isFace: true, enable: v),
+                ),
+                const Divider(height: 1, indent: 20, endIndent: 20),
+                SwitchListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                  secondary: const Icon(Icons.fingerprint_rounded,
+                      color: AppPrefs.pharmaPrimary),
+                  title: Text(
+                    AppPrefs.tr('بصمة الإصبع (Fingerprints)', 'Fingerprints'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  subtitle: Text(
+                    _fingerprintEnabled
+                        ? AppPrefs.tr('مسجّل ومفعّل ✓', 'Registered')
+                        : AppPrefs.tr('فتح القفل ببصمة الإصبع',
+                            'Unlock with fingerprint'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: _fingerprintEnabled
+                          ? AppPrefs.pharmaPrimary
+                          : Colors.grey,
+                      fontWeight: _fingerprintEnabled
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                    ),
+                  ),
+                  value: _fingerprintEnabled,
+                  activeColor: AppPrefs.pharmaPrimary,
+                  onChanged: (v) =>
+                      _toggleSamsungBiometric(isFace: false, enable: v),
+                ),
+              ],
+            ),
           ),
+
           const SizedBox(height: 26),
           SizedBox(
             height: 50,
@@ -1572,83 +1669,31 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  Widget _buildLockOptionCard({
-    required String value,
-    required IconData icon,
+  Widget _samsungLockTypeRow({
     required String title,
     required String subtitle,
-    required bool isConfigured,
+    required bool selected,
     required VoidCallback onTap,
   }) {
-    final selected = _selectedLockType == value;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: selected
-              ? AppPrefs.pharmaPrimary.withOpacity(0.08)
-              : Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected ? AppPrefs.pharmaPrimary : Colors.grey.shade300,
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: (selected ? AppPrefs.pharmaPrimary : Colors.grey)
-                    .withOpacity(0.14),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                icon,
-                color: selected ? AppPrefs.pharmaPrimary : Colors.grey.shade700,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 14.5),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isConfigured ? Colors.green.shade700 : Colors.grey,
-                      fontWeight:
-                          isConfigured ? FontWeight.bold : FontWeight.normal,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isConfigured)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4),
-                child: Icon(Icons.check_circle_rounded,
-                    color: Colors.green, size: 20),
-              ),
-            Radio<String>(
-              value: value,
-              groupValue: _selectedLockType,
-              activeColor: AppPrefs.pharmaPrimary,
-              onChanged: (_) => onTap(),
-            ),
-          ],
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+      title: Text(
+        title,
+        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(
+          fontSize: 12.5,
+          color: selected ? AppPrefs.pharmaPrimary : Colors.grey,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
         ),
       ),
+      trailing: selected
+          ? const Icon(Icons.check_circle_rounded,
+              color: AppPrefs.pharmaPrimary, size: 22)
+          : null,
+      onTap: onTap,
     );
   }
 

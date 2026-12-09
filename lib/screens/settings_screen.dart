@@ -4,12 +4,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import '../app_prefs.dart';
+import '../main.dart';
 import '../services/local_storage_manager.dart';
 import '../services/notification_service.dart';
 
@@ -61,11 +63,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _avatarPath = prefs.getString('student_avatar_path') ?? '';
       _lastSync = prefs.getString('last_sync_label') ?? 'متزامن';
       if (isVip) {
-        _roleLabel = AppPrefs.tr('إدارة VIP / مطور التطبيق', 'VIP Admin / Developer');
+        _roleLabel =
+            AppPrefs.tr('إدارة VIP / مطور التطبيق', 'VIP Admin / Developer');
       } else if (isAdmin) {
-        _roleLabel = AppPrefs.tr('مشرف / مندوب الدفعة', 'Batch Admin / Representative');
+        _roleLabel =
+            AppPrefs.tr('مشرف / مندوب الدفعة', 'Batch Admin / Representative');
       } else {
-        _roleLabel = AppPrefs.tr('طالب / طالبة — دفعة 39', 'Student — Batch 39');
+        _roleLabel =
+            AppPrefs.tr('طالب / طالبة — دفعة 39', 'Student — Batch 39');
       }
     });
   }
@@ -209,8 +214,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if (_matchesSearch(
             'القفل والحماية',
             'Lock and security',
-            'البصمة، النمط، رمز PIN، وكلمة المرور',
-            'Biometrics, pattern, PIN & password',
+            'بصمة الإصبع، بصمة الوجه، النمط، رمز PIN، وكلمة المرور',
+            'Fingerprints, Face, Pattern, PIN & Password',
           ))
             _samsungNavTile(
               icon: Icons.lock_rounded,
@@ -452,19 +457,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   String _lockTypeSubtitle() {
-    switch (AppPrefs.appLockType) {
-      case 'biometric':
-        return AppPrefs.tr(
-            'مفعل: البصمة / قفل النظام الذكي', 'Enabled: Biometrics / Device Lock');
-      case 'pin':
-        return AppPrefs.tr('مفعل: رمز PIN رقمي', 'Enabled: Numeric PIN');
-      case 'pattern':
-        return AppPrefs.tr('مفعل: نقش نمط (Pattern)', 'Enabled: Pattern');
-      case 'password':
-        return AppPrefs.tr('مفعل: كلمة مرور', 'Enabled: Password');
-      default:
-        return AppPrefs.tr('غير مفعل (بدون قفل)', 'Disabled');
+    final parts = <String>[];
+    if (AppPrefs.appLockType == 'pin') {
+      parts.add(AppPrefs.tr('رمز PIN', 'PIN'));
+    } else if (AppPrefs.appLockType == 'password') {
+      parts.add(AppPrefs.tr('كلمة مرور', 'Password'));
+    } else if (AppPrefs.appLockType == 'pattern') {
+      parts.add(AppPrefs.tr('نقش نمط', 'Pattern'));
     }
+    if (AppPrefs.fingerprintEnabled) {
+      parts.add(AppPrefs.tr('بصمة الإصبع', 'Fingerprints'));
+    }
+    if (AppPrefs.faceUnlockEnabled) {
+      parts.add(AppPrefs.tr('بصمة الوجه', 'Face'));
+    }
+    if (parts.isEmpty) {
+      return AppPrefs.tr('بدون قفل', 'None');
+    }
+    return parts.join(' • ');
   }
 }
 
@@ -831,7 +841,8 @@ class _NotificationsSubPage extends StatelessWidget {
           child: Scaffold(
             backgroundColor:
                 isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
-            appBar: AppBar(title: Text(AppPrefs.tr('الإشعارات', 'Notifications'))),
+            appBar:
+                AppBar(title: Text(AppPrefs.tr('الإشعارات', 'Notifications'))),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -852,7 +863,6 @@ class _NotificationsSubPage extends StatelessWidget {
                             AppPrefs.setTogglePref('notify_all', v),
                       ),
                       const Divider(height: 1),
-                      // بطاقة النغمة الموحدة التلقائية للتطبيق مع زر معاينة الصوت
                       ListTile(
                         leading: const Icon(Icons.music_note_rounded,
                             color: AppPrefs.pharmaPrimary),
@@ -864,8 +874,8 @@ class _NotificationsSubPage extends StatelessWidget {
                         ),
                         subtitle: Text(
                           AppPrefs.tr(
-                            'معتمدة تلقائياً لكافة تنبيهات المحاضرات والتحضير والدفعة',
-                            'Automatically applied to all lectures, attendance & batch alerts',
+                            'تعمل تلقائياً مع كافة تنبيهات المحاضرات والتحضير والأذكار',
+                            'Automatically rings for all lectures, attendance & dhikr alerts',
                           ),
                           style: const TextStyle(fontSize: 12),
                         ),
@@ -874,7 +884,6 @@ class _NotificationsSubPage extends StatelessWidget {
                           icon: const Icon(Icons.volume_up_rounded,
                               color: AppPrefs.pharmaPrimary),
                           onPressed: () {
-                            AppSoundEffects.playAttendanceConfirmed();
                             NotificationService.instance
                                 .playSelectedTonePreview('unified_default');
                           },
@@ -894,13 +903,15 @@ class _NotificationsSubPage extends StatelessWidget {
                       const Divider(height: 1),
                       SwitchListTile(
                         title: Text(
-                          AppPrefs.tr('إشعارات الدفعة والتكاليف والجدول والتحضير',
+                          AppPrefs.tr(
+                              'إشعارات الدفعة والتكاليف والجدول والتحضير',
                               'Batch, assignments, schedule & attendance alerts'),
                         ),
                         value: AppPrefs.notifyAcademic,
                         activeColor: AppPrefs.pharmaPrimary,
                         onChanged: AppPrefs.notifyAll
-                            ? (v) => AppPrefs.setTogglePref('notify_academic', v)
+                            ? (v) =>
+                                AppPrefs.setTogglePref('notify_academic', v)
                             : null,
                       ),
                       const Divider(height: 1),
@@ -924,7 +935,8 @@ class _NotificationsSubPage extends StatelessWidget {
                         value: AppPrefs.muteBatchChat,
                         activeColor: AppPrefs.pharmaPrimary,
                         onChanged: AppPrefs.notifyAll
-                            ? (v) => AppPrefs.setTogglePref('mute_batch_chat', v)
+                            ? (v) =>
+                                AppPrefs.setTogglePref('mute_batch_chat', v)
                             : null,
                       ),
                     ],
@@ -941,8 +953,8 @@ class _NotificationsSubPage extends StatelessWidget {
                       children: [
                         Text(
                           AppPrefs.tr(
-                            'تكرار تذكير الأذكار والأدعية الدراسية (يعمل أوفلاين)',
-                            'Periodic Dhikr Reminders (Works Offline)',
+                            'تكرار تذكير الأذكار والأدعية الدراسية (إشعارات خلفية)',
+                            'Periodic Dhikr Reminders (Background Notifications)',
                           ),
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 14.5),
@@ -1432,8 +1444,33 @@ class _FontAndSizeSubPage extends StatelessWidget {
   }
 }
 
+/// ----------------------------------------------------------------------------
+/// واجهة «القفل والحماية» بنمط سامسونج OneUI (PIN / Password / Pattern + Face / Fingerprints)
+/// ----------------------------------------------------------------------------
 class _SecurityLockSubPage extends StatelessWidget {
   const _SecurityLockSubPage();
+
+  void _showRedError(BuildContext context, String msg) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.error_outline_rounded, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(msg,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+        backgroundColor: Colors.red.shade700,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    );
+  }
 
   Future<void> _configurePin(BuildContext context) async {
     final ctrl = TextEditingController();
@@ -1544,10 +1581,58 @@ class _SecurityLockSubPage extends StatelessWidget {
   }
 
   Future<void> _configurePattern(BuildContext context) async {
+    String? errMsg;
     final patternStr = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => const _PatternSetupSheet(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Directionality(
+          textDirection: AppPrefs.textDirection,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  AppPrefs.tr(
+                      'ارسم نمطاً لفتح التطبيق', 'Draw an Unlock Pattern'),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  errMsg ??
+                      AppPrefs.tr(
+                        'اسحب إصبعك لتوصيل 4 نقاط على الأقل',
+                        'Drag your finger to connect at least 4 dots',
+                      ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: errMsg != null ? Colors.red : AppPrefs.pharmaPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SamsungPatternPad(
+                  size: 245,
+                  onPatternCompleted: (code) {
+                    if (code.split('-').length < 4) {
+                      setSheet(() {
+                        errMsg = AppPrefs.tr(
+                          'يجب توصيل 4 نقاط على الأقل، أعد الرسم',
+                          'Connect at least 4 dots, draw again',
+                        );
+                      });
+                    } else {
+                      Navigator.pop(ctx, code);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
     if (patternStr != null && patternStr.length >= 4) {
       await AppPrefs.setAppLockConfig(
@@ -1555,39 +1640,94 @@ class _SecurityLockSubPage extends StatelessWidget {
     }
   }
 
-  Future<void> _configureBiometric(BuildContext context) async {
+  Future<void> _toggleBiometric(
+    BuildContext context, {
+    required bool isFace,
+    required bool enable,
+  }) async {
+    if (!enable) {
+      await AppPrefs.setBiometricToggles(
+        faceUnlock: isFace ? false : null,
+        fingerprint: isFace ? null : false,
+      );
+      return;
+    }
+
     final auth = LocalAuthentication();
     try {
-      final canCheck =
-          await auth.canCheckBiometrics || await auth.isDeviceSupported();
-      if (!canCheck) {
+      final canCheck = await auth.canCheckBiometrics;
+      final isSupported = await auth.isDeviceSupported();
+      final available = await auth.getAvailableBiometrics();
+
+      if ((!canCheck && !isSupported) || available.isEmpty) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(AppPrefs.tr(
-                    'هاتفك لا يدعم المصادقة الحيوية حالياً.',
-                    'Biometrics not supported on this device.')),
-                backgroundColor: Colors.orange),
+          _showRedError(
+            context,
+            isFace
+                ? AppPrefs.tr(
+                    'يرجى تفعيل بصمة الوجه من إعدادات الهاتف أولاً.',
+                    'Please enable Face recognition in phone settings first.',
+                  )
+                : AppPrefs.tr(
+                    'يرجى تفعيل بصمة الإصبع من إعدادات الهاتف أولاً.',
+                    'Please enable Fingerprints in phone settings first.',
+                  ),
           );
         }
         return;
       }
+
       final didAuth = await auth.authenticate(
-        localizedReason: AppPrefs.tr(
-            'تأكيد البصمة لتفعيل قفل تطبيق صناع الدواء',
-            'Authenticate to enable Sonaa Al-Dawa app lock'),
+        localizedReason: isFace
+            ? AppPrefs.tr('تحقق ببصمة الوجه لتفعيل الدخول السريع',
+                'Verify Face recognition to enable quick unlock')
+            : AppPrefs.tr('المس مستشعر البصمة لتفعيل قفل بصمة الإصبع',
+                'Touch fingerprint sensor to enable fingerprint unlock'),
         options:
-            const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+            const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
       );
       if (didAuth) {
-        await AppPrefs.setAppLockConfig(lockType: 'biometric');
+        await AppPrefs.setBiometricToggles(
+          faceUnlock: isFace ? true : null,
+          fingerprint: isFace ? null : true,
+        );
+      } else if (context.mounted) {
+        _showRedError(
+          context,
+          isFace
+              ? AppPrefs.tr(
+                  'يرجى تفعيل بصمة الوجه من إعدادات الهاتف أولاً.',
+                  'Please enable Face recognition in phone settings first.',
+                )
+              : AppPrefs.tr(
+                  'يرجى تفعيل بصمة الإصبع من إعدادات الهاتف أولاً.',
+                  'Please enable Fingerprints in phone settings first.',
+                ),
+        );
       }
-    } catch (_) {}
+    } catch (_) {
+      if (context.mounted) {
+        _showRedError(
+          context,
+          isFace
+              ? AppPrefs.tr(
+                  'يرجى تفعيل بصمة الوجه من إعدادات الهاتف أولاً.',
+                  'Please enable Face recognition in phone settings first.',
+                )
+              : AppPrefs.tr(
+                  'يرجى تفعيل بصمة الإصبع من إعدادات الهاتف أولاً.',
+                  'Please enable Fingerprints in phone settings first.',
+                ),
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
+
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
@@ -1602,81 +1742,190 @@ class _SecurityLockSubPage extends StatelessWidget {
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Card(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20)),
+                // 1. أنواع القفل (PIN, Password, Pattern, None)
+                Container(
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
                   child: Column(
                     children: [
-                      RadioListTile<String>(
-                        value: 'none',
-                        groupValue: AppPrefs.appLockType,
-                        activeColor: AppPrefs.pharmaPrimary,
-                        title: Text(AppPrefs.tr('بدون قفل', 'No Lock'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(AppPrefs.tr(
-                            'الدخول المباشر للتطبيق دون طلب رمز',
-                            'Enter app directly without lock')),
-                        onChanged: (_) =>
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 6),
+                        title: Text(AppPrefs.tr('رمز PIN رقمي', 'PIN'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15.5)),
+                        subtitle: Text(
+                          AppPrefs.tr(
+                              'أمان متوسط إلى عالٍ', 'Medium-high security'),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppPrefs.appLockType == 'pin'
+                                ? AppPrefs.pharmaPrimary
+                                : Colors.grey,
+                          ),
+                        ),
+                        trailing: AppPrefs.appLockType == 'pin'
+                            ? const Icon(Icons.check_circle_rounded,
+                                color: AppPrefs.pharmaPrimary)
+                            : null,
+                        onTap: () => _configurePin(context),
+                      ),
+                      const Divider(height: 1, indent: 20, endIndent: 20),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 6),
+                        title: Text(AppPrefs.tr('كلمة مرور', 'Password'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15.5)),
+                        subtitle: Text(
+                          AppPrefs.tr('أمان عالٍ', 'High security'),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppPrefs.appLockType == 'password'
+                                ? AppPrefs.pharmaPrimary
+                                : Colors.grey,
+                          ),
+                        ),
+                        trailing: AppPrefs.appLockType == 'password'
+                            ? const Icon(Icons.check_circle_rounded,
+                                color: AppPrefs.pharmaPrimary)
+                            : null,
+                        onTap: () => _configurePassword(context),
+                      ),
+                      const Divider(height: 1, indent: 20, endIndent: 20),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 6),
+                        title: Text(AppPrefs.tr('نقش نمط (Pattern)', 'Pattern'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15.5)),
+                        subtitle: Text(
+                          AppPrefs.tr('أمان متوسط', 'Medium security'),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppPrefs.appLockType == 'pattern'
+                                ? AppPrefs.pharmaPrimary
+                                : Colors.grey,
+                          ),
+                        ),
+                        trailing: AppPrefs.appLockType == 'pattern'
+                            ? const Icon(Icons.check_circle_rounded,
+                                color: AppPrefs.pharmaPrimary)
+                            : null,
+                        onTap: () => _configurePattern(context),
+                      ),
+                      const Divider(height: 1, indent: 20, endIndent: 20),
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 6),
+                        title: Text(AppPrefs.tr('بدون قفل', 'None'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 15.5)),
+                        subtitle: Text(
+                          AppPrefs.tr('الدخول المباشر بدون قفل', 'No security'),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppPrefs.appLockType == 'none'
+                                ? AppPrefs.pharmaPrimary
+                                : Colors.grey,
+                          ),
+                        ),
+                        trailing: AppPrefs.appLockType == 'none'
+                            ? const Icon(Icons.check_circle_rounded,
+                                color: AppPrefs.pharmaPrimary)
+                            : null,
+                        onTap: () =>
                             AppPrefs.setAppLockConfig(lockType: 'none'),
                       ),
-                      const Divider(height: 1),
-                      RadioListTile<String>(
-                        value: 'biometric',
-                        groupValue: AppPrefs.appLockType,
-                        activeColor: AppPrefs.pharmaPrimary,
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Text(
+                    AppPrefs.tr('المصادقة الحيوية (Biometrics)', 'Biometrics'),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.grey,
+                    ),
+                  ),
+                ),
+
+                // 2. المصادقة الحيوية (بصمة الوجه + بصمة الإصبع بمفاتيح تبديل مستقلة مثل سامسونج)
+                Container(
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 4),
+                        secondary: const Icon(Icons.face_unlock_rounded,
+                            color: AppPrefs.pharmaPrimary),
                         title: Text(
-                            AppPrefs.tr(
-                                'البصمة / قفل النظام الذكي (Biometric)',
-                                'Biometrics / Smart Device Lock'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(AppPrefs.tr(
-                            'فتح التطبيق تلقائياً ببصمة الإصبع أو الوجه أو قفل الهاتف',
-                            'Unlock automatically with fingerprint, face, or device lock')),
-                        onChanged: (_) => _configureBiometric(context),
+                          AppPrefs.tr('بصمة الوجه (Face)', 'Face'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                        subtitle: Text(
+                          AppPrefs.faceUnlockEnabled
+                              ? AppPrefs.tr('مسجّل ومفعّل ✓', 'Registered')
+                              : AppPrefs.tr('فتح القفل بالتعرف على الوجه',
+                                  'Unlock with face recognition'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppPrefs.faceUnlockEnabled
+                                ? AppPrefs.pharmaPrimary
+                                : Colors.grey,
+                            fontWeight: AppPrefs.faceUnlockEnabled
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          ),
+                        ),
+                        value: AppPrefs.faceUnlockEnabled,
+                        activeColor: AppPrefs.pharmaPrimary,
+                        onChanged: (v) =>
+                            _toggleBiometric(context, isFace: true, enable: v),
                       ),
-                      const Divider(height: 1),
-                      RadioListTile<String>(
-                        value: 'pin',
-                        groupValue: AppPrefs.appLockType,
-                        activeColor: AppPrefs.pharmaPrimary,
+                      const Divider(height: 1, indent: 20, endIndent: 20),
+                      SwitchListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 4),
+                        secondary: const Icon(Icons.fingerprint_rounded,
+                            color: AppPrefs.pharmaPrimary),
                         title: Text(
-                            AppPrefs.tr('رمز رقمي (PIN)', 'Numeric PIN'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(AppPrefs.tr(
-                            'قفل التطبيق برمز مكون من 4 إلى 6 أرقام',
-                            'Lock app with 4 to 6 digit code')),
-                        onChanged: (_) => _configurePin(context),
-                      ),
-                      const Divider(height: 1),
-                      RadioListTile<String>(
-                        value: 'pattern',
-                        groupValue: AppPrefs.appLockType,
+                          AppPrefs.tr(
+                              'بصمة الإصبع (Fingerprints)', 'Fingerprints'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                        subtitle: Text(
+                          AppPrefs.fingerprintEnabled
+                              ? AppPrefs.tr('مسجّل ومفعّل ✓', 'Registered')
+                              : AppPrefs.tr('فتح القفل ببصمة الإصبع',
+                                  'Unlock with fingerprint'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppPrefs.fingerprintEnabled
+                                ? AppPrefs.pharmaPrimary
+                                : Colors.grey,
+                            fontWeight: AppPrefs.fingerprintEnabled
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          ),
+                        ),
+                        value: AppPrefs.fingerprintEnabled,
                         activeColor: AppPrefs.pharmaPrimary,
-                        title: Text(
-                            AppPrefs.tr('نقش نمط (Pattern)', 'Pattern Lock'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(AppPrefs.tr(
-                            'رسم نمط اتصال بين النقاط لفتح التطبيق',
-                            'Connect dots pattern to unlock')),
-                        onChanged: (_) => _configurePattern(context),
-                      ),
-                      const Divider(height: 1),
-                      RadioListTile<String>(
-                        value: 'password',
-                        groupValue: AppPrefs.appLockType,
-                        activeColor: AppPrefs.pharmaPrimary,
-                        title: Text(
-                            AppPrefs.tr('كلمة مرور (Password)', 'Password'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(AppPrefs.tr(
-                            'حماية التطبيق بكلمة مرور نصية مخصصة',
-                            'Protect app with custom password')),
-                        onChanged: (_) => _configurePassword(context),
+                        onChanged: (v) =>
+                            _toggleBiometric(context, isFace: false, enable: v),
                       ),
                     ],
                   ),
@@ -1686,108 +1935,6 @@ class _SecurityLockSubPage extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _PatternSetupSheet extends StatefulWidget {
-  const _PatternSetupSheet();
-
-  @override
-  State<_PatternSetupSheet> createState() => _PatternSetupSheetState();
-}
-
-class _PatternSetupSheetState extends State<_PatternSetupSheet> {
-  final List<int> _selectedNodes = [];
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: AppPrefs.textDirection,
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              AppPrefs.tr('تعيين نقش النمط (اختر 4 نقاط على الأقل)',
-                  'Set Pattern (Select at least 4 nodes)'),
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _selectedNodes.isEmpty
-                  ? AppPrefs.tr('اضغط على النقاط بالترتيب لتكوين النمط',
-                      'Tap nodes in sequence to form pattern')
-                  : '${AppPrefs.tr('التسلسل المختار:', 'Selected:')} ${_selectedNodes.map((e) => e + 1).join(' → ')}',
-              style: const TextStyle(
-                  fontSize: 12.5,
-                  color: AppPrefs.pharmaPrimary,
-                  fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: 220,
-              height: 220,
-              child: GridView.builder(
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  mainAxisSpacing: 18,
-                  crossAxisSpacing: 18,
-                ),
-                itemCount: 9,
-                itemBuilder: (_, i) {
-                  final active = _selectedNodes.contains(i);
-                  return GestureDetector(
-                    onTap: () {
-                      if (!active) {
-                        setState(() => _selectedNodes.add(i));
-                      }
-                    },
-                    child: CircleAvatar(
-                      backgroundColor: active
-                          ? AppPrefs.pharmaPrimary
-                          : Colors.grey.withOpacity(0.22),
-                      child: Text(
-                        '${i + 1}',
-                        style: TextStyle(
-                          color: active ? Colors.white : Colors.black87,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => setState(() => _selectedNodes.clear()),
-                    child: Text(AppPrefs.tr('مسح', 'Clear')),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppPrefs.pharmaPrimary,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: _selectedNodes.length >= 4
-                        ? () => Navigator.pop(context, _selectedNodes.join('-'))
-                        : null,
-                    child: Text(AppPrefs.tr('اعتماد النمط', 'Confirm Pattern')),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1918,7 +2065,7 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
     );
     if (step1 != true || !mounted) return;
 
-    final lockVerified = await AppLockVerifier.verifyUserLock(context);
+    final lockVerified = await AppLockSecurityGate.verify(context);
     if (!lockVerified || !mounted) return;
 
     final finalApprove = await showModalBottomSheet<bool>(
@@ -2317,6 +2464,11 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
   }
 }
 
+/// ----------------------------------------------------------------------------
+/// شاشة «تحديث التطبيق»:
+/// تنزّل ملف الـ APK داخل التطبيق وتفتح مثبّت حزم أندرويد مباشرة عبر OpenFilex.open
+/// لتحديث التطبيق فوراً فوق النسخة المثبتة دون مشاركة خارجية أو تعارض
+/// ----------------------------------------------------------------------------
 class _AppUpdateSubPage extends StatefulWidget {
   const _AppUpdateSubPage();
 
@@ -2427,9 +2579,24 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
         });
       }
 
-      await Share.shareXFiles([XFile(apkFile.path)],
-          text: AppPrefs.tr('تثبيت تحديث صناع الدواء v$_latestVersion',
-              'Install Sonaa Al-Dawa update v$_latestVersion'));
+      // تشغيل مثبّت حزم أندرويد مباشرة فوق التطبيق الحالي
+      final openRes = await OpenFilex.open(
+        apkFile.path,
+        type: 'application/vnd.android.package-archive',
+      );
+      if (openRes.type != ResultType.done && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppPrefs.tr(
+                'يرجى منح إذن «تثبيت التطبيقات غير المعروفة» لصناع الدواء ثم المحاولة مجدداً.',
+                'Please allow "Install unknown apps" permission and try again.',
+              ),
+            ),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _downloading = false);
@@ -2665,11 +2832,6 @@ class _AboutAppSubPage extends StatelessWidget {
   }
 }
 
-/// ----------------------------------------------------------------------------
-/// عارض «دليل الاستخدام والتعليمات»:
-/// يجلب الملف المرفوع من لوحة الإدارة (`user_guide_pdf_url` في Supabase) ويحفظه محلياً
-/// ليعمل أوفلاين، ويعرض الدليل الافتراضي فقط في حال عدم رفع ملف من الإدارة بعد.
-/// ----------------------------------------------------------------------------
 class _AppUserGuidePdfScreen extends StatefulWidget {
   const _AppUserGuidePdfScreen();
 
@@ -2748,7 +2910,6 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
       }
     }
 
-    // في حال عدم رفع ملف من لوحة الإدارة بعد، نعرض الدليل المدمج الافتراضي
     final fallbackFile = File('${dir.path}/Sonaa_AlDawa_User_Guide_v1.6.pdf');
     if (!fallbackFile.existsSync()) {
       final bytes = _buildMinimalValidPdf();
@@ -2828,111 +2989,5 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
             : SfPdfViewer.file(_pdfFile!),
       ),
     );
-  }
-}
-
-class AppLockVerifier {
-  static Future<bool> verifyUserLock(BuildContext context) async {
-    final type = AppPrefs.appLockType;
-    if (type == 'none') return true;
-
-    if (type == 'biometric') {
-      final auth = LocalAuthentication();
-      try {
-        return await auth.authenticate(
-          localizedReason: AppPrefs.tr('يرجى التحقق من هويتك للمتابعة',
-              'Please authenticate to continue'),
-          options: const AuthenticationOptions(
-              biometricOnly: false, stickyAuth: true),
-        );
-      } catch (_) {
-        return false;
-      }
-    }
-
-    if (type == 'pattern') {
-      final entered = await showModalBottomSheet<String>(
-        context: context,
-        isDismissible: false,
-        isScrollControlled: true,
-        builder: (_) => const _PatternSetupSheet(),
-      );
-      return entered == AppPrefs.appPattern;
-    }
-
-    final ctrl = TextEditingController();
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isDismissible: false,
-      isScrollControlled: true,
-      builder: (ctx) => Directionality(
-        textDirection: AppPrefs.textDirection,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-              24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                type == 'pin'
-                    ? AppPrefs.tr('أدخل رمز PIN الخاص بالتطبيق', 'Enter App PIN')
-                    : AppPrefs.tr('أدخل كلمة مرور التطبيق', 'Enter App Password'),
-                style:
-                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: ctrl,
-                obscureText: true,
-                autofocus: true,
-                keyboardType:
-                    type == 'pin' ? TextInputType.number : TextInputType.text,
-                decoration: InputDecoration(
-                  labelText: AppPrefs.tr('رمز التحقق', 'Verification Code'),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: Text(AppPrefs.tr('إلغاء', 'Cancel'))),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: AppPrefs.pharmaPrimary,
-                          foregroundColor: Colors.white),
-                      onPressed: () {
-                        final expected = type == 'pin'
-                            ? AppPrefs.appPin
-                            : AppPrefs.appPassword;
-                        if (ctrl.text.trim() == expected) {
-                          Navigator.pop(ctx, true);
-                        } else {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(
-                                content: Text(AppPrefs.tr(
-                                    '❌ الرمز غير صحيح', '❌ Incorrect code')),
-                                backgroundColor: Colors.red),
-                          );
-                        }
-                      },
-                      child: Text(AppPrefs.tr('متابعة', 'Continue')),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    return ok == true;
   }
 }
