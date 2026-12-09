@@ -56,6 +56,19 @@ class AppPrefs {
   static List<Map<String, dynamic>> cloudWallpapers = [];
   static List<Map<String, dynamic>> cloudRingtones = [];
 
+  static List<Map<String, dynamic>> get customCloudFonts => cloudFonts;
+  static set customCloudFonts(List<Map<String, dynamic>> val) =>
+      cloudFonts = val;
+
+  static List<Map<String, dynamic>> get customCloudWallpapers =>
+      cloudWallpapers;
+  static set customCloudWallpapers(List<Map<String, dynamic>> val) =>
+      cloudWallpapers = val;
+
+  static List<Map<String, dynamic>> get customCloudRingtones => cloudRingtones;
+  static set customCloudRingtones(List<Map<String, dynamic>> val) =>
+      cloudRingtones = val;
+
   static bool get isDark => themePreset == 'dark';
   static bool get isEnglish => langCode == 'en';
   static TextDirection get textDirection =>

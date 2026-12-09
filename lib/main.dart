@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
-import 'package:open_filex/open_filex.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -254,7 +254,13 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
                         await sink.flush();
                         await sink.close();
                         setDlg(() => downloading = false);
-                        await OpenFilex.open(file.path);
+                        await Share.shareXFiles(
+                          [XFile(file.path)],
+                          text: AppPrefs.tr(
+                            'تثبيت تحديث صناع الدواء v$targetVer',
+                            'Install Sonaa Al-Dawa update v$targetVer',
+                          ),
+                        );
                       } catch (_) {
                         setDlg(() => downloading = false);
                       } finally {
