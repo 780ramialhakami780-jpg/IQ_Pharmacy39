@@ -8,9 +8,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import '../app_prefs.dart';
 import '../main.dart';
+import '../subject_screen.dart';
 import '../services/local_storage_manager.dart';
 import '../services/notification_service.dart';
 
@@ -301,8 +301,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               iconBg: const Color(0xFF1E88E5),
               title: AppPrefs.tr('تحديث التطبيق', 'Software update'),
               subtitle: AppPrefs.tr(
-                'التحقق من وجود تحديثات وتثبيتها مباشرة (v2.5.0)',
-                'Check for updates and install directly (v2.5.0)',
+                'التحقق من وجود تحديثات وتثبيتها مباشرة (v2.6.0)',
+                'Check for updates and install directly (v2.6.0)',
               ),
               onTap: () => Navigator.push(
                 context,
@@ -1318,6 +1318,15 @@ class _FontAndSizeSubPage extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
+        final activeFont = AppPrefs.resolvedFontFamily;
+        final allFonts = [
+          ...builtInFonts,
+          ...AppPrefs.customCloudFonts.map((cf) => {
+                'key': (cf['name'] ?? '').toString(),
+                'label': (cf['name'] ?? '').toString(),
+              }),
+        ];
+
         return Directionality(
           textDirection: AppPrefs.textDirection,
           child: Scaffold(
@@ -1344,7 +1353,8 @@ class _FontAndSizeSubPage extends StatelessWidget {
                     ),
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 15 * AppPrefs.fontScale,
+                      fontFamily: activeFont,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.bold,
                       color: isDark
                           ? Colors.tealAccent
@@ -1362,19 +1372,21 @@ class _FontAndSizeSubPage extends StatelessWidget {
                       spacing: 10,
                       runSpacing: 10,
                       alignment: WrapAlignment.center,
-                      children: builtInFonts.map((f) {
-                        final selected = AppPrefs.fontFamily == f['key'];
+                      children: allFonts.map((f) {
+                        final key = f['key']!;
+                        final selected = AppPrefs.fontFamily == key;
                         return ChoiceChip(
                           label: Text(
                             f['label']!,
                             style: TextStyle(
+                              fontFamily: key == 'system' ? null : key,
                               fontWeight: FontWeight.bold,
                               color: selected ? Colors.white : null,
                             ),
                           ),
                           selected: selected,
                           selectedColor: AppPrefs.pharmaPrimary,
-                          onSelected: (_) => AppPrefs.setFontFamily(f['key']!),
+                          onSelected: (_) => AppPrefs.setFontFamily(key),
                         );
                       }).toList(),
                     ),
@@ -1443,9 +1455,6 @@ class _FontAndSizeSubPage extends StatelessWidget {
   }
 }
 
-/// ----------------------------------------------------------------------------
-/// واجهة «القفل والحماية» بنمط سامسونج OneUI (PIN / Password / Pattern + Face / Fingerprints)
-/// ----------------------------------------------------------------------------
 class _SecurityLockSubPage extends StatelessWidget {
   const _SecurityLockSubPage();
 
@@ -1741,7 +1750,6 @@ class _SecurityLockSubPage extends StatelessWidget {
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                // 1. أنواع القفل (PIN, Password, Pattern, None)
                 Container(
                   decoration: BoxDecoration(
                     color: cardBg,
@@ -1856,7 +1864,6 @@ class _SecurityLockSubPage extends StatelessWidget {
                   ),
                 ),
 
-                // 2. المصادقة الحيوية (بصمة الوجه + بصمة الإصبع بمفاتيح تبديل مستقلة مثل سامسونج)
                 Container(
                   decoration: BoxDecoration(
                     color: cardBg,
@@ -2465,7 +2472,7 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
 
 /// ----------------------------------------------------------------------------
 /// شاشة «تحديث التطبيق»:
-/// تنزّل ملف الـ APK داخل التطبيق وتجهز حزمة التثبيت مباشرة
+/// تنزّل ملف الـ APK المرفوع في الإدارة داخل التطبيق وتفتحه في مثبّت أندرويد مباشرة
 /// ----------------------------------------------------------------------------
 class _AppUpdateSubPage extends StatefulWidget {
   const _AppUpdateSubPage();
@@ -2475,7 +2482,7 @@ class _AppUpdateSubPage extends StatefulWidget {
 }
 
 class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
-  static const String currentAppVersion = '2.5.0';
+  static const String currentAppVersion = '2.6.0';
   String _latestVersion = currentAppVersion;
   String _apkDownloadUrl = '';
   String _releaseNotes = '';
@@ -2577,9 +2584,9 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
         });
       }
 
-      await Share.shareXFiles(
-        [XFile(apkFile.path)],
-        text: AppPrefs.tr(
+      await AppInstallerHelper.installApk(
+        apkFile.path,
+        fallbackTitle: AppPrefs.tr(
           'تثبيت تحديث صناع الدواء v$_latestVersion',
           'Install Sonaa Al-Dawa update v$_latestVersion',
         ),
@@ -2602,7 +2609,8 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final hasNewer = _isRemoteNewer(currentAppVersion, _latestVersion) &&
+    final hasNewer = (_isRemoteNewer(currentAppVersion, _latestVersion) ||
+            _apkDownloadUrl.isNotEmpty) &&
         _apkDownloadUrl.isNotEmpty;
 
     return Directionality(
@@ -2774,7 +2782,7 @@ class _AboutAppSubPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '${AppPrefs.tr('الإصدار الحالي:', 'Version:')} v2.5.0',
+                      '${AppPrefs.tr('الإصدار الحالي:', 'Version:')} v2.6.0',
                       style: const TextStyle(color: Colors.grey, fontSize: 13),
                     ),
                   ],
@@ -2803,13 +2811,7 @@ class _AboutAppSubPage extends StatelessWidget {
                 trailing: Icon(AppPrefs.isEnglish
                     ? Icons.chevron_right_rounded
                     : Icons.chevron_left_rounded),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const _AppUserGuidePdfScreen()),
-                  );
-                },
+                onTap: () => _openUserGuideInUnifiedViewer(context),
               ),
             ),
           ],
@@ -2817,26 +2819,8 @@ class _AboutAppSubPage extends StatelessWidget {
       ),
     );
   }
-}
 
-class _AppUserGuidePdfScreen extends StatefulWidget {
-  const _AppUserGuidePdfScreen();
-
-  @override
-  State<_AppUserGuidePdfScreen> createState() => _AppUserGuidePdfScreenState();
-}
-
-class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
-  File? _pdfFile;
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadCloudOrLocalGuide();
-  }
-
-  Future<void> _loadCloudOrLocalGuide() async {
+  Future<void> _openUserGuideInUnifiedViewer(BuildContext context) async {
     final dir = await getApplicationDocumentsDirectory();
     final prefs = await SharedPreferences.getInstance();
     String remoteUrl = prefs.getString('cache_user_guide_pdf_url') ?? '';
@@ -2854,74 +2838,34 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
       }
     } catch (_) {}
 
-    if (remoteUrl.isNotEmpty) {
-      final safeHash = remoteUrl.hashCode.abs();
-      final cachedCloudFile =
-          File('${dir.path}/Sonaa_AlDawa_Admin_Guide_$safeHash.pdf');
-      if (cachedCloudFile.existsSync() && cachedCloudFile.lengthSync() > 100) {
-        if (mounted) {
-          setState(() {
-            _pdfFile = cachedCloudFile;
-            _loading = false;
-          });
-        }
-        return;
-      }
-
-      final client = HttpClient();
-      try {
-        final req = await client.getUrl(Uri.parse(remoteUrl));
-        final resp = await req.close();
-        if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final sink = cachedCloudFile.openWrite();
-          await for (final chunk in resp) {
-            sink.add(chunk);
-          }
-          await sink.flush();
-          await sink.close();
-
-          if (cachedCloudFile.existsSync() &&
-              cachedCloudFile.lengthSync() > 100) {
-            if (mounted) {
-              setState(() {
-                _pdfFile = cachedCloudFile;
-                _loading = false;
-              });
-            }
-            return;
-          }
-        }
-      } catch (_) {
-      } finally {
-        client.close();
-      }
-    }
-
-    final fallbackFile = File('${dir.path}/Sonaa_AlDawa_User_Guide_v1.6.pdf');
+    final fallbackFile = File('${dir.path}/Sonaa_AlDawa_User_Guide_v2.6.pdf');
     if (!fallbackFile.existsSync()) {
-      final bytes = _buildMinimalValidPdf();
-      await fallbackFile.writeAsBytes(bytes);
+      await fallbackFile.writeAsBytes(_buildMinimalValidPdf());
     }
-    if (mounted) {
-      setState(() {
-        _pdfFile = fallbackFile;
-        _loading = false;
-      });
-    }
+
+    if (!context.mounted) return;
+    WpsStyleDocumentViewerScreen.openAnyFile(
+      context,
+      title: AppPrefs.tr('دليل الاستخدام والتعليمات', 'User Guide'),
+      extension: 'pdf',
+      fileUrl: remoteUrl,
+      localFilePath: remoteUrl.isEmpty ? fallbackFile.path : null,
+      accentColor: AppPrefs.pharmaPrimary,
+    );
   }
 
   List<int> _buildMinimalValidPdf() {
     const contentStream = "BT\n"
         "/F1 18 Tf\n"
         "50 770 Td\n"
-        "(Sonaa Al-Dawa v2.5.0 - Batch 39 Pharmacy User Guide) Tj\n"
+        "(Sonaa Al-Dawa v2.6.0 - Batch 39 Pharmacy User Guide) Tj\n"
         "/F1 12 Tf\n"
         "0 -30 Td\n"
         "(1. Main Screen & Materials: Browse all subjects, lectures, PDFs, DOCX, PPTX offline.) Tj\n"
         "0 -22 Td\n"
         "(2. Unified Offline Attendance: Use Bluetooth Radar, Dynamic 10s PIN, or QR Badge.) Tj\n"
         "0 -22 Td\n"
-        "(3. Floating Edge Icons: Access Pharmacist Bag, Exam Night Bag, GPA, Directory & Support.) Tj\n"
+        "(3. Floating Edge Icons: Access Clinical Pharmacist Bag, Exam Night Bag, GPA, Directory & Support.) Tj\n"
         "0 -22 Td\n"
         "(4. Settings & Software Update: Customize Wallpapers, Fonts, App Lock & Direct Updates.) Tj\n"
         "0 -22 Td\n"
@@ -2951,30 +2895,5 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
     buf.write(
         'trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n$xrefPos\n%%EOF');
     return utf8.encode(buf.toString());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: AppPrefs.textDirection,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(AppPrefs.tr(
-              'دليل الاستخدام والتعليمات', 'User Guide & Instructions')),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: () {
-                setState(() => _loading = true);
-                _loadCloudOrLocalGuide();
-              },
-            ),
-          ],
-        ),
-        body: _loading || _pdfFile == null
-            ? const Center(child: CircularProgressIndicator())
-            : SfPdfViewer.file(_pdfFile!),
-      ),
-    );
   }
 }
