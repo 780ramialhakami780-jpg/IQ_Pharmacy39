@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -22,11 +20,11 @@ class NotificationService {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
-  static const String _unifiedChannelId = 'sonaa_aldawa_unified_v6';
-  static const String _lectureChannelId = 'sonaa_aldawa_lectures_v6';
-  static const String _attendanceChannelId = 'sonaa_aldawa_attendance_v6';
-  static const String _dhikrChannelId = 'sonaa_aldawa_dhikr_v6';
-  static const String _savedOfflineAlarmsKey = 'sonaa_offline_exact_alarms_v6';
+  static const String _unifiedChannelId = 'sonaa_aldawa_unified_v7';
+  static const String _lectureChannelId = 'sonaa_aldawa_lectures_v7';
+  static const String _attendanceChannelId = 'sonaa_aldawa_attendance_v7';
+  static const String _dhikrChannelId = 'sonaa_aldawa_dhikr_v7';
+  static const String _savedOfflineAlarmsKey = 'sonaa_offline_exact_alarms_v7';
 
   static List<String> customDhikrList = [
     'اذكر الله: سبحان الله وبحمده، سبحان الله العظيم 🌿',
@@ -160,15 +158,17 @@ class NotificationService {
           _dhikrChannelId,
           'الأذكار والتذكير الدوري (أوفلاين)',
           description: 'تنبيهات الأذكار الدورية حتى والتطبيق مغلق',
-          importance: Importance.high,
+          importance: Importance.max,
           playSound: true,
           sound: unifiedSound,
           enableVibration: true,
         ),
       );
 
-      // طلب إذن الإشعارات القياسي فقط (Android 13+) دون فتح شاشة Alarms & reminders إطلاقاً
-      await androidPlugin.requestNotificationsPermission();
+      // طلب إذن الإشعارات القياسي فقط (Android 13+) دون فتح شاشة Alarms & reminders
+      try {
+        await androidPlugin.requestNotificationsPermission();
+      } catch (_) {}
     }
 
     _initialized = true;
@@ -213,9 +213,8 @@ class NotificationService {
       playSound: true,
       sound: unifiedSound,
       enableVibration: AppPrefs.vibrationEnabled,
-      category: AndroidNotificationCategory.alarm,
       visibility: NotificationVisibility.public,
-      fullScreenIntent: true,
+      ticker: title,
     );
 
     final details = NotificationDetails(
@@ -411,7 +410,6 @@ class NotificationService {
         ? customDhikrList
         : ['سبحان الله وبحمده، سبحان الله العظيم 🌿'];
 
-    // إظهار الذكر مباشرة في الشريط العائم الأسود لمدة 5 ثوانٍ عند الدخول للتطبيق
     Future.delayed(const Duration(seconds: 2), () {
       if (!AppPrefs.notifyAll) return;
       final firstText = list[Random().nextInt(list.length)];
@@ -500,8 +498,14 @@ class NotificationService {
       playSound: true,
       sound: unifiedSound,
       enableVibration: AppPrefs.vibrationEnabled,
+      visibility: NotificationVisibility.public,
+      ticker: title,
     );
-    const iosDetails = DarwinNotificationDetails();
+    const iosDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+    );
     final details = NotificationDetails(
       android: androidDetails,
       iOS: iosDetails,
