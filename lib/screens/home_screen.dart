@@ -601,10 +601,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const SizedBox(width: 8),
               _circleActionBtn(
                 cardBg: cardBg,
-                icon: Icons.menu_rounded,
+                icon: Icons.settings_rounded,
                 color: primary,
-                tooltip: 'القائمة',
-                onTap: () => _scaffoldKey.currentState?.openDrawer(),
+                tooltip: 'إعدادات التطبيق',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => SettingsScreen(onSyncNow: _syncCloudDataSilently),
+                  ),
+                ),
               ),
             ],
           ),
@@ -954,14 +959,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SizedBox(height: 18),
           // رأس قسم المواد الدراسية + زر التبديل بين القائمة والشبكة
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
                 AppPrefs.tr('المواد الدراسية', 'Academic Subjects'),
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
               ),
+              const Spacer(),
               IconButton(
-                tooltip: 'تبديل طريقة العرض',
+                tooltip: AppPrefs.tr('أرشيف المستويات الدراسية', 'Levels Archive'),
+                icon: Icon(Icons.inventory_2_rounded, color: primary),
+                onPressed: () => _showLevelArchiveSheet(cardBg, primary),
+              ),
+              IconButton(
+                tooltip: AppPrefs.tr('تبديل طريقة العرض', 'Toggle Layout'),
                 icon: Icon(
                   AppPrefs.subjectsGrid ? Icons.view_list_rounded : Icons.grid_view_rounded,
                   color: primary,
@@ -1154,6 +1164,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _buildSubjectCard(Map<String, dynamic> sub, Color cardBg, Color primary, {required bool isGrid}) {
     final name = AppLocalizer.localizeSubjectName(sub);
     final desc = (sub['description'] ?? 'ابدأ الآن').toString();
+    final vis = AppPrefs.subjectVisuals(name);
 
     return Card(
       color: cardBg,
@@ -1166,7 +1177,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => SubjectScreen(subject: sub, defaultColor: primary),
+              builder: (_) => SubjectScreen(subject: sub, defaultColor: vis.color),
             ),
           );
         },
@@ -1179,10 +1190,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: primary.withOpacity(0.12),
+                        color: vis.color.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Icon(Icons.menu_book_rounded, color: primary, size: 26),
+                      child: Icon(vis.icon, color: vis.color, size: 26),
                     ),
                     const SizedBox(height: 8),
                     Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
@@ -1195,10 +1206,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       width: 48,
                       height: 48,
                       decoration: BoxDecoration(
-                        color: primary.withOpacity(0.12),
+                        color: vis.color.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Icon(Icons.menu_book_rounded, color: primary, size: 24),
+                      child: Icon(vis.icon, color: vis.color, size: 24),
                     ),
                     const SizedBox(width: 14),
                     Expanded(

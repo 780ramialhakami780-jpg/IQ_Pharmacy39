@@ -301,8 +301,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               iconBg: const Color(0xFF1E88E5),
               title: AppPrefs.tr('تحديث التطبيق', 'Software update'),
               subtitle: AppPrefs.tr(
-                'التحقق من وجود تحديثات وتثبيتها مباشرة (v1.6.0)',
-                'Check for updates and install directly (v1.6.0)',
+                'التحقق من وجود تحديثات وتثبيتها مباشرة (v2.5.0)',
+                'Check for updates and install directly (v2.5.0)',
               ),
               onTap: () => Navigator.push(
                 context,
@@ -2475,7 +2475,7 @@ class _AppUpdateSubPage extends StatefulWidget {
 }
 
 class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
-  static const String currentAppVersion = '1.6.0';
+  static const String currentAppVersion = '2.5.0';
   String _latestVersion = currentAppVersion;
   String _apkDownloadUrl = '';
   String _releaseNotes = '';
@@ -2774,7 +2774,7 @@ class _AboutAppSubPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '${AppPrefs.tr('الإصدار الحالي:', 'Version:')} v1.6.0',
+                      '${AppPrefs.tr('الإصدار الحالي:', 'Version:')} v2.5.0',
                       style: const TextStyle(color: Colors.grey, fontSize: 13),
                     ),
                   ],
@@ -2914,7 +2914,7 @@ class _AppUserGuidePdfScreenState extends State<_AppUserGuidePdfScreen> {
     const contentStream = "BT\n"
         "/F1 18 Tf\n"
         "50 770 Td\n"
-        "(Sonaa Al-Dawa v1.6.0 - Batch 39 Pharmacy User Guide) Tj\n"
+        "(Sonaa Al-Dawa v2.5.0 - Batch 39 Pharmacy User Guide) Tj\n"
         "/F1 12 Tf\n"
         "0 -30 Td\n"
         "(1. Main Screen & Materials: Browse all subjects, lectures, PDFs, DOCX, PPTX offline.) Tj\n"
