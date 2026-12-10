@@ -17,6 +17,22 @@ import 'attendance_radar.dart';
 import 'gpa_screen.dart';
 import 'directory_screen.dart';
 
+class AppInstallerHelper {
+  static const MethodChannel _channel =
+      MethodChannel('sonaa_aldawa/app_installer');
+
+  static Future<void> installApk(String filePath, {String? fallbackTitle}) async {
+    try {
+      await _channel.invokeMethod('installApk', {'filePath': filePath});
+    } catch (_) {
+      await Share.shareXFiles(
+        [XFile(filePath)],
+        text: fallbackTitle ?? 'تثبيت تحديث صناع الدواء',
+      );
+    }
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -65,7 +81,7 @@ class SonaaAlDawaApp extends StatefulWidget {
 
 class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
     with WidgetsBindingObserver {
-  static const String _currentAppVersion = '2.5.0';
+  static const String _currentAppVersion = '2.6.0';
   late bool _isLoggedIn;
   late String _studentId;
   late String _studentName;
@@ -230,7 +246,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
                           borderRadius: BorderRadius.circular(14)),
                     ),
                     icon: const Icon(Icons.system_update_rounded),
-                    label: Text(AppPrefs.tr('تحديث الآن', 'Update Now')),
+                    label: Text(AppPrefs.tr('تحديث وتثبيت الآن', 'Update & Install Now')),
                     onPressed: () async {
                       setDlg(() => downloading = true);
                       final client = HttpClient();
@@ -254,12 +270,9 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
                         await sink.flush();
                         await sink.close();
                         setDlg(() => downloading = false);
-                        await Share.shareXFiles(
-                          [XFile(file.path)],
-                          text: AppPrefs.tr(
-                            'تثبيت تحديث صناع الدواء v$targetVer',
-                            'Install Sonaa Al-Dawa update v$targetVer',
-                          ),
+                        await AppInstallerHelper.installApk(
+                          file.path,
+                          fallbackTitle: 'تثبيت تحديث صناع الدواء v$targetVer',
                         );
                       } catch (_) {
                         setDlg(() => downloading = false);
@@ -297,15 +310,9 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
   }
 
   void _openUnifiedAttendance(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      builder: (_) => Directionality(
-        textDirection: AppPrefs.textDirection,
-        child: StudentFastAttendanceSheet(
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => UnifiedStudentAttendanceScreen(
           studentId: _studentId,
           studentName: _studentName,
           studentGender: _studentGender,
@@ -331,6 +338,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         final isDark = AppPrefs.isDark;
+        final fam = AppPrefs.resolvedFontFamily;
 
         SystemChrome.setSystemUIOverlayStyle(
           SystemUiOverlayStyle(
@@ -347,6 +355,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
 
         final lightBase = ThemeData(
           useMaterial3: true,
+          fontFamily: fam,
           colorSchemeSeed: AppPrefs.pharmaPrimary,
           scaffoldBackgroundColor: AppPrefs.pharmaScaffoldBg,
           brightness: Brightness.light,
@@ -369,6 +378,7 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
         );
         final darkBase = ThemeData(
           useMaterial3: true,
+          fontFamily: fam,
           colorSchemeSeed: AppPrefs.pharmaPrimary,
           scaffoldBackgroundColor: AppPrefs.darkScaffoldBg,
           brightness: Brightness.dark,
@@ -401,9 +411,13 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
           themeMode: AppPrefs.themeNotifier.value,
           theme: lightBase.copyWith(
             textTheme: AppPrefs.applyFontToTextTheme(lightBase.textTheme),
+            primaryTextTheme:
+                AppPrefs.applyFontToTextTheme(lightBase.primaryTextTheme),
           ),
           darkTheme: darkBase.copyWith(
             textTheme: AppPrefs.applyFontToTextTheme(darkBase.textTheme),
+            primaryTextTheme:
+                AppPrefs.applyFontToTextTheme(darkBase.primaryTextTheme),
           ),
           builder: (context, child) {
             return Directionality(
@@ -418,12 +432,10 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
           },
           routes: {
             '/admin': (_) => const AdminPanelSelectorScreen(),
-            '/attendance': (_) => Scaffold(
-                  body: StudentFastAttendanceSheet(
-                    studentId: _studentId,
-                    studentName: _studentName,
-                    studentGender: _studentGender,
-                  ),
+            '/attendance': (_) => UnifiedStudentAttendanceScreen(
+                  studentId: _studentId,
+                  studentName: _studentName,
+                  studentGender: _studentGender,
                 ),
             '/admin-radar': (_) => AdminRadarScreen(
                   adminName: _studentName,
@@ -523,7 +535,6 @@ class _LockedSplashScreen extends StatelessWidget {
   }
 }
 
-/// لوحة رسم نمط سامسونج التفاعلية بالسحب الحقيقي (بدون أرقام مزعجة)
 class SamsungPatternPad extends StatefulWidget {
   final void Function(String patternCode) onPatternCompleted;
   final double size;
@@ -688,7 +699,6 @@ class AppLockSecurityGate {
   static Future<bool> verify(BuildContext context) async {
     if (!AppPrefs.hasAnySecurityLock) return true;
 
-    // 1. إذا كانت بصمة الإصبع أو بصمة الوجه مفعّلة، نبدأ بالتحقق الحيوي أولاً
     if (AppPrefs.fingerprintEnabled || AppPrefs.faceUnlockEnabled) {
       final bioOk = await authenticateWithDeviceBiometrics();
       if (bioOk) return true;
@@ -698,7 +708,6 @@ class AppLockSecurityGate {
     final type = AppPrefs.appLockType;
     if (type == 'none') return true;
 
-    // 2. إذا كان القفل الأساسي هو النمط (Pattern)
     if (type == 'pattern') {
       String? err;
       final ok = await showModalBottomSheet<bool>(
@@ -759,7 +768,6 @@ class AppLockSecurityGate {
       return ok == true;
     }
 
-    // 3. رمز PIN أو كلمة المرور
     final controller = TextEditingController();
     String? errorMsg;
 

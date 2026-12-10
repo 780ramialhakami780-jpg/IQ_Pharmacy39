@@ -56,6 +56,7 @@ class AppPrefs {
   static List<Map<String, dynamic>> cloudFonts = [];
   static List<Map<String, dynamic>> cloudWallpapers = [];
   static List<Map<String, dynamic>> cloudRingtones = [];
+  static final Set<String> _loadedDynamicFonts = {};
 
   static List<Map<String, dynamic>> get customCloudFonts => cloudFonts;
   static set customCloudFonts(List<Map<String, dynamic>> val) =>
@@ -79,6 +80,9 @@ class AppPrefs {
 
   static String tr(String ar, String en) => isEnglish ? en : ar;
 
+  static String? get resolvedFontFamily =>
+      (fontFamily == 'system' || fontFamily.trim().isEmpty) ? null : fontFamily;
+
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     themePreset = prefs.getString('theme_preset') ?? 'light';
@@ -97,7 +101,6 @@ class AppPrefs {
     fingerprintEnabled = prefs.getBool('fingerprint_enabled') ?? false;
     faceUnlockEnabled = prefs.getBool('face_unlock_enabled') ?? false;
 
-    // Backward compatibility if old 'biometric' lockType was saved
     if (appLockType == 'biometric') {
       fingerprintEnabled = true;
     }
@@ -117,13 +120,65 @@ class AppPrefs {
     activeLevelLabel =
         prefs.getString('active_level_label') ?? 'المستوى الأول — الفصل الثاني';
 
+    try {
+      final rawFonts = prefs.getString('cache_cloud_fonts');
+      if (rawFonts != null && rawFonts.isNotEmpty) {
+        cloudFonts = (jsonDecode(rawFonts) as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      }
+    } catch (_) {}
+
+    await _ensureDynamicFontLoaded(fontFamily);
+
     themeNotifier.value = isDark ? ThemeMode.dark : ThemeMode.light;
     localeNotifier.value = Locale(langCode);
     await ensureUnifiedChimeFile();
     settingsNotifier.value++;
   }
 
-  /// توليد ملف نغمة WAV موحدة ونقية للتطبيق ليعمل كصوت إشعار فعلي في أندرويد
+  /// تحميل وتفعيل أي خط مخصص تم رفعه من لوحة VIP عبر FontLoader
+  static Future<void> _ensureDynamicFontLoaded(String family) async {
+    const bundled = {'system', 'cairo', 'tajawal', 'amiri', 'ruqaa', 'almarai'};
+    if (bundled.contains(family) || _loadedDynamicFonts.contains(family)) {
+      return;
+    }
+    final match = cloudFonts.firstWhere(
+      (f) => (f['name'] ?? '').toString() == family,
+      orElse: () => {},
+    );
+    final url = (match['url'] ?? '').toString().trim();
+    if (url.isEmpty) return;
+
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final safeName = family.replaceAll(RegExp(r'[^\w\u0600-\u06FF]+'), '_');
+      final fontFile = File('${dir.path}/custom_font_$safeName.ttf');
+      if (!fontFile.existsSync() || fontFile.lengthSync() < 500) {
+        final client = HttpClient();
+        final req = await client.getUrl(Uri.parse(url));
+        final resp = await req.close();
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          final sink = fontFile.openWrite();
+          await for (final chunk in resp) {
+            sink.add(chunk);
+          }
+          await sink.flush();
+          await sink.close();
+        }
+        client.close();
+      }
+      if (fontFile.existsSync() && fontFile.lengthSync() > 500) {
+        final bytes = await fontFile.readAsBytes();
+        final loader = FontLoader(family);
+        loader.addFont(Future.value(ByteData.sublistView(bytes)));
+        await loader.load();
+        _loadedDynamicFonts.add(family);
+      }
+    } catch (_) {}
+  }
+
+  /// توليد ملف نغمة WAV موحدة ونقية للتطبيق
   static Future<String> ensureUnifiedChimeFile() async {
     try {
       final dir = await getApplicationDocumentsDirectory();
@@ -159,8 +214,8 @@ class AppPrefs {
     writeStr(8, 'WAVE');
     writeStr(12, 'fmt ');
     buffer.setUint32(16, 16, Endian.little);
-    buffer.setUint16(20, 1, Endian.little); // PCM
-    buffer.setUint16(22, 1, Endian.little); // Mono
+    buffer.setUint16(20, 1, Endian.little);
+    buffer.setUint16(22, 1, Endian.little);
     buffer.setUint32(24, sampleRate, Endian.little);
     buffer.setUint32(28, sampleRate * 2, Endian.little);
     buffer.setUint16(32, 2, Endian.little);
@@ -168,7 +223,6 @@ class AppPrefs {
     writeStr(36, 'data');
     buffer.setUint32(40, dataSize, Endian.little);
 
-    // Dual-note pharmaceutical chime: E5 (659.25 Hz) -> B5 (987.77 Hz)
     for (int i = 0; i < numSamples; i++) {
       final double t = i / sampleRate;
       final double freq = t < 0.24 ? 659.25 : 987.77;
@@ -206,6 +260,7 @@ class AppPrefs {
 
   static Future<void> setFontFamily(String family) async {
     fontFamily = family;
+    await _ensureDynamicFontLoaded(family);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('font_family', family);
     settingsNotifier.value++;
@@ -304,12 +359,16 @@ class AppPrefs {
     List<Map<String, dynamic>>? ringtones,
     String? activeLevel,
   }) async {
-    if (fonts != null) cloudFonts = fonts;
+    final prefs = await SharedPreferences.getInstance();
+    if (fonts != null) {
+      cloudFonts = fonts;
+      await prefs.setString('cache_cloud_fonts', jsonEncode(fonts));
+      await _ensureDynamicFontLoaded(fontFamily);
+    }
     if (wallpapers != null) cloudWallpapers = wallpapers;
     if (ringtones != null) cloudRingtones = ringtones;
     if (activeLevel != null && activeLevel.isNotEmpty) {
       activeLevelLabel = activeLevel;
-      final prefs = await SharedPreferences.getInstance();
       await prefs.setString('active_level_label', activeLevel);
     }
     settingsNotifier.value++;
@@ -357,8 +416,9 @@ class AppPrefs {
   }
 
   static TextTheme applyFontToTextTheme(TextTheme base) {
-    if (fontFamily == 'system') return base;
-    return base.apply(fontFamily: fontFamily);
+    final fam = resolvedFontFamily;
+    if (fam == null) return base;
+    return base.apply(fontFamily: fam);
   }
 
   static String exportBackupJson() {

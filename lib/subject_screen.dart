@@ -14,7 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'app_prefs.dart';
 import 'main.dart';
-import 'home_screen.dart';
+import 'screens/home_screen.dart';
 
 class SubjectScreen extends StatefulWidget {
   final Map<String, dynamic> subject;
@@ -40,7 +40,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
   Map<String, String> _localFilePaths = {};
   Map<String, double> _downloadProgress = {};
 
-  /// حالة إتقان كل سؤال: 'new' | 'correct' | 'mastered' | 'weak' | 'wrong'
   Map<String, String> _questionStatus = {};
   Map<String, int> _wrongAttempts = {};
 
@@ -55,7 +54,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
   bool _shuffleQuestions = false;
   bool _showInstantExplanation = true;
 
-  /// إجابات التدريب التفاعلي الفوري
   final Map<String, int> _interactiveChosen = {};
 
   dynamic get _subjectId => widget.subject['id'];
@@ -348,7 +346,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
     final existingLocal = _localFilePaths[matKey];
     final isAlreadyCached = existingLocal != null && File(existingLocal).existsSync();
 
-    // إذا لم يكن الملف محمّلاً بعد: نقوم بتحميله مع شريط التقدم وإظهار إشعار منبثق صغير باسم الملف دون فتحه تلقائياً
     if (!isAlreadyCached) {
       final downloadedPath = await _downloadToLocalCache(mat);
       if (!mounted) return;
@@ -388,61 +385,13 @@ class _SubjectScreenState extends State<SubjectScreen> {
       return;
     }
 
-    final savedPath = existingLocal;
-
-    if (_isImageFile(mat)) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => _InAppImageViewerScreen(
-            title: title,
-            imageUrl: url,
-            localFilePath: savedPath,
-            onShareFile: () async {
-              final path = savedPath ?? await _downloadToLocalCache(mat);
-              if (path != null) {
-                AppLockGuard.isPickingExternalFile = true;
-                try {
-                  await Share.shareXFiles([XFile(path)], text: title);
-                } finally {
-                  AppLockGuard.isPickingExternalFile = false;
-                }
-              }
-            },
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (_isMediaFile(mat)) {
-      if (savedPath != null && File(savedPath).existsSync()) {
-        AppLockGuard.isPickingExternalFile = true;
-        try {
-          await Share.shareXFiles([XFile(savedPath)], subject: title);
-        } finally {
-          AppLockGuard.isPickingExternalFile = false;
-        }
-      } else {
-        final uri = Uri.tryParse(url);
-        if (uri != null) {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        }
-      }
-      return;
-    }
-
-    Navigator.push(
+    WpsStyleDocumentViewerScreen.openAnyFile(
       context,
-      MaterialPageRoute(
-        builder: (_) => WpsStyleDocumentViewerScreen(
-          title: title,
-          extension: ext,
-          fileUrl: url,
-          localFilePath: savedPath,
-          accentColor: widget.defaultColor,
-        ),
-      ),
+      title: title,
+      extension: ext,
+      fileUrl: url,
+      localFilePath: existingLocal,
+      accentColor: widget.defaultColor,
     );
   }
 
@@ -475,110 +424,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
       default:
         return fallback;
     }
-  }
-
-  /// نافذة إعدادات وفلترة بنك الأسئلة (الأيقونة الموجودة في أعلى يسار الشريط العلوي)
-  void _showQuestionBankSettingsSheet(Color cardBg, Color accent) {
-    final lecSet = <String>{'الكل'};
-    for (final q in _questions) {
-      final ln = (q['lecture_number'] ?? '').toString().trim();
-      if (ln.isNotEmpty) lecSet.add(ln);
-    }
-    final lectures = lecSet.toList();
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: cardBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    AppPrefs.tr('إعدادات وفلترة التدريب', 'Training & Filter Settings'),
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: accent),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.refresh_rounded),
-                    tooltip: AppPrefs.tr('تحديث البيانات', 'Refresh'),
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _loadLocalAndSync();
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              if (lectures.length > 1) ...[
-                Text(AppPrefs.tr('تصفية حسب المحاضرة:', 'Filter by Lecture:'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: lectures.map((lec) {
-                      final sel = _selectedLectureFilter == lec;
-                      return Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: ChoiceChip(
-                          label: Text(lec == 'الكل' ? AppPrefs.tr('كل المحاضرات', 'All Lectures') : '${AppPrefs.tr('محاضرة', 'Lecture')} $lec'),
-                          selected: sel,
-                          selectedColor: accent,
-                          labelStyle: TextStyle(color: sel ? Colors.white : null, fontWeight: FontWeight.bold, fontSize: 12),
-                          onSelected: (_) {
-                            setState(() => _selectedLectureFilter = lec);
-                            setSheetState(() {});
-                          },
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-                const Divider(height: 22),
-              ],
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(AppPrefs.tr('ترتيب عشوائي للأسئلة', 'Shuffle Questions Order')),
-                value: _shuffleQuestions,
-                activeColor: accent,
-                onChanged: (v) {
-                  setState(() => _shuffleQuestions = v);
-                  setSheetState(() {});
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(AppPrefs.tr('إظهار التوضيح العلمي فور الإجابة', 'Show Instant Explanation')),
-                value: _showInstantExplanation,
-                activeColor: accent,
-                onChanged: (v) {
-                  setState(() => _showInstantExplanation = v);
-                  setSheetState(() {});
-                },
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent),
-                  icon: const Icon(Icons.restart_alt_rounded),
-                  label: Text(AppPrefs.tr('تصفير إحصائيات التقدم لهذه المادة', 'Reset Subject Progress')),
-                  onPressed: () async {
-                    await _resetSubjectProgress();
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   List<Map<String, dynamic>> get _filteredQuestions {
@@ -698,9 +543,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
     );
   }
 
-  /// =========================================================================
-  /// التبويب الأول: التدريب والأسئلة (إتقان المادة + الأنماط الأربعة + بنك الأسئلة)
-  /// =========================================================================
   Widget _buildTrainingAndQuestionsTab(Color cardBg, Color accent) {
     final totalQs = _questions.length;
     final mastered = _masteredCount;
@@ -728,7 +570,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // 1. بطاقة إتقان المادة
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -767,7 +608,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
 
           const SizedBox(height: 14),
 
-          // 2. شبكة أنماط التدريب الأربعة (البطاقات السريعة، التدريب التفاعلي، الاختبار المحاكي، وضع الحفظ)
           GridView.count(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -813,7 +653,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
 
           const SizedBox(height: 18),
 
-          // 3. عنوان بنك الأسئلة وشريط البحث والفلاتر
           Text(
             '${AppPrefs.tr('بنك الأسئلة', 'Question Bank')} ($totalQs)',
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
@@ -1080,9 +919,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
     );
   }
 
-  /// =========================================================================
-  /// التبويب الثاني: المحاضرات والملفات (مع عارض المستندات الداخلي والتكبير بالأصابع)
-  /// =========================================================================
   Widget _buildMaterialsTab(Color cardBg, Color accent) {
     final filters = ['الكل', 'PDF', 'WORD', 'EXCEL', 'PPT', 'AUDIO', 'VIDEO', 'صور'];
 
@@ -1319,9 +1155,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
     );
   }
 
-  /// =========================================================================
-  /// التبويب الثالث: نقاط الضعف والإحصاء
-  /// =========================================================================
   Widget _buildWeaknessAndStatsTab(Color cardBg, Color accent) {
     final total = _questions.length;
     int mastered = 0;
@@ -1463,8 +1296,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
     );
   }
 
-
-  /// بطاقة إعدادات وفلترة التدريب المدمجة أسفل ملخص الأداء في تبويب نقاط الضعف والإحصاء
   Widget _buildInlineTrainingSettingsCard(Color cardBg, Color accent) {
     final lecSet = <String>{'الكل'};
     for (final q in _questions) {
@@ -1587,13 +1418,6 @@ class _SubjectScreenState extends State<SubjectScreen> {
   }
 }
 
-/// ============================================================================
-/// شاشة جلسات التدريب الأربعة:
-/// 1. البطاقات السريعة (flashcards)
-/// 2. التدريب التفاعلي (interactive)
-/// 3. الاختبار المحاكي بمؤقت زمني (mock_exam)
-/// 4. وضع الحفظ (memorize)
-/// ============================================================================
 class _SubjectStudySessionScreen extends StatefulWidget {
   final String subjectName;
   final String mode;
@@ -1979,9 +1803,7 @@ class _SubjectStudySessionScreenState extends State<_SubjectStudySessionScreen> 
 }
 
 /// ============================================================================
-/// عارض المستندات المتكامل شبيه تطبيق WPS Office
-/// - يعرض صفحات أي ملف PDF (مصوّر أو نصي) كصفحات حقيقية عالية الدقة داخل العارض
-/// - يدعم التكبير والتصغير التلقائي بالأصابع (InteractiveViewer) لأي نوع ملف
+/// عارض المستندات والملفات العام الموحد شبيه تطبيق WPS Office
 /// ============================================================================
 class WpsStyleDocumentViewerScreen extends StatefulWidget {
   final String title;
@@ -1998,6 +1820,54 @@ class WpsStyleDocumentViewerScreen extends StatefulWidget {
     this.localFilePath,
     required this.accentColor,
   });
+
+  /// دالة مساعدة موحدة لفتح أي ملف (PDF / DOCX / XLSX / PPTX / صور / وسائط) من أي شاشة في التطبيق
+  static void openAnyFile(
+    BuildContext context, {
+    required String title,
+    required String extension,
+    String fileUrl = '',
+    String? localFilePath,
+    Color accentColor = AppPrefs.pharmaPrimary,
+  }) {
+    final ext = extension.toLowerCase().trim();
+    if (['jpg', 'jpeg', 'png', 'webp', 'gif'].contains(ext)) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => _InAppImageViewerScreen(
+            title: title,
+            imageUrl: fileUrl,
+            localFilePath: localFilePath,
+            onShareFile: () async {
+              if (localFilePath != null && File(localFilePath).existsSync()) {
+                AppLockGuard.isPickingExternalFile = true;
+                try {
+                  await Share.shareXFiles([XFile(localFilePath)], text: title);
+                } finally {
+                  AppLockGuard.isPickingExternalFile = false;
+                }
+              }
+            },
+          ),
+        ),
+      );
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WpsStyleDocumentViewerScreen(
+          title: title,
+          extension: ext,
+          fileUrl: fileUrl,
+          localFilePath: localFilePath,
+          accentColor: accentColor,
+        ),
+      ),
+    );
+  }
 
   @override
   State<WpsStyleDocumentViewerScreen> createState() => _WpsStyleDocumentViewerScreenState();
@@ -2019,7 +1889,6 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
   List<String> _paragraphs = [];
   List<List<String>> _sheetRows = [];
   List<Map<String, dynamic>> _slides = [];
-  List<Uint8List> _renderedPdfPages = [];
   String _fileSizeLabel = '';
   String _docCategory = 'DOC';
 
@@ -2238,39 +2107,6 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
     return rows;
   }
 
-  List<String> _extractPdfReadableText(Uint8List bytes) {
-    final List<String> extracted = [];
-    final rawLatin = latin1.decode(bytes, allowInvalid: true);
-    final streamMatches = RegExp(r'stream\r?\n(.*?)\r?\nendstream', dotAll: true).allMatches(rawLatin);
-
-    for (final sm in streamMatches) {
-      final streamStr = sm.group(1);
-      if (streamStr == null || streamStr.isEmpty) continue;
-      final streamBytes = latin1.encode(streamStr);
-      String decodedChunk = '';
-      try {
-        final inflated = zlib.decode(streamBytes);
-        decodedChunk = utf8.decode(inflated, allowMalformed: true);
-      } catch (_) {
-        decodedChunk = streamStr;
-      }
-
-      final tjMatches = RegExp(r'\(([^()\\]{2,})\)\s*Tj').allMatches(decodedChunk);
-      final buf = StringBuffer();
-      for (final m in tjMatches) {
-        final txt = (m.group(1) ?? '').trim();
-        if (txt.isNotEmpty) {
-          buf.write('$txt ');
-        }
-      }
-      final line = buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (line.length > 3) {
-        extracted.add(line);
-      }
-    }
-    return extracted;
-  }
-
   Future<void> _openInDeviceWpsOrPdfApp() async {
     AppLockGuard.isPickingExternalFile = true;
     try {
@@ -2282,17 +2118,6 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         }
       }
-    } finally {
-      AppLockGuard.isPickingExternalFile = false;
-    }
-  }
-
-  Future<void> _openInOnlineOfficeViewer() async {
-    AppLockGuard.isPickingExternalFile = true;
-    try {
-      final encoded = Uri.encodeComponent(widget.fileUrl);
-      final viewerUrl = 'https://docs.google.com/gview?embedded=true&url=$encoded';
-      await launchUrl(Uri.parse(viewerUrl), mode: LaunchMode.externalApplication);
     } finally {
       AppLockGuard.isPickingExternalFile = false;
     }
@@ -2632,7 +2457,6 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
       );
     }
 
-    // عارض PDF حقيقي مدمج داخل التطبيق (أوفلاين من الملف المحلي أو عبر الرابط السحابي)
     if (_docCategory == 'PDF') {
       final hasLocalPdf = widget.localFilePath != null && !kIsWeb && File(widget.localFilePath!).existsSync();
       return Column(
@@ -2725,45 +2549,6 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        if (_docCategory == 'PDF')
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: headerBg.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: headerBg.withOpacity(0.5)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '📄 خيارات عرض ملف PDF الكامل:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: _pageTextColor),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: headerBg, foregroundColor: Colors.white),
-                        icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                        label: const Text('فتح بالعارض الكامل (أوفلاين)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        onPressed: _openInDeviceWpsOrPdfApp,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.cloud_done_rounded, size: 17),
-                      label: const Text('عارض سحابي', style: TextStyle(fontSize: 12)),
-                      onPressed: _openInOnlineOfficeViewer,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -2772,16 +2557,12 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
             boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
           ),
           child: visibleParagraphs.isEmpty
-              ? Column(
-                  children: [
-                    Icon(Icons.picture_as_pdf_rounded, size: 46, color: headerBg),
-                    const SizedBox(height: 10),
-                    Text(
-                      'اضغط على زر "فتح بالعارض الكامل (أوفلاين)" بالأعلى لعرض جميع صفحات المستند بدقتها الأصلية.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: _pageTextColor, fontSize: 13.5, height: 1.6),
-                    ),
-                  ],
+              ? Center(
+                  child: Text(
+                    'لا يوجد محتوى نصي قابل للعرض في هذا الملف.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: _pageTextColor, fontSize: 13.5, height: 1.6),
+                  ),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
