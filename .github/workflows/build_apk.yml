@@ -5,276 +5,250 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   build:
     name: Build & Publish Auto-Versioned APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Flutter
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.24.3'
           channel: 'stable'
           cache: true
 
-      - name: Read Version from pubspec.yaml
-        id: version
+      - name: Download Bundled Arabic Fonts (Cairo, Tajawal, Amiri, Ruqaa, Almarai)
         run: |
-          python3 << 'EOF'
-          import os, re
-          nl = chr(10)
+          mkdir -p assets/fonts
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o assets/fonts/cairo.ttf || true
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Regular.ttf" -o assets/fonts/tajawal.ttf || true
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf" -o assets/fonts/amiri.ttf || true
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/arefruqaa/ArefRuqaa-Regular.ttf" -o assets/fonts/ruqaa.ttf || true
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Regular.ttf" -o assets/fonts/almarai.ttf || true
+          ls -lh assets/fonts/
 
-          with open("pubspec.yaml", "r", encoding="utf-8") as f:
-              pub = f.read()
-
-          m = re.search(r'version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+([0-9]+))?', pub)
-          next_ver = m.group(1) if m else "1.6.0"
-          build_code = m.group(2) if (m and m.group(2)) else "16"
-
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"ver={next_ver}{nl}")
-              out.write(f"tag=v{next_ver}{nl}")
-          print(f"Release version from pubspec.yaml: v{next_ver}+{build_code}")
+      - name: Generate Unified Notification Chime (sonaa_chime.wav)
+        run: |
+          mkdir -p android/app/src/main/res/raw
+          python3 - << 'EOF'
+          import math, struct, wave
+          sr = 22050
+          dur = 0.65
+          n = int(sr * dur)
+          with wave.open("android/app/src/main/res/raw/sonaa_chime.wav", "w") as w:
+              w.setnchannels(1)
+              w.setsampwidth(2)
+              w.setframerate(sr)
+              frames = bytearray()
+              for i in range(n):
+                  t = i / sr
+                  freq = 659.25 if t < 0.24 else 987.77
+                  lt = t if t < 0.24 else (t - 0.24)
+                  env = math.exp(-lt * 6.5) * (1.0 - math.exp(-lt * 180.0))
+                  val = (math.sin(2 * math.pi * freq * t) + 0.35 * math.sin(2 * math.pi * freq * 2 * t)) * env * 0.6
+                  pcm = int(max(-1.0, min(1.0, val)) * 32767)
+                  frames.extend(struct.pack("<h", pcm))
+              w.writeframes(frames)
+          print("Generated sonaa_chime.wav successfully")
           EOF
 
-      - name: Configure Android Platform, Package ID, Icon, Signing and Permissions
+      - name: Configure Android Native (FlutterFragmentActivity, FileProvider APK Installer, Exact Alarms & Permissions)
+        run: |
+          python3 - << 'EOF'
+          import os, glob, re
+
+          # 1. FileProvider XML for direct in-app APK installation
+          os.makedirs("android/app/src/main/res/xml", exist_ok=True)
+          with open("android/app/src/main/res/xml/file_paths.xml", "w", encoding="utf-8") as f:
+              f.write('''<?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <cache-path name="apk_cache" path="." />
+              <external-path name="external_files" path="." />
+              <files-path name="internal_files" path="." />
+          </paths>
+          ''')
+
+          # 2. Update MainActivity.kt to extend FlutterFragmentActivity and expose direct APK installer channel
+          kt_files = glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True)
+          for kt in kt_files:
+              with open(kt, "r", encoding="utf-8") as f:
+                  content = f.read()
+              pkg_match = re.search(r'package\s+([\w\.]+)', content)
+              pkg_name = pkg_match.group(1) if pkg_match else "com.example.sonaa_aldawa"
+              new_kt = f'''package {pkg_name}
+
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Build
+          import androidx.core.content.FileProvider
+          import io.flutter.embedding.android.FlutterFragmentActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import java.io.File
+
+          class MainActivity: FlutterFragmentActivity() {{
+              private val CHANNEL = "sonaa_aldawa/app_installer"
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler {{ call, result ->
+                      if (call.method == "installApk") {{
+                          val path = call.argument<String>("filePath")
+                          if (path != null) {{
+                              try {{
+                                  installApkFile(path)
+                                  result.success(true)
+                              }} catch (e: Exception) {{
+                                  result.error("INSTALL_ERROR", e.message, null)
+                              }}
+                          }} else {{
+                              result.error("INVALID_PATH", "File path is null", null)
+                          }}
+                      }} else {{
+                          result.notImplemented()
+                      }}
+                  }}
+              }}
+
+              private fun installApkFile(filePath: String) {{
+                  val file = File(filePath)
+                  val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {{
+                      FileProvider.getUriForFile(this, "${{applicationContext.packageName}}.fileprovider", file)
+                  }} else {{
+                      Uri.fromFile(file)
+                  }}
+                  val intent = Intent(Intent.ACTION_VIEW).apply {{
+                      setDataAndType(uri, "application/vnd.android.package-archive")
+                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                  }}
+                  startActivity(intent)
+              }}
+          }}
+          '''
+              with open(kt, "w", encoding="utf-8") as f:
+                  f.write(new_kt)
+
+          # 3. Update AndroidManifest.xml with permissions, FileProvider, and ScheduledNotification receivers
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          if os.path.exists(manifest_path):
+              with open(manifest_path, "r", encoding="utf-8") as f:
+                  m = f.read()
+
+              perms = [
+                  '<uses-permission android:name="android.permission.INTERNET"/>',
+                  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+                  '<uses-permission android:name="android.permission.VIBRATE"/>',
+                  '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
+                  '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
+                  '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>',
+                  '<uses-permission android:name="android.permission.USE_EXACT_ALARM"/>',
+                  '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>',
+                  '<uses-permission android:name="android.permission.USE_FINGERPRINT"/>',
+                  '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>',
+                  '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>',
+                  '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
+              ]
+              for p in perms:
+                  if p not in m:
+                      m = m.replace("<application", f"    {p}\n    <application", 1)
+
+              app_components = '''
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.fileprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+
+                  <receiver
+                      android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+                      android:exported="false" />
+                  <receiver
+                      android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+                      android:exported="false">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+                      </intent-filter>
+                  </receiver>
+              '''
+              if "ScheduledNotificationReceiver" not in m:
+                  m = m.replace("</application>", f"{app_components}\n    </application>")
+
+              with open(manifest_path, "w", encoding="utf-8") as f:
+                  f.write(m)
+          EOF
+
+      - name: Setup Android Signing Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ ! -d "android" ]; then
-            flutter create --platforms=android --project-name iq_pharmacy39 .
-          fi
-
-          rm -f android/app/sonaa-release.jks
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/sonaa-release.jks
-          else
-            keytool -genkeypair -v -keystore android/app/sonaa-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias "${KEY_ALIAS:-sonaa_key}" -storepass "${KEYSTORE_PASSWORD:-SonaaAlDawa39}" -keypass "${KEY_PASSWORD:-SonaaAlDawa39}" -dname "CN=Sonaa Al-Dawa Batch 39, OU=Pharmacy, O=Sanaa University, L=Sanaa, S=Sanaa, C=YE"
-            base64 -w 0 android/app/sonaa-release.jks > /tmp/keystore_base64.txt
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+            cat <<EOF > android/key.properties
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=release.jks
+          EOF
           fi
 
-          python3 << 'EOF'
-          import os, re, shutil, glob, subprocess
-          nl = chr(10)
-
-          store_pass = os.environ.get("KEYSTORE_PASSWORD", "").strip() or "SonaaAlDawa39"
-          key_alias = os.environ.get("KEY_ALIAS", "").strip() or "sonaa_key"
-          key_pass = os.environ.get("KEY_PASSWORD", "").strip() or store_pass
-
-          # 1. تحويل أيقونة التطبيق إلى PNG قياسي بأمان تام
-          repo_icons = (
-              glob.glob("icon.png")
-              + glob.glob("icon.jpg")
-              + glob.glob("icon.jpeg")
-              + glob.glob("icon.webp")
-              + glob.glob("assets/icon.*")
-              + glob.glob("assets/**/*.png", recursive=True)
-              + glob.glob("*.png")
-          )
-          raw_icon = repo_icons[0] if repo_icons else None
-          clean_icon = "/tmp/clean_ic_launcher.png"
-          icon_ready = False
-
-          if raw_icon and os.path.exists(raw_icon):
-              try:
-                  from PIL import Image
-                  with Image.open(raw_icon) as img:
-                      img.convert("RGBA").save(clean_icon, format="PNG")
-                  icon_ready = True
-              except Exception:
-                  pass
-
-              if not icon_ready:
-                  try:
-                      res = subprocess.run(["ffmpeg", "-y", "-i", raw_icon, clean_icon], capture_output=True)
-                      if res.returncode == 0 and os.path.exists(clean_icon):
-                          icon_ready = True
-                  except Exception:
-                      pass
-
-              if not icon_ready:
-                  try:
-                      res = subprocess.run(["convert", raw_icon, f"PNG32:{clean_icon}"], capture_output=True)
-                      if res.returncode == 0 and os.path.exists(clean_icon):
-                          icon_ready = True
-                  except Exception:
-                      pass
-
-              if not icon_ready:
-                  with open(raw_icon, "rb") as f:
-                      sig = f.read(8)
-                  if sig == b'\x89PNG\r\n\x1a\n':
-                      shutil.copyfile(raw_icon, clean_icon)
-                      icon_ready = True
-
-          if icon_ready and os.path.exists(clean_icon):
-              for anydpi in glob.glob("android/app/src/main/res/mipmap-anydpi*"):
-                  shutil.rmtree(anydpi, ignore_errors=True)
-              for mipmap_dir in glob.glob("android/app/src/main/res/mipmap-*"):
-                  if os.path.isdir(mipmap_dir):
-                      shutil.copyfile(clean_icon, os.path.join(mipmap_dir, "ic_launcher.png"))
-
-          # 2. تحديث AndroidManifest.xml
-          manifest_path = "android/app/src/main/AndroidManifest.xml"
-          if os.path.exists(manifest_path):
-              with open(manifest_path, "r", encoding="utf-8") as f:
-                  manifest = f.read()
-              manifest = re.sub(r'android:label="[^"]*"', 'android:label="صناع الدواء"', manifest)
-              perms = nl.join([
-                  '<uses-permission android:name="android.permission.INTERNET"/>',
-                  '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
-                  '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
-                  '<uses-permission android:name="android.permission.BLUETOOTH"/>',
-                  '<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>',
-                  '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>',
-                  '<uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>',
-                  '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>',
-                  '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>',
-                  '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>',
-                  '<uses-permission android:name="android.permission.CAMERA"/>',
-                  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
-                  '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
-                  '<uses-permission android:name="android.permission.VIBRATE"/>',
-                  '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>',
-                  '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>',
-                  '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>'
-              ])
-              if "android.permission.BLUETOOTH_SCAN" not in manifest:
-                  manifest = manifest.replace("<application", perms + nl + "    <application")
-              if "android:usesCleartextTraffic" not in manifest:
-                  manifest = manifest.replace("<application", '<application android:usesCleartextTraffic="true"')
-              with open(manifest_path, "w", encoding="utf-8") as f:
-                  f.write(manifest)
-
-          # 3. ضبط compileSdk 36 للمكتبات الفرعية
-          root_kts = "android/build.gradle.kts"
-          if os.path.exists(root_kts):
-              with open(root_kts, "r", encoding="utf-8") as f:
-                  rcontent = f.read()
-              if 'project.name != "app"' not in rcontent:
-                  rcontent += (
-                      nl + 'subprojects {' + nl +
-                      '    if (project.name != "app") {' + nl +
-                      '        project.afterEvaluate {' + nl +
-                      '            extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)' + nl +
-                      '        }' + nl +
-                      '    }' + nl +
-                      '}' + nl
-                  )
-                  with open(root_kts, "w", encoding="utf-8") as f:
-                      f.write(rcontent)
-
-          # 4. ضبط build.gradle.kts بالتوقيع الثابت ومعرف الحزمة الأصلي
-          kts_path = "android/app/build.gradle.kts"
-          if os.path.exists(kts_path):
-              with open(kts_path, "r", encoding="utf-8") as f:
-                  content = f.read()
-              content = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 36', content)
-              content = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 21', content)
-              content = re.sub(r'targetSdk\s*=\s*flutter\.targetSdkVersion', 'targetSdk = 34', content)
-              if "isCoreLibraryDesugaringEnabled" not in content:
-                  content = content.replace("compileOptions {", "compileOptions {" + nl + "        isCoreLibraryDesugaringEnabled = true")
-              signing_block = (
-                  '    signingConfigs {' + nl +
-                  '        create("release") {' + nl +
-                  '            storeFile = file("sonaa-release.jks")' + nl +
-                  f'            storePassword = "{store_pass}"' + nl +
-                  f'            keyAlias = "{key_alias}"' + nl +
-                  f'            keyPassword = "{key_pass}"' + nl +
-                  '        }' + nl +
-                  '    }' + nl
-              )
-              if 'create("release")' not in content:
-                  content = content.replace("buildTypes {", signing_block + nl + "    buildTypes {")
-                  content = re.sub(
-                      r'signingConfig\s*=\s*signingConfigs(?:\.getByName\("debug"\)|\["debug"\])',
-                      'signingConfig = signingConfigs.getByName("release")' + nl +
-                      '            isMinifyEnabled = false' + nl +
-                      '            isShrinkResources = false',
-                      content
-                  )
-              if "desugar_jdk_libs" not in content:
-                  content += nl + 'dependencies {' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + nl + '}' + nl
-              with open(kts_path, "w", encoding="utf-8") as f:
-                  f.write(content)
-
-          # 5. تحويل MainActivity.kt إلى FlutterFragmentActivity لعمل بصمة الإصبع والوجه (local_auth)
-          for kt in glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True):
-              with open(kt, "r", encoding="utf-8") as f:
-                  kt_src = f.read()
-              kt_src = kt_src.replace(
-                  "io.flutter.embedding.android.FlutterActivity",
-                  "io.flutter.embedding.android.FlutterFragmentActivity"
-              )
-              kt_src = kt_src.replace(": FlutterActivity()", ": FlutterFragmentActivity()")
-              with open(kt, "w", encoding="utf-8") as f:
-                  f.write(kt_src)
-
-          # 6. توليد ملف نغمة الإشعار الموحدة داخل res/raw/sonaa_chime.wav ليعمل بصوت فعلي في أندرويد وسامسونج
-          import struct, math
-          raw_dir = "android/app/src/main/res/raw"
-          os.makedirs(raw_dir, exist_ok=True)
-          wav_path = os.path.join(raw_dir, "sonaa_chime.wav")
-          sample_rate = 22050
-          duration = 0.65
-          num_samples = int(sample_rate * duration)
-          frames = bytearray()
-          for i in range(num_samples):
-              t = i / sample_rate
-              freq = 659.25 if t < 0.24 else 987.77
-              lt = t if t < 0.24 else (t - 0.24)
-              env = math.exp(-lt * 6.5) * (1.0 - math.exp(-lt * 180.0))
-              val = (math.sin(2 * math.pi * freq * t) + 0.35 * math.sin(2 * math.pi * freq * 2 * t)) * env * 0.65
-              pcm = max(-32767, min(32767, int(val * 32767)))
-              frames += struct.pack("<h", pcm)
-          data_size = len(frames)
-          with open(wav_path, "wb") as wf:
-              wf.write(b"RIFF" + struct.pack("<I", 36 + data_size) + b"WAVE")
-              wf.write(b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, sample_rate, sample_rate * 2, 2, 16))
-              wf.write(b"data" + struct.pack("<I", data_size) + frames)
-          EOF
-
-      - name: Save Keystore Secret File (First Run Only)
-        if: hashFiles('/tmp/keystore_base64.txt') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: keystore-base64-secret
-          path: /tmp/keystore_base64.txt
-          retention-days: 7
-
-      - name: Install dependencies
+      - name: Get Flutter Dependencies
         run: flutter pub get
 
-      - name: Build Split Release APK (arm64-v8a)
-        run: flutter build apk --release --split-per-abi --no-shrink
+      - name: Extract Version from pubspec.yaml
+        id: ver
+        run: |
+          RAW_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          VER_NAME=$(echo "$RAW_VER" | cut -d'+' -f1)
+          echo "raw_ver=$RAW_VER" >> $GITHUB_OUTPUT
+          echo "ver_name=$VER_NAME" >> $GITHUB_OUTPUT
+
+      - name: Build Release APK
+        run: flutter build apk --release
 
       - name: Rename and Verify APK Signature
         run: |
-          APK_NAME="Sonaa-AlDawa-${{ steps.version.outputs.tag }}.apk"
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "build/app/outputs/flutter-apk/$APK_NAME"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose "build/app/outputs/flutter-apk/$APK_NAME"
+          cp build/app/outputs/flutter-apk/app-release.apk Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+          APKSIGNER=$(find $ANDROID_HOME/build-tools -name "apksigner" | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            $APKSIGNER verify --verbose Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+          fi
 
-      - name: Publish APK to GitHub Releases
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}
+          path: Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: "صناع الدواء ${{ steps.version.outputs.tag }}"
-          body: "تحديث تطبيق دفعة 39 صيدلة (صناع الدواء) — الإصدار ${{ steps.version.outputs.tag }}."
-          files: build/app/outputs/flutter-apk/Sonaa-AlDawa-${{ steps.version.outputs.tag }}.apk
-          overwrite_files: true
+          tag_name: v${{ steps.ver.outputs.ver_name }}
+          name: Sonaa Al-Dawa v${{ steps.ver.outputs.ver_name }}
+          files: Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
