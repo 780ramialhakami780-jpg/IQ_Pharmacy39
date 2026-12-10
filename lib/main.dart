@@ -65,7 +65,7 @@ class SonaaAlDawaApp extends StatefulWidget {
 
 class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
     with WidgetsBindingObserver {
-  static const String _currentAppVersion = '1.6.0';
+  static const String _currentAppVersion = '2.5.0';
   late bool _isLoggedIn;
   late String _studentId;
   late String _studentName;
