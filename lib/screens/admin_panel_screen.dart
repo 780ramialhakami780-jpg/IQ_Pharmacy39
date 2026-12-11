@@ -447,15 +447,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
         _activeLevelCtrl.text = map['active_level_label'] ?? AppPrefs.activeLevelLabel;
 
         try {
-          _calendarEvents = List>.from(
-            (jsonDecode(map['calendar_events'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
-          );
+          final rawCal = jsonDecode(map['calendar_events'] ?? '[]') as List;
+          _calendarEvents = rawCal.map((e) => Map<String, dynamic>.from(e as Map)).toList();
         } catch (_) {}
 
         try {
-          _directoryItems = List>.from(
-            (jsonDecode(map['batch_directory'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
-          );
+          final rawDir = jsonDecode(map['batch_directory'] ?? '[]') as List;
+          _directoryItems = rawDir.map((e) => Map<String, dynamic>.from(e as Map)).toList();
         } catch (_) {}
       } catch (_) {}
     } finally {
