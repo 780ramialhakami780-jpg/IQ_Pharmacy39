@@ -230,6 +230,35 @@ jobs:
                           g = g.replace("dependencies {", 'dependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"', 1)
                       else:
                           g += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"\n}\n'
+
+                  if gradle_file.endswith(".kts") and "key.properties" not in g:
+                      signing_header = (
+                          'import java.util.Properties\n'
+                          'import java.io.FileInputStream\n\n'
+                          'val keystoreProperties = Properties()\n'
+                          'val keystorePropertiesFile = rootProject.file("key.properties")\n'
+                          'if (keystorePropertiesFile.exists()) {\n'
+                          '    keystoreProperties.load(FileInputStream(keystorePropertiesFile))\n'
+                          '}\n\n'
+                      )
+                      g = signing_header + g
+                      release_cfg = (
+                          '    signingConfigs {\n'
+                          '        create("release") {\n'
+                          '            keyAlias = keystoreProperties.getProperty("keyAlias")\n'
+                          '            keyPassword = keystoreProperties.getProperty("keyPassword")\n'
+                          '            storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }\n'
+                          '            storePassword = keystoreProperties.getProperty("storePassword")\n'
+                          '        }\n'
+                          '    }\n'
+                          '    buildTypes {'
+                      )
+                      g = g.replace("    buildTypes {", release_cfg, 1)
+                      g = g.replace(
+                          'signingConfig = signingConfigs.getByName("debug")',
+                          'signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")'
+                      )
+
                   with open(gradle_file, "w", encoding="utf-8") as f:
                       f.write(g)
           EOF
