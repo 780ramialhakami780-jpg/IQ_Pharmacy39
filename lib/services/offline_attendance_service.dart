@@ -7,7 +7,7 @@ class OfflineAttendanceService {
 
   static const String _storageKey = 'sonaa_offline_attendance_sessions_v1';
 
-  Future> getAllLocalSessions() async {
+  Future getAllLocalSessions() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey);
     if (raw == null || raw.isEmpty) return {};
@@ -18,7 +18,7 @@ class OfflineAttendanceService {
     }
   }
 
-  Future<void> _saveAllLocalSessions(Map<String, dynamic> sessions) async {
+  Future<void> _saveAllLocalSessions(Map sessions) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_storageKey, jsonEncode(sessions));
   }
@@ -145,7 +145,7 @@ class OfflineAttendanceService {
 
   Future<String> formatUnifiedSheetForDoctor(String sessionId) async {
     final sessions = await getAllLocalSessions();
-    final session = sessions[sessionId] as Map<String, dynamic>?;
+    final session = sessions[sessionId] as Map?;
     if (session == null) return '';
 
     final subject = (session['subject_name'] ?? 'محاضرة').toString();
