@@ -211,13 +211,15 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(m)
 
-          # 4. Ensure minSdk = 23 and coreLibraryDesugaringEnabled = true in build.gradle / build.gradle.kts
+          # 4. Ensure minSdk = 23, ndkVersion = "27.0.12077973", and coreLibraryDesugaringEnabled = true
           for gradle_file in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
               if os.path.exists(gradle_file):
                   with open(gradle_file, "r", encoding="utf-8") as f:
                       g = f.read()
                   g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
                   g = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', g)
+                  g = re.sub(r'ndkVersion\s*=\s*flutter\.ndkVersion', 'ndkVersion = "27.0.12077973"', g)
+                  g = re.sub(r'ndkVersion\s+flutter\.ndkVersion', 'ndkVersion "27.0.12077973"', g)
                   if "isCoreLibraryDesugaringEnabled" not in g and gradle_file.endswith(".kts"):
                       g = g.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
                       if "dependencies {" in g:
