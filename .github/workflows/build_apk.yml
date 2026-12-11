@@ -266,12 +266,12 @@ jobs:
           echo "raw_ver=$RAW_VER" >> $GITHUB_OUTPUT
           echo "ver_name=$VER_NAME" >> $GITHUB_OUTPUT
 
-      - name: Build Release APK
-        run: flutter build apk --release
+       - name: Build Release APK
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64
 
       - name: Rename and Verify APK Signature
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
           APKSIGNER=$(find $ANDROID_HOME/build-tools -name "apksigner" | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
             $APKSIGNER verify --verbose Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
