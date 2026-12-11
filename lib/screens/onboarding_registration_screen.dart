@@ -22,9 +22,9 @@ class _OnboardingRegistrationScreenState
   bool _submitting = false;
 
   List<dynamic> _colleges = [];
-  Map<String, dynamic>? _selectedCollege;
+  String? _selectedCollegeId;
   List<dynamic> _departments = [];
-  Map<String, dynamic>? _selectedDepartment;
+  String? _selectedDepartmentId;
 
   int _selectedLevel = 1;
   String _selectedGender = 'male';
@@ -44,6 +44,22 @@ class _OnboardingRegistrationScreenState
     super.dispose();
   }
 
+  Map<String, dynamic>? get _currentCollege {
+    for (final c in _colleges) {
+      final m = Map<String, dynamic>.from(c as Map);
+      if ((m['id'] ?? '').toString() == _selectedCollegeId) return m;
+    }
+    return null;
+  }
+
+  Map<String, dynamic>? get _currentDepartment {
+    for (final d in _departments) {
+      final m = Map<String, dynamic>.from(d as Map);
+      if ((m['id'] ?? '').toString() == _selectedDepartmentId) return m;
+    }
+    return null;
+  }
+
   Future<void> _loadColleges() async {
     setState(() => _loadingColleges = true);
     final list = await UniversityCloudRouter.fetchCollegesWithDepartments();
@@ -52,18 +68,19 @@ class _OnboardingRegistrationScreenState
     if (list.isNotEmpty) {
       final firstCol = Map<String, dynamic>.from(list.first as Map);
       final deps = List<dynamic>.from((firstCol['departments'] as List?) ?? []);
+      final firstDep = deps.isNotEmpty
+          ? Map<String, dynamic>.from(deps.first as Map)
+          : null;
       setState(() {
         _colleges = list;
-        _selectedCollege = firstCol;
+        _selectedCollegeId = (firstCol['id'] ?? '').toString();
         _departments = deps;
-        _selectedDepartment = deps.isNotEmpty
-            ? Map<String, dynamic>.from(deps.first as Map)
-            : null;
+        _selectedDepartmentId =
+            firstDep != null ? (firstDep['id'] ?? '').toString() : null;
         _selectedLevel = 1;
         _loadingColleges = false;
       });
     } else {
-      // بيانات احتياطية في حال عدم توفر اتصال بالإنترنت أول مرة
       final fallbackDep = {
         'id': 'default_pharm',
         'name_ar': 'صيدلة سريرية (PharmD)',
@@ -79,22 +96,32 @@ class _OnboardingRegistrationScreenState
       };
       setState(() {
         _colleges = [fallbackCol];
-        _selectedCollege = fallbackCol;
+        _selectedCollegeId = 'default_col';
         _departments = [fallbackDep];
-        _selectedDepartment = fallbackDep;
+        _selectedDepartmentId = 'default_pharm';
         _loadingColleges = false;
       });
     }
   }
 
-  void _onCollegeChanged(Map<String, dynamic> col) {
-    final deps = List<dynamic>.from((col['departments'] as List?) ?? []);
+  void _onCollegeIdChanged(String newColId) {
+    Map<String, dynamic>? found;
+    for (final c in _colleges) {
+      final m = Map<String, dynamic>.from(c as Map);
+      if ((m['id'] ?? '').toString() == newColId) {
+        found = m;
+        break;
+      }
+    }
+    if (found == null) return;
+    final deps = List<dynamic>.from((found['departments'] as List?) ?? []);
+    final firstDep =
+        deps.isNotEmpty ? Map<String, dynamic>.from(deps.first as Map) : null;
     setState(() {
-      _selectedCollege = col;
+      _selectedCollegeId = newColId;
       _departments = deps;
-      _selectedDepartment = deps.isNotEmpty
-          ? Map<String, dynamic>.from(deps.first as Map)
-          : null;
+      _selectedDepartmentId =
+          firstDep != null ? (firstDep['id'] ?? '').toString() : null;
       _selectedLevel = 1;
     });
   }
@@ -102,7 +129,10 @@ class _OnboardingRegistrationScreenState
   Future<void> _submitRegistration() async {
     final name = _nameCtrl.text.trim();
     final sid = _idCtrl.text.trim();
-    if (name.isEmpty || sid.isEmpty || _selectedCollege == null || _selectedDepartment == null) {
+    final col = _currentCollege;
+    final dep = _currentDepartment;
+
+    if (name.isEmpty || sid.isEmpty || col == null || dep == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('يرجى إدخال الاسم الكامل ورقم القيد واختيار الكلية والتخصص'),
@@ -115,15 +145,15 @@ class _OnboardingRegistrationScreenState
     setState(() => _submitting = true);
 
     await UniversityCloudRouter.selectAcademicTrack(
-      college: _selectedCollege!,
-      department: _selectedDepartment!,
+      college: col,
+      department: dep,
       levelNumber: _selectedLevel,
     );
 
-    final colCode = (_selectedCollege!['code'] ?? 'PHAR').toString();
-    final colName = (_selectedCollege!['name_ar'] ?? '').toString();
-    final depId = (_selectedDepartment!['id'] ?? '').toString();
-    final depName = (_selectedDepartment!['name_ar'] ?? '').toString();
+    final colCode = (col['code'] ?? 'PHAR').toString();
+    final colName = (col['name_ar'] ?? '').toString();
+    final depId = (dep['id'] ?? '').toString();
+    final depName = (dep['name_ar'] ?? '').toString();
     final uniEmail = _emailCtrl.text.trim().isEmpty
         ? '$sid@su.edu.ye'
         : _emailCtrl.text.trim();
@@ -186,12 +216,14 @@ class _OnboardingRegistrationScreenState
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
     const primary = AppPrefs.pharmaPrimary;
-    final maxLevels = (_selectedDepartment?['levels_count'] as num?)?.toInt() ?? 5;
+    final maxLevels =
+        (_currentDepartment?['levels_count'] as num?)?.toInt() ?? 5;
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor:
+            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
         body: SafeArea(
           child: _loadingColleges
               ? const Center(child: CircularProgressIndicator())
@@ -212,7 +244,8 @@ class _OnboardingRegistrationScreenState
                     const Text(
                       'البوابة الجامعية الذكية الموحدة',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
+                      style:
+                          TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
                     ),
                     const SizedBox(height: 4),
                     const Text(
@@ -232,49 +265,51 @@ class _OnboardingRegistrationScreenState
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             // 1. اختيار الكلية
-                            DropdownButtonFormField>(
-                              value: _selectedCollege,
+                            DropdownButtonFormField<String>(
+                              value: _selectedCollegeId,
                               isExpanded: true,
                               decoration: InputDecoration(
                                 labelText: 'الكلية',
-                                prefixIcon: const Icon(Icons.school_rounded, color: primary),
+                                prefixIcon: const Icon(Icons.school_rounded,
+                                    color: primary),
                                 border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(14)),
                               ),
                               items: _colleges.map((c) {
                                 final map = Map<String, dynamic>.from(c as Map);
-                                return DropdownMenuItem(
-                                  value: map,
+                                return DropdownMenuItem<String>(
+                                  value: (map['id'] ?? '').toString(),
                                   child: Text((map['name_ar'] ?? '').toString()),
                                 );
                               }).toList(),
                               onChanged: (val) {
-                                if (val != null) _onCollegeChanged(val);
+                                if (val != null) _onCollegeIdChanged(val);
                               },
                             ),
                             const SizedBox(height: 12),
 
                             // 2. اختيار التخصص / القسم
-                            DropdownButtonFormField>(
-                              value: _selectedDepartment,
+                            DropdownButtonFormField<String>(
+                              value: _selectedDepartmentId,
                               isExpanded: true,
                               decoration: InputDecoration(
                                 labelText: 'التخصص / القسم العلمي',
-                                prefixIcon: const Icon(Icons.category_rounded, color: primary),
+                                prefixIcon: const Icon(Icons.category_rounded,
+                                    color: primary),
                                 border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(14)),
                               ),
                               items: _departments.map((d) {
                                 final map = Map<String, dynamic>.from(d as Map);
-                                return DropdownMenuItem(
-                                  value: map,
+                                return DropdownMenuItem<String>(
+                                  value: (map['id'] ?? '').toString(),
                                   child: Text((map['name_ar'] ?? '').toString()),
                                 );
                               }).toList(),
                               onChanged: (val) {
                                 if (val != null) {
                                   setState(() {
-                                    _selectedDepartment = val;
+                                    _selectedDepartmentId = val;
                                     _selectedLevel = 1;
                                   });
                                 }
@@ -287,18 +322,21 @@ class _OnboardingRegistrationScreenState
                               value: _selectedLevel,
                               decoration: InputDecoration(
                                 labelText: 'المستوى الدراسي',
-                                prefixIcon: const Icon(Icons.stairs_rounded, color: primary),
+                                prefixIcon: const Icon(Icons.stairs_rounded,
+                                    color: primary),
                                 border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(14)),
                               ),
                               items: List.generate(maxLevels, (i) => i + 1)
-                                  .map((lvl) => DropdownMenuItem(
+                                  .map((lvl) => DropdownMenuItem<int>(
                                         value: lvl,
                                         child: Text('المستوى $lvl'),
                                       ))
                                   .toList(),
                               onChanged: (val) {
-                                if (val != null) setState(() => _selectedLevel = val);
+                                if (val != null) {
+                                  setState(() => _selectedLevel = val);
+                                }
                               },
                             ),
                             const Divider(height: 26),
@@ -335,23 +373,30 @@ class _OnboardingRegistrationScreenState
                                     selected: _selectedGender == 'male',
                                     selectedColor: primary,
                                     labelStyle: TextStyle(
-                                      color: _selectedGender == 'male' ? Colors.white : null,
+                                      color: _selectedGender == 'male'
+                                          ? Colors.white
+                                          : null,
                                       fontWeight: FontWeight.bold,
                                     ),
-                                    onSelected: (_) => setState(() => _selectedGender = 'male'),
+                                    onSelected: (_) =>
+                                        setState(() => _selectedGender = 'male'),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: ChoiceChip(
-                                    label: const Center(child: Text('شطر الطالبات')),
+                                    label:
+                                        const Center(child: Text('شطر الطالبات')),
                                     selected: _selectedGender == 'female',
                                     selectedColor: Colors.pink.shade600,
                                     labelStyle: TextStyle(
-                                      color: _selectedGender == 'female' ? Colors.white : null,
+                                      color: _selectedGender == 'female'
+                                          ? Colors.white
+                                          : null,
                                       fontWeight: FontWeight.bold,
                                     ),
-                                    onSelected: (_) => setState(() => _selectedGender = 'female'),
+                                    onSelected: (_) => setState(
+                                        () => _selectedGender = 'female'),
                                   ),
                                 ),
                               ],
@@ -364,16 +409,21 @@ class _OnboardingRegistrationScreenState
                                 final sel = _selectedGroup == g;
                                 return Expanded(
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 3),
                                     child: ChoiceChip(
-                                      label: Center(child: Text('مجموعة $g', style: const TextStyle(fontSize: 11.5))),
+                                      label: Center(
+                                          child: Text('مجموعة $g',
+                                              style: const TextStyle(
+                                                  fontSize: 11.5))),
                                       selected: sel,
                                       selectedColor: primary,
                                       labelStyle: TextStyle(
                                         color: sel ? Colors.white : null,
                                         fontWeight: FontWeight.bold,
                                       ),
-                                      onSelected: (_) => setState(() => _selectedGroup = g),
+                                      onSelected: (_) =>
+                                          setState(() => _selectedGroup = g),
                                     ),
                                   ),
                                 );
@@ -395,14 +445,18 @@ class _OnboardingRegistrationScreenState
                                         width: 18,
                                         height: 18,
                                         child: CircularProgressIndicator(
-                                            strokeWidth: 2, color: Colors.white),
+                                            strokeWidth: 2,
+                                            color: Colors.white),
                                       )
                                     : const Icon(Icons.login_rounded),
                                 label: const Text(
                                   'الدخول إلى بوابة الكلية',
-                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16),
                                 ),
-                                onPressed: _submitting ? null : _submitRegistration,
+                                onPressed:
+                                    _submitting ? null : _submitRegistration,
                               ),
                             ),
                           ],
