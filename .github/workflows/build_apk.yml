@@ -23,7 +23,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.3'
+          flutter-version: '3.29.2'
           channel: 'stable'
           cache: true
 
@@ -232,6 +232,48 @@ jobs:
                           g += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"\n}\n'
                   with open(gradle_file, "w", encoding="utf-8") as f:
                       f.write(g)
+
+          # 5. Inject compileSdk fallback for all plugin subprojects in root build.gradle / build.gradle.kts
+          if os.path.exists("android/build.gradle.kts"):
+              with open("android/build.gradle.kts", "r", encoding="utf-8") as f:
+                  rg = f.read()
+              if "sonaa_subproject_sdk_fix" not in rg:
+                  rg += '''
+          // sonaa_subproject_sdk_fix
+          subprojects {
+              afterEvaluate {
+                  if (extensions.findByName("android") != null) {
+                      extensions.configure<com.android.build.gradle.BaseExtension>("android") {
+                          if (compileSdkVersion == null) {
+                              compileSdkVersion(35)
+                          }
+                      }
+                  }
+              }
+          }
+          '''
+                  with open("android/build.gradle.kts", "w", encoding="utf-8") as f:
+                      f.write(rg)
+          elif os.path.exists("android/build.gradle"):
+              with open("android/build.gradle", "r", encoding="utf-8") as f:
+                  rg = f.read()
+              if "sonaa_subproject_sdk_fix" not in rg:
+                  rg += '''
+          // sonaa_subproject_sdk_fix
+          subprojects {
+              afterEvaluate { project ->
+                  if (project.hasProperty("android")) {
+                      project.android {
+                          if (compileSdkVersion == null) {
+                              compileSdkVersion 35
+                          }
+                      }
+                  }
+              }
+          }
+          '''
+                  with open("android/build.gradle", "w", encoding="utf-8") as f:
+                      f.write(rg)
           EOF
 
       - name: Setup Android Signing Keystore
