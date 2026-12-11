@@ -1,197 +1,174 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'notification_service.dart';
 
-/// خدمة التحضير المحلية 100% (مفصولة كلياً عن الإنترنت وعن قاعدة بيانات Supabase)
 class OfflineAttendanceService {
   OfflineAttendanceService._();
   static final OfflineAttendanceService instance = OfflineAttendanceService._();
 
-  static const String _sessionsKey = 'offline_attendance_sessions_v2';
-  static const String _lockedSessionsKey = 'locked_attendance_sessions';
+  static const String _storageKey = 'sonaa_offline_attendance_sessions_v1';
 
-  /// 1. فتح جلسة تحضير جديدة بواسطة المشرف/المندوب مع تحضير نفسه تلقائياً
-  Future<Map<String, dynamic>> startSupervisorSession({
+  Future> getAllLocalSessions() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveAllLocalSessions(Map<String, dynamic> sessions) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_storageKey, jsonEncode(sessions));
+  }
+
+  Future<void> startSupervisorSession({
     required String sessionId,
     required String subjectName,
-    required String lectureType, // نظري / عملي
+    required String lectureType,
     required String supervisorId,
     required String supervisorName,
     required String gender,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final allSessions = await getAllLocalSessions();
+    final sessions = await getAllLocalSessions();
+    final existing = sessions[sessionId] != null
+        ? Map<String, dynamic>.from(sessions[sessionId] as Map)
+        : <String, dynamic>{};
 
-    final session = allSessions[sessionId] ??
-        {
-          'session_id': sessionId,
-          'subject_name': subjectName,
-          'lecture_type': lectureType,
-          'gender': gender,
-          'created_at': DateTime.now().toIso8601String(),
-          'attendees': <String, dynamic>{},
-        };
+    final attendees = existing['attendees'] != null
+        ? Map<String, dynamic>.from(existing['attendees'] as Map)
+        : <String, dynamic>{};
 
-    final attendees =
-        Map<String, dynamic>.from(session['attendees'] as Map? ?? {});
-
-    // تحضير المشرف/المندوب نفسه تلقائياً بمجرد فتح الجلسة
-    if (!attendees.containsKey(supervisorId)) {
+    if (supervisorId.isNotEmpty && !attendees.containsKey(supervisorId)) {
       attendees[supervisorId] = {
         'student_id': supervisorId,
         'student_name': supervisorName,
-        'method': 'مشرف الجلسة (تلقائي)',
-        'recorded_by': supervisorName,
+        'recorded_by': '$supervisorName (تحضير تلقائي للمشرف)',
+        'timestamp': DateTime.now().toIso8601String(),
+      };
+    }
+
+    sessions[sessionId] = {
+      'session_id': sessionId,
+      'subject_name': subjectName,
+      'lecture_type': lectureType,
+      'supervisor_id': supervisorId,
+      'supervisor_name': supervisorName,
+      'gender': gender,
+      'created_at': existing['created_at'] ?? DateTime.now().toIso8601String(),
+      'attendees': attendees,
+    };
+
+    await _saveAllLocalSessions(sessions);
+  }
+
+  Future<void> registerStudentLocally({
+    required String sessionId,
+    required String studentId,
+    required String studentName,
+    required String recordedBy,
+  }) async {
+    final sessions = await getAllLocalSessions();
+    final session = sessions[sessionId] != null
+        ? Map<String, dynamic>.from(sessions[sessionId] as Map)
+        : <String, dynamic>{
+            'session_id': sessionId,
+            'subject_name': 'جلسة تحضير القاعة',
+            'lecture_type': 'نظري',
+            'supervisor_name': recordedBy,
+            'created_at': DateTime.now().toIso8601String(),
+            'attendees': <String, dynamic>{},
+          };
+
+    final attendees = Map<String, dynamic>.from(
+        (session['attendees'] as Map?) ?? <String, dynamic>{});
+
+    if (!attendees.containsKey(studentId)) {
+      attendees[studentId] = {
+        'student_id': studentId,
+        'student_name': studentName,
+        'recorded_by': recordedBy,
         'timestamp': DateTime.now().toIso8601String(),
       };
     }
 
     session['attendees'] = attendees;
-    allSessions[sessionId] = session;
-    await prefs.setString(_sessionsKey, jsonEncode(allSessions));
-
-    return session;
+    sessions[sessionId] = session;
+    await _saveAllLocalSessions(sessions);
   }
 
-  /// 2. التحقق هل الطالب مقفل في هذه الجلسة (بعد وصول إشعار تم تحضيرك)
-  Future<bool> isStudentLockedForSession(String sessionId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final locked = prefs.getStringList(_lockedSessionsKey) ?? [];
-    return locked.contains(sessionId);
+  Future<String> exportSessionPackageForMerge(String sessionId) async {
+    final sessions = await getAllLocalSessions();
+    final session = sessions[sessionId];
+    if (session == null) return '{}';
+    return jsonEncode({
+      'type': 'SONAA_ATTENDANCE_MERGE_V1',
+      'session': session,
+    });
   }
 
-  /// 3. تسجيل حضور طالب في الجلسة (مع منع التكرار وقفل الجلسة عند التأكيد)
-  Future<bool> recordStudentCheckIn({
-    required String sessionId,
-    required String subjectName,
-    required String studentId,
-    required String studentName,
-    required String method, // رادار / QR / كود متغير
-    required String supervisorName,
-    bool isCurrentDeviceStudent = false,
-  }) async {
-    if (isCurrentDeviceStudent && await isStudentLockedForSession(sessionId)) {
-      return false; // مغلق بالفعل لهذه الجلسة/المحاضرة
+  Future<int> mergeSupervisorSessionPayload(String rawPayload) async {
+    final decoded = jsonDecode(rawPayload) as Map<String, dynamic>;
+    final incomingSession = decoded['session'] is Map
+        ? Map<String, dynamic>.from(decoded['session'] as Map)
+        : Map<String, dynamic>.from(decoded);
+
+    final sessionId = (incomingSession['session_id'] ?? '').toString();
+    if (sessionId.isEmpty) {
+      throw const FormatException('Missing session_id');
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    final allSessions = await getAllLocalSessions();
+    final sessions = await getAllLocalSessions();
+    final localSession = sessions[sessionId] != null
+        ? Map<String, dynamic>.from(sessions[sessionId] as Map)
+        : Map<String, dynamic>.from(incomingSession);
 
-    final session = allSessions[sessionId] ??
-        {
-          'session_id': sessionId,
-          'subject_name': subjectName,
-          'created_at': DateTime.now().toIso8601String(),
-          'attendees': <String, dynamic>{},
-        };
-
-    final attendees =
-        Map<String, dynamic>.from(session['attendees'] as Map? ?? {});
-
-    // منع تحضير الطالب مرتين في نفس الجلسة
-    if (attendees.containsKey(studentId)) {
-      return false;
-    }
-
-    attendees[studentId] = {
-      'student_id': studentId,
-      'student_name': studentName,
-      'method': method,
-      'recorded_by': supervisorName,
-      'timestamp': DateTime.now().toIso8601String(),
-    };
-
-    session['attendees'] = attendees;
-    allSessions[sessionId] = session;
-    await prefs.setString(_sessionsKey, jsonEncode(allSessions));
-
-    if (isCurrentDeviceStudent) {
-      await NotificationService.instance.triggerStudentCheckedInNotification(
-        sessionId: sessionId,
-        subjectName: subjectName,
-        supervisorName: supervisorName,
-      );
-    }
-
-    return true;
-  }
-
-  /// 4. توحيد الكشف للجلسة عند تحضير أكثر من مشرف (دمج محلي بدون تكرار)
-  Future<int> mergeSupervisorSessionPayload(String exportedJsonPayload) async {
-    final Map<String, dynamic> incoming = jsonDecode(exportedJsonPayload);
-    final String sessionId = incoming['session_id']?.toString() ?? '';
-    if (sessionId.isEmpty) return 0;
-
-    final prefs = await SharedPreferences.getInstance();
-    final allSessions = await getAllLocalSessions();
-
-    final localSession = allSessions[sessionId] ??
-        {
-          'session_id': sessionId,
-          'subject_name': incoming['subject_name'] ?? 'محاضرة',
-          'created_at':
-              incoming['created_at'] ?? DateTime.now().toIso8601String(),
-          'attendees': <String, dynamic>{},
-        };
-
-    final localAttendees =
-        Map<String, dynamic>.from(localSession['attendees'] as Map? ?? {});
-    final incomingAttendees =
-        Map<String, dynamic>.from(incoming['attendees'] as Map? ?? {});
+    final localAttendees = Map<String, dynamic>.from(
+        (localSession['attendees'] as Map?) ?? <String, dynamic>{});
+    final incomingAttendees = Map<String, dynamic>.from(
+        (incomingSession['attendees'] as Map?) ?? <String, dynamic>{});
 
     int addedCount = 0;
-    incomingAttendees.forEach((studentId, record) {
-      // الإبقاء على أول تحضير ومنع التكرار لنفس الطالب في نفس الجلسة
+    incomingAttendees.forEach((studentId, data) {
       if (!localAttendees.containsKey(studentId)) {
-        localAttendees[studentId] = record;
+        localAttendees[studentId] = Map<String, dynamic>.from(data as Map);
         addedCount++;
       }
     });
 
     localSession['attendees'] = localAttendees;
-    allSessions[sessionId] = localSession;
-    await prefs.setString(_sessionsKey, jsonEncode(allSessions));
+    sessions[sessionId] = localSession;
+    await _saveAllLocalSessions(sessions);
     return addedCount;
   }
 
-  /// تصدير حزمة الجلسة للمشرفين الآخرين لتوحيد الكشف
-  Future<String> exportSessionPackageForMerge(String sessionId) async {
-    final all = await getAllLocalSessions();
-    final session = all[sessionId];
-    if (session == null) return '{}';
-    return jsonEncode(session);
-  }
-
-  /// تنسيق الكشف الموحد للجلسة جاهز للصق في Excel أو المشاركة المباشرة مع الدكتور
   Future<String> formatUnifiedSheetForDoctor(String sessionId) async {
-    final all = await getAllLocalSessions();
-    final session = all[sessionId];
-    if (session == null) return 'لا توجد بيانات لهذه الجلسة.';
+    final sessions = await getAllLocalSessions();
+    final session = sessions[sessionId] as Map<String, dynamic>?;
+    if (session == null) return '';
 
-    final attendees =
-        Map<String, dynamic>.from(session['attendees'] as Map? ?? {});
-    final buffer = StringBuffer();
-    buffer.writeln('كشف الحضور الموحد — دفعة 39 صيدلة (صناع الدواء)');
-    buffer.writeln('المادة: ${session['subject_name']}');
-    buffer.writeln('التاريخ: ${session['created_at']}');
-    buffer.writeln('إجمالي الحضور: ${attendees.length}');
-    buffer.writeln('----------------------------------------');
-    buffer.writeln('م	رقم القيد	الاسم الكامل	طريقة التحضير	المشرف');
+    final subject = (session['subject_name'] ?? 'محاضرة').toString();
+    final lecType = (session['lecture_type'] ?? 'نظري').toString();
+    final date = (session['created_at'] ?? '').toString().split('T').first;
+    final attendees = Map<String, dynamic>.from(
+        (session['attendees'] as Map?) ?? <String, dynamic>{});
+
+    final buf = StringBuffer();
+    buf.writeln('كشف الحضور الموحد - دفعة 39 صيدلة (صناع الدواء)');
+    buf.writeln('المادة: $subject\tالنوع: $lecType\tالتاريخ: $date');
+    buf.writeln('م\tرقم القيد\tاسم الطالب\tالمشرف المُحضِّر\tوقت التحضير');
 
     int index = 1;
     for (final entry in attendees.values) {
-      final row = Map<String, dynamic>.from(entry as Map);
-      buffer.writeln(
-          '$index	${row['student_id']}	${row['student_name']}	${row['method']}	${row['recorded_by']}');
+      final att = Map<String, dynamic>.from(entry as Map);
+      final sid = (att['student_id'] ?? '').toString();
+      final name = (att['student_name'] ?? '').toString();
+      final by = (att['recorded_by'] ?? '').toString();
+      final ts = (att['timestamp'] ?? '').toString();
+      buf.writeln('$index\t$sid\t$name\t$by\t$ts');
       index++;
     }
-    return buffer.toString();
-  }
-
-  Future<Map<String, dynamic>> getAllLocalSessions() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_sessionsKey);
-    if (raw == null || raw.isEmpty) return {};
-    return Map<String, dynamic>.from(jsonDecode(raw));
+    return buf.toString();
   }
 }
