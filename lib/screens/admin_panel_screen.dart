@@ -400,59 +400,67 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     final client = Supabase.instance.client;
 
     try {
-      final subs = await client.from('subjects').select().order('id');
-      _subjects = subs.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
-      if (_subjects.isNotEmpty && _selectedSubjectId == null) {
-        _selectedSubjectId = _subjects.first['id'].toString();
+      try {
+        final rawSessions = await OfflineAttendanceService.instance.getAllLocalSessions();
+        _localOfflineSessions = Map<String, dynamic>.from(rawSessions);
+      } catch (_) {
+        _localOfflineSessions = {};
       }
-    } catch (_) {}
-
-    try {
-      final anns = await client.from('announcements').select().order('id', ascending: false);
-      _announcements = anns.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
-    } catch (_) {}
-
-    try {
-      final mats = await client.from('materials').select().order('id', ascending: false).limit(15);
-      _materials = mats.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
-    } catch (_) {}
-
-    try {
-      final inqs = await client.from('assistant_inquiries').select().order('id', ascending: false);
-      _inquiries = inqs.map((e) => Map<String, dynamic>.from(e)).where((item) {
-        if (_isVipPanel) return true;
-        return (item['gender'] ?? 'male').toString() == widget.panelType;
-      }).toList();
-    } catch (_) {}
-
-    try {
-      final settings = await client.from('app_settings').select('key, value');
-      final Map<String, String> map = {
-        for (final r in settings) (r['key'] ?? '').toString(): (r['value'] ?? '').toString()
-      };
-      _urgentCtrl.text = map['urgent_banner'] ?? '';
-      _latestVerCtrl.text = map['latest_version'] ?? '2.6.0';
-      _minVerCtrl.text = map['min_required_version'] ?? '2.6.0';
-      _pracDurCtrl.text = map['practical_duration_minutes'] ?? '15';
-      _apkUrlCtrl.text = map['apk_download_url'] ?? '';
-      _releaseNotesCtrl.text = map['release_notes'] ?? '';
-      _activeLevelCtrl.text = map['active_level_label'] ?? AppPrefs.activeLevelLabel;
 
       try {
-        _calendarEvents = List<Map<String, dynamic>>.from(
-          (jsonDecode(map['calendar_events'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
-        );
+        final subs = await client.from('subjects').select().order('id').timeout(const Duration(seconds: 8));
+        _subjects = subs.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
+        if (_subjects.isNotEmpty && _selectedSubjectId == null) {
+          _selectedSubjectId = _subjects.first['id'].toString();
+        }
       } catch (_) {}
 
       try {
-        _directoryItems = List<Map<String, dynamic>>.from(
-          (jsonDecode(map['batch_directory'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
-        );
+        final anns = await client.from('announcements').select().order('id', ascending: false).timeout(const Duration(seconds: 8));
+        _announcements = anns.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
       } catch (_) {}
-    } catch (_) {}
 
-    _localOfflineSessions = await OfflineAttendanceService.instance.getAllLocalSessions();
-    if (mounted) setState(() => _loading = false);
+      try {
+        final mats = await client.from('materials').select().order('id', ascending: false).limit(15).timeout(const Duration(seconds: 8));
+        _materials = mats.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
+      } catch (_) {}
+
+      try {
+        final inqs = await client.from('assistant_inquiries').select().order('id', ascending: false).timeout(const Duration(seconds: 8));
+        _inquiries = inqs.map((e) => Map<String, dynamic>.from(e)).where((item) {
+          if (_isVipPanel) return true;
+          return (item['gender'] ?? 'male').toString() == widget.panelType;
+        }).toList();
+      } catch (_) {}
+
+      try {
+        final settings = await client.from('app_settings').select('key, value').timeout(const Duration(seconds: 8));
+        final Map<String, String> map = {
+          for (final r in settings) (r['key'] ?? '').toString(): (r['value'] ?? '').toString()
+        };
+        _urgentCtrl.text = map['urgent_banner'] ?? '';
+        _latestVerCtrl.text = map['latest_version'] ?? '2.6.0';
+        _minVerCtrl.text = map['min_required_version'] ?? '2.6.0';
+        _pracDurCtrl.text = map['practical_duration_minutes'] ?? '15';
+        _apkUrlCtrl.text = map['apk_download_url'] ?? '';
+        _releaseNotesCtrl.text = map['release_notes'] ?? '';
+        _activeLevelCtrl.text = map['active_level_label'] ?? AppPrefs.activeLevelLabel;
+
+        try {
+          _calendarEvents = List>.from(
+            (jsonDecode(map['calendar_events'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
+          );
+        } catch (_) {}
+
+        try {
+          _directoryItems = List>.from(
+            (jsonDecode(map['batch_directory'] ?? '[]') as List).map((e) => Map<String, dynamic>.from(e)),
+          );
+        } catch (_) {}
+      } catch (_) {}
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _upsertAppSetting(String key, String value) async {
