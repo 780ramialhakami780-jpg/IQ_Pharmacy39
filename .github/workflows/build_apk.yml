@@ -84,7 +84,6 @@ jobs:
           python3 - << 'EOF'
           import os, glob, re
 
-          # 1. FileProvider XML for direct in-app APK installation
           os.makedirs("android/app/src/main/res/xml", exist_ok=True)
           with open("android/app/src/main/res/xml/file_paths.xml", "w", encoding="utf-8") as f:
               f.write('''<?xml version="1.0" encoding="utf-8"?>
@@ -95,7 +94,6 @@ jobs:
           </paths>
           ''')
 
-          # 2. Update MainActivity.kt to extend FlutterFragmentActivity and expose direct APK installer channel
           kt_files = glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True)
           for kt in kt_files:
               with open(kt, "r", encoding="utf-8") as f:
@@ -153,7 +151,6 @@ jobs:
               with open(kt, "w", encoding="utf-8") as f:
                   f.write(new_kt)
 
-          # 3. Update AndroidManifest.xml with permissions, FileProvider, and ScheduledNotification receivers
           manifest_path = "android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
@@ -213,7 +210,6 @@ jobs:
               with open(manifest_path, "w", encoding="utf-8") as f:
                   f.write(m)
 
-          # 4. Ensure minSdk = 23, ndkVersion = "27.0.12077973", and coreLibraryDesugaringEnabled = true
           for gradle_file in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
               if os.path.exists(gradle_file):
                   with open(gradle_file, "r", encoding="utf-8") as f:
@@ -266,7 +262,7 @@ jobs:
           echo "raw_ver=$RAW_VER" >> $GITHUB_OUTPUT
           echo "ver_name=$VER_NAME" >> $GITHUB_OUTPUT
 
-       - name: Build Release APK
+      - name: Build Split Release APK (arm64-v8a)
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
 
       - name: Rename and Verify APK Signature
