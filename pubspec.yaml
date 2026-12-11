@@ -1,7 +1,7 @@
 name: sonaa_aldawa
 description: تطبيق صناع الدواء - دفعة 39 صيدلة - جامعة صنعاء
 publish_to: 'none'
-version: 2.6.0+26
+version: 2.7.0+27
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
