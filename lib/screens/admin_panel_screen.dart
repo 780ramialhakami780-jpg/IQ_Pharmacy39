@@ -9,6 +9,7 @@ import '../app_prefs.dart';
 import '../attendance_radar.dart';
 import '../services/notification_service.dart';
 import '../services/offline_attendance_service.dart';
+import '../services/university_cloud_router.dart';
 
 class AdminPanelSelectorScreen extends StatefulWidget {
   const AdminPanelSelectorScreen({super.key});
@@ -24,6 +25,9 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
   String _gender = 'male';
   bool _isAdmin = false;
   bool _isVipAdmin = false;
+  String _collegeName = 'كلية الصيدلة';
+  String _departmentName = 'صيدلة سريرية';
+  int _levelNumber = 1;
 
   String? _unlockedPanelType; // null | 'male' | 'female' | 'vip'
   String _pinMale = '3939';
@@ -44,6 +48,9 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
       _gender = prefs.getString('student_gender') ?? 'male';
       _isAdmin = prefs.getBool('is_admin') ?? false;
       _isVipAdmin = prefs.getBool('is_vip_admin') ?? false;
+      _collegeName = prefs.getString('college_name') ?? 'كلية الصيدلة';
+      _departmentName = prefs.getString('department_name') ?? 'صيدلة سريرية';
+      _levelNumber = prefs.getInt('level_number') ?? 1;
       _pinMale = prefs.getString('cache_pin_male') ?? '3939';
       _pinFemale = prefs.getString('cache_pin_female') ?? '3999';
       _pinVip = prefs.getString('cache_pin_vip') ?? '3900';
@@ -51,7 +58,7 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
     });
 
     try {
-      final rows = await Supabase.instance.client
+      final rows = await UniversityCloudRouter.activeClient
           .from('app_settings')
           .select('key, value')
           .inFilter('key', ['admin_pin_male', 'admin_pin_female', 'admin_pin_vip']);
@@ -165,9 +172,9 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          title: const Text(
-            'بوابة إدارة دفعة 39 (صناع الدواء)',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          title: Text(
+            'بوابة إدارة $_collegeName ($_departmentName - م$_levelNumber)',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
         ),
         body: ListView(
@@ -199,8 +206,8 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
                     _portalTile(
                       icon: Icons.workspace_premium_rounded,
                       iconBg: Colors.amber.shade700,
-                      title: 'لوحة إدارة الدفعة العامة (VIP)',
-                      subtitle: 'النشر العام للشطرين، التحديثات، الدعم، والأجهزة',
+                      title: 'لوحة إدارة رئاسة الجامعة والدفعة العامة (VIP)',
+                      subtitle: 'إدارة الكليات والتخصصات، النشر العام، التحديثات، والأجهزة',
                       onTap: () => _promptPinForPanel(
                         panelType: 'vip',
                         panelTitle: 'لوحة الإدارة العامة VIP',
@@ -300,6 +307,11 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
 
   late String _targetScope;
 
+  String _collegeCode = 'PHAR';
+  String _departmentId = 'default_pharm';
+  String _departmentName = 'صيدلة سريرية';
+  int _levelNumber = 1;
+
   List<Map<String, dynamic>> _subjects = [];
   List<Map<String, dynamic>> _announcements = [];
   List<Map<String, dynamic>> _materials = [];
@@ -374,13 +386,27 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
   String _dirType = 'رابط';
   String _dirGender = 'all';
 
+  final _newColNameCtrl = TextEditingController();
+  final _newColCodeCtrl = TextEditingController();
+  final _newDepNameCtrl = TextEditingController();
+  final _newDepLevelsCtrl = TextEditingController(text: '5');
+
   bool get _isVipPanel => widget.panelType == 'vip' && widget.isVipAdmin;
 
   @override
   void initState() {
     super.initState();
     _targetScope = _isVipPanel ? 'all' : widget.panelType;
-    _loadAdminData();
+    _initScopeAndLoad();
+  }
+
+  Future<void> _initScopeAndLoad() async {
+    final prefs = await SharedPreferences.getInstance();
+    _collegeCode = prefs.getString('college_code') ?? 'PHAR';
+    _departmentId = prefs.getString('department_id') ?? 'default_pharm';
+    _departmentName = prefs.getString('department_name') ?? 'صيدلة سريرية';
+    _levelNumber = prefs.getInt('level_number') ?? 1;
+    await _loadAdminData();
   }
 
   @override
@@ -392,12 +418,28 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
   bool _matchesPanelScope(Map<String, dynamic> item) {
     if (_isVipPanel) return true;
     final t = (item['target_gender'] ?? 'all').toString().trim().toLowerCase();
-    return t == widget.panelType || t == 'all';
+    if (t != widget.panelType && t != 'all') return false;
+
+    final itemDep = (item['department_id'] ?? '').toString().trim();
+    if (itemDep.isNotEmpty &&
+        itemDep != 'all' &&
+        itemDep != 'default_pharm' &&
+        _departmentId != 'default_pharm' &&
+        itemDep != _departmentId) {
+      return false;
+    }
+
+    final itemLvl = (item['level_number'] as num?)?.toInt() ?? 0;
+    if (itemLvl > 0 && itemLvl != _levelNumber) {
+      return false;
+    }
+
+    return true;
   }
 
   Future<void> _loadAdminData() async {
     setState(() => _loading = true);
-    final client = Supabase.instance.client;
+    final client = UniversityCloudRouter.activeClient;
 
     try {
       try {
@@ -462,7 +504,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
   }
 
   Future<void> _upsertAppSetting(String key, String value) async {
-    await Supabase.instance.client.from('app_settings').upsert({
+    await UniversityCloudRouter.activeClient.from('app_settings').upsert({
       'key': key,
       'value': value,
     }, onConflict: 'key');
@@ -480,8 +522,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     final fileName = '${DateTime.now().millisecondsSinceEpoch}.$ext';
     final storagePath = '$folder/$fileName';
 
-    await Supabase.instance.client.storage.from('materials').upload(storagePath, file);
-    return Supabase.instance.client.storage.from('materials').getPublicUrl(storagePath);
+    await UniversityCloudRouter.activeClient.storage.from('materials').upload(storagePath, file);
+    return UniversityCloudRouter.activeClient.storage.from('materials').getPublicUrl(storagePath);
   }
 
   void _snack(String msg, {bool error = false}) {
@@ -506,11 +548,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
           children: [
             const Icon(Icons.lock_outline_rounded, size: 18, color: AppPrefs.pharmaPrimary),
             const SizedBox(width: 8),
-            Text(
-              widget.panelType == 'female'
-                  ? 'النطاق: خاص بشطر الطالبات فقط'
-                  : 'النطاق: خاص بشطر الطلاب فقط',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            Expanded(
+              child: Text(
+                widget.panelType == 'female'
+                    ? 'النطاق: $_departmentName (م$_levelNumber) — شطر الطالبات'
+                    : 'النطاق: $_departmentName (م$_levelNumber) — شطر الطلاب',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
             ),
           ],
         ),
@@ -631,7 +675,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const primary = AppPrefs.pharmaPrimary;
     final title = _isVipPanel
-        ? 'لوحة إدارة الدفعة العامة (VIP)'
+        ? 'لوحة إدارة رئاسة الجامعة والدفعة العامة (VIP)'
         : (widget.panelType == 'female'
             ? 'لوحة إدارة شطر الطالبات'
             : 'لوحة إدارة شطر الطلاب');
@@ -735,16 +779,16 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     final group4 = <Widget>[
       if (_isVipPanel &&
           _matchesAdminSearch(
-            'التحديث والدعم والأجهزة (VIP)',
-            'شعار الترويسة، رفع ملف التحديث APK، النغمات، الخلفيات، الخطوط، وفك ارتباط الأجهزة',
+            'التحديث والكليات والدعم والأجهزة (VIP)',
+            'إدارة كليات الجامعة، شعار الترويسة، رفع ملف التحديث APK، النغمات، الخلفيات، وفك الارتباط',
           ))
         _samsungNavTile(
           icon: Icons.workspace_premium_rounded,
           iconBg: const Color(0xFFD81B60),
-          title: 'التحديث والدعم والأجهزة (VIP)',
-          subtitle: 'شعار الترويسة، رفع ملف التحديث APK، النغمات، الخلفيات، الخطوط، وفك الارتباط',
+          title: 'التحديث والكليات والدعم والأجهزة (VIP)',
+          subtitle: 'إدارة الكليات والتخصصات، شعار الترويسة، رفع APK، النغمات، وفك الارتباط',
           onTap: () => _openAdminSubPage(
-            'التحديث والدعم والأجهزة (VIP)',
+            'التحديث والكليات والدعم والأجهزة (VIP)',
             _buildVipSystemTab,
           ),
         ),
@@ -769,7 +813,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 )
               : Text(
                   title,
-                  style: const TextStyle(fontSize: 18.5, fontWeight: FontWeight.bold),
+                  style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.bold),
                 ),
           actions: [
             IconButton(
@@ -823,10 +867,10 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                         ),
                         subtitle: Text(
                           _isVipPanel
-                              ? 'إدارة VIP العامة • صلاحية كاملة لكافة الأقسام'
+                              ? 'إدارة VIP العامة • صلاحية كاملة لكافة الكليات والأقسام'
                               : (widget.panelType == 'female'
-                                  ? 'نطاق الإدارة: شطر الطالبات فقط'
-                                  : 'نطاق الإدارة: شطر الطلاب فقط'),
+                                  ? 'نطاق الإدارة: $_departmentName (م$_levelNumber) — طالبات'
+                                  : 'نطاق الإدارة: $_departmentName (م$_levelNumber) — طلاب'),
                           style: const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
                       ),
@@ -901,13 +945,16 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 label: const Text('نشر الإعلان / التصويت الآن', style: TextStyle(fontWeight: FontWeight.bold)),
                 onPressed: () async {
                   if (_pollTitleCtrl.text.trim().isEmpty) return;
-                  await Supabase.instance.client.from('announcements').insert({
+                  await UniversityCloudRouter.activeClient.from('announcements').insert({
                     'title': _pollTitleCtrl.text.trim(),
                     'poll_options': _pollOptionsCtrl.text.trim(),
                     'description': _pollDescCtrl.text.trim(),
                     'image_url': _pollImageCtrl.text.trim(),
                     'external_link': _pollLinkCtrl.text.trim(),
                     'target_gender': _targetScope,
+                    'college_code': _collegeCode,
+                    'department_id': _isVipPanel ? 'all' : _departmentId,
+                    'level_number': _isVipPanel ? 0 : _levelNumber,
                   });
                   _pollTitleCtrl.clear();
                   _pollOptionsCtrl.clear();
@@ -925,7 +972,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
                       onPressed: () async {
-                        await Supabase.instance.client.from('announcements').delete().eq('id', a['id']);
+                        await UniversityCloudRouter.activeClient.from('announcements').delete().eq('id', a['id']);
                         _loadAdminData();
                       },
                     ),
@@ -1087,12 +1134,15 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 label: const Text('حفظ التكليف'),
                 onPressed: () async {
                   if (_assignTitleCtrl.text.trim().isEmpty) return;
-                  await Supabase.instance.client.from('assignments').insert({
+                  await UniversityCloudRouter.activeClient.from('assignments').insert({
                     'subject_name': _assignSubCtrl.text.trim(),
                     'title': _assignTitleCtrl.text.trim(),
                     'details': _assignDetailsCtrl.text.trim(),
                     'due_date': _assignDueCtrl.text.trim(),
                     'target_gender': _targetScope,
+                    'college_code': _collegeCode,
+                    'department_id': _departmentId,
+                    'level_number': _levelNumber,
                   });
                   _assignTitleCtrl.clear();
                   _assignDetailsCtrl.clear();
@@ -1126,10 +1176,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 label: const Text('إضافة المادة'),
                 onPressed: () async {
                   if (_subNameCtrl.text.trim().isEmpty) return;
-                  await Supabase.instance.client.from('subjects').insert({
+                  await UniversityCloudRouter.activeClient.from('subjects').insert({
                     'name': _subNameCtrl.text.trim(),
                     'description': _subDescCtrl.text.trim(),
                     'target_gender': _targetScope,
+                    'college_code': _collegeCode,
+                    'department_id': _departmentId,
+                    'level_number': _levelNumber,
                   });
                   _subNameCtrl.clear();
                   _subDescCtrl.clear();
@@ -1192,7 +1245,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 label: const Text('حفظ الملف في المادة'),
                 onPressed: () async {
                   if (_selectedSubjectId == null || _matTitleCtrl.text.trim().isEmpty) return;
-                  await Supabase.instance.client.from('materials').insert({
+                  await UniversityCloudRouter.activeClient.from('materials').insert({
                     'subject_id': int.tryParse(_selectedSubjectId!) ?? _selectedSubjectId,
                     'lecture_number': int.tryParse(_lecNumCtrl.text.trim()) ?? 1,
                     'title': _matTitleCtrl.text.trim(),
@@ -1216,7 +1269,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       onPressed: () async {
-                        await Supabase.instance.client.from('materials').delete().eq('id', m['id']);
+                        await UniversityCloudRouter.activeClient.from('materials').delete().eq('id', m['id']);
                         _loadAdminData();
                       },
                     ),
@@ -1241,10 +1294,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 label: const Text('حفظ البطاقة في مرجع المادة'),
                 onPressed: () async {
                   if (_refTitleCtrl.text.trim().isEmpty) return;
-                  await Supabase.instance.client.from('reference_cards').insert({
+                  await UniversityCloudRouter.activeClient.from('reference_cards').insert({
                     'title': _refTitleCtrl.text.trim(),
                     'content': _refContentCtrl.text.trim(),
                     'target_gender': _targetScope,
+                    'college_code': _collegeCode,
+                    'department_id': _departmentId,
+                    'level_number': _levelNumber,
                   });
                   _refTitleCtrl.clear();
                   _refContentCtrl.clear();
@@ -1308,7 +1364,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 label: const Text('حفظ السؤال في البنك', style: TextStyle(fontWeight: FontWeight.bold)),
                 onPressed: () async {
                   if (_selectedSubjectId == null || _qTextCtrl.text.trim().isEmpty) return;
-                  await Supabase.instance.client.from('questions').insert({
+                  await UniversityCloudRouter.activeClient.from('questions').insert({
                     'subject_id': int.tryParse(_selectedSubjectId!) ?? _selectedSubjectId,
                     'question_text': _qTextCtrl.text.trim(),
                     'options': [
@@ -1460,7 +1516,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 label: const Text('إضافة للجدول'),
                 onPressed: () async {
                   if (_schSubCtrl.text.trim().isEmpty) return;
-                  await Supabase.instance.client.from('schedules').insert({
+                  await UniversityCloudRouter.activeClient.from('schedules').insert({
                     'day_name': _schDay,
                     'slot_label': _schSlotCtrl.text.trim(),
                     'time_range': _schTimeCtrl.text.trim(),
@@ -1468,6 +1524,9 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                     'hall': _schHallCtrl.text.trim(),
                     'doctor_name': _schDocCtrl.text.trim(),
                     'target_gender': _targetScope,
+                    'college_code': _collegeCode,
+                    'department_id': _departmentId,
+                    'level_number': _levelNumber,
                   });
                   _schSubCtrl.clear();
                   _snack('✅ تمت إضافة المحاضرة إلى الجدول');
@@ -1623,13 +1682,16 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
               ElevatedButton(
                 onPressed: () async {
                   for (int i = 0; i < groups.length; i++) {
-                    await Supabase.instance.client.from('schedules').insert({
+                    await UniversityCloudRouter.activeClient.from('schedules').insert({
                       'day_name': selectedDay,
                       'slot_label': 'مجموعة ${groups[i]} (الفترة ${i + 1})',
                       'time_range': duration,
                       'subject_name': subCtrl.text.trim().isEmpty ? 'معمل عملي' : subCtrl.text.trim(),
                       'hall': hallCtrl.text.trim(),
                       'target_gender': _targetScope,
+                      'college_code': _collegeCode,
+                      'department_id': _departmentId,
+                      'level_number': _levelNumber,
                     });
                   }
                   if (ctx.mounted) Navigator.pop(ctx);
@@ -1733,7 +1795,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                               icon: const Icon(Icons.reply_rounded, size: 18),
                               label: const Text('رد'),
                               onPressed: () async {
-                                await Supabase.instance.client.from('assistant_inquiries').update({
+                                await UniversityCloudRouter.activeClient.from('assistant_inquiries').update({
                                   'admin_reply': replyCtrl.text.trim(),
                                   'status': 'answered',
                                 }).eq('id', inq['id']);
@@ -1753,12 +1815,109 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     );
   }
 
-  /// 6. تبويب التحديث والدعم والأجهزة (VIP) مع زر رفع ملف APK مباشرة
+  /// 6. تبويب التحديث والكليات والدعم والأجهزة (VIP)
   Widget _buildVipSystemTab() {
     return StatefulBuilder(
       builder: (context, setVipState) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _sectionCard(
+            title: '🏛️ إدارة كليات وتخصصات الجامعة (رئاسة الجامعة)',
+            children: [
+              TextField(
+                controller: _newColNameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'اسم الكلية الجديدة (مثلاً: كلية طب الأسنان)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _newColCodeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'رمز الكلية بالإنجليزية (مثلاً: DENT)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppPrefs.pharmaPrimary,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.add_business_rounded),
+                  label: const Text('إضافة الكلية إلى دليل الجامعة'),
+                  onPressed: () async {
+                    final cName = _newColNameCtrl.text.trim();
+                    final cCode = _newColCodeCtrl.text.trim().toUpperCase();
+                    if (cName.isEmpty || cCode.isEmpty) return;
+                    await UniversityCloudRouter.masterClient
+                        .from('colleges_registry')
+                        .insert({
+                      'name_ar': cName,
+                      'name_en': cCode,
+                      'code': cCode,
+                      'supabase_url': UniversityCloudRouter.masterUrl,
+                      'supabase_anon_key': UniversityCloudRouter.masterAnonKey,
+                    });
+                    _newColNameCtrl.clear();
+                    _newColCodeCtrl.clear();
+                    _snack('✅ تمت إضافة الكلية إلى بوابة الجامعة');
+                  },
+                ),
+              ),
+              const Divider(height: 22),
+              TextField(
+                controller: _newDepNameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'اسم التخصص الجديد (يُضاف للكلية الحالية)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _newDepLevelsCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'عدد المستويات الدراسية (مثلاً: 5)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.account_tree_rounded),
+                  label: const Text('إضافة التخصص للكلية الحالية'),
+                  onPressed: () async {
+                    final dName = _newDepNameCtrl.text.trim();
+                    if (dName.isEmpty) return;
+                    final prefs = await SharedPreferences.getInstance();
+                    final colId = prefs.getString('college_id') ?? '';
+                    if (colId.isEmpty) {
+                      _snack('يرجى اختيار كلية صالحة أولاً', error: true);
+                      return;
+                    }
+                    await UniversityCloudRouter.masterClient
+                        .from('departments')
+                        .insert({
+                      'college_id': colId,
+                      'name_ar': dName,
+                      'name_en': dName,
+                      'levels_count':
+                          int.tryParse(_newDepLevelsCtrl.text.trim()) ?? 5,
+                    });
+                    _newDepNameCtrl.clear();
+                    _snack('✅ تمت إضافة التخصص بنجاح');
+                  },
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
           _sectionCard(
             title: '🎨 شعار الترويسة المطبوع في وسط الشاشة الرئيسية',
             children: [
@@ -2004,7 +2163,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                     onPressed: () async {
                       final q = _unbindSearchCtrl.text.trim();
                       if (q.isEmpty) return;
-                      final res = await Supabase.instance.client
+                      final res = await UniversityCloudRouter.activeClient
                           .from('students')
                           .select()
                           .or('student_id.eq.$q,full_name.ilike.%$q%')
@@ -2124,7 +2283,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
 
     String expectedPass = '3900VIP';
     try {
-      final row = await Supabase.instance.client
+      final row = await UniversityCloudRouter.activeClient
           .from('app_settings')
           .select('value')
           .eq('key', 'unbind_password')
@@ -2168,7 +2327,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     );
 
     if (ok == true) {
-      await Supabase.instance.client
+      await UniversityCloudRouter.activeClient
           .from('students')
           .update({'device_id': null})
           .eq('student_id', student['student_id']);

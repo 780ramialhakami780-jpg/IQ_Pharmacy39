@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_prefs.dart';
 import '../services/notification_service.dart';
 import '../services/offline_attendance_service.dart';
+import '../services/university_cloud_router.dart';
 import '../subject_screen.dart';
 import '../gpa_screen.dart';
 import '../directory_screen.dart';
@@ -58,6 +59,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _practicalGroup = 'A';
   bool _isAdmin = false;
   bool _isVipAdmin = false;
+
+  String _collegeCode = 'PHAR';
+  String _collegeName = 'كلية الصيدلة';
+  String _departmentId = 'default_pharm';
+  String _departmentName = 'صيدلة سريرية';
+  int _levelNumber = 1;
 
   String _headerLogoUrl = '';
   String _urgentBannerText = '';
@@ -111,22 +118,45 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  bool _matchesGender(Map<String, dynamic> item) {
-    final target =
+  bool _matchesAcademicScope(Map<String, dynamic> item) {
+    final targetGender =
         (item['target_gender'] ?? 'all').toString().trim().toLowerCase();
-    if (target.isEmpty || target == 'all') return true;
-    return target == _studentGender;
+    final genderOk = targetGender.isEmpty ||
+        targetGender == 'all' ||
+        targetGender == _studentGender;
+    if (!genderOk) return false;
+
+    final itemDep = (item['department_id'] ?? '').toString().trim();
+    if (itemDep.isNotEmpty &&
+        itemDep != 'all' &&
+        itemDep != 'default_pharm' &&
+        _departmentId != 'default_pharm' &&
+        itemDep != _departmentId) {
+      return false;
+    }
+
+    final itemLvl = (item['level_number'] as num?)?.toInt() ?? 0;
+    if (itemLvl > 0 && itemLvl != _levelNumber) {
+      return false;
+    }
+
+    return true;
   }
 
   Future<void> _initHomeData() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _studentId = prefs.getString('student_id') ?? '';
-      _studentName = prefs.getString('student_name') ?? 'طالب صناع الدواء';
+      _studentName = prefs.getString('student_name') ?? 'طالب جامعي';
       _studentGender = prefs.getString('student_gender') ?? 'male';
       _practicalGroup = prefs.getString('practical_group') ?? 'A';
       _isAdmin = prefs.getBool('is_admin') ?? false;
       _isVipAdmin = prefs.getBool('is_vip_admin') ?? false;
+      _collegeCode = prefs.getString('college_code') ?? 'PHAR';
+      _collegeName = prefs.getString('college_name') ?? 'كلية الصيدلة';
+      _departmentId = prefs.getString('department_id') ?? 'default_pharm';
+      _departmentName = prefs.getString('department_name') ?? 'صيدلة سريرية';
+      _levelNumber = prefs.getInt('level_number') ?? 1;
       _headerLogoUrl = prefs.getString('cache_header_logo_url') ?? '';
       _urgentBannerText = prefs.getString('cache_urgent_banner') ?? '';
       _todayCalendarOccasion = prefs.getString('cache_today_occasion') ?? '';
@@ -190,15 +220,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     }
 
+    final scopeKey = '${_departmentId}_${_levelNumber}_$_studentGender';
     if (!mounted) return;
     setState(() {
-      _subjects = decodeList('cache_subjects_$_studentGender');
-      _announcements = decodeList('cache_announcements_$_studentGender');
-      _schedules = decodeList('cache_schedules_$_studentGender');
-      _assignments = decodeList('cache_assignments_$_studentGender');
+      _subjects = decodeList('cache_subjects_$scopeKey');
+      _announcements = decodeList('cache_announcements_$scopeKey');
+      _schedules = decodeList('cache_schedules_$scopeKey');
+      _assignments = decodeList('cache_assignments_$scopeKey');
       _myAttendance = decodeList('cache_my_attendance');
-      _chatMessages = decodeList('cache_chat_$_studentGender');
-      _referenceCards = decodeList('cache_ref_cards_$_studentGender');
+      _chatMessages = decodeList('cache_chat_$scopeKey');
+      _referenceCards = decodeList('cache_ref_cards_$scopeKey');
     });
   }
 
@@ -216,8 +247,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() => _isSyncing = true);
 
     try {
-      final client = Supabase.instance.client;
+      final client = UniversityCloudRouter.activeClient;
       final prefs = await SharedPreferences.getInstance();
+      final scopeKey = '${_departmentId}_${_levelNumber}_$_studentGender';
 
       try {
         final settingsRows = await client
@@ -269,7 +301,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           fonts: parseList(settingsMap['custom_fonts'] ?? '[]'),
           wallpapers: parseList(settingsMap['custom_wallpapers'] ?? '[]'),
           ringtones: parseList(settingsMap['custom_ringtones'] ?? '[]'),
-          activeLevel: settingsMap['active_level_label'],
+          activeLevel: settingsMap['active_level_label'] ?? '$_departmentName — المستوى $_levelNumber',
         );
 
         final dhikrRaw = settingsMap['custom_dhikr_list'] ?? '';
@@ -294,8 +326,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final subRows = await client.from('subjects').select().order('id');
         final filtered = subRows
             .map((e) => Map<String, dynamic>.from(e))
-            .where(_matchesGender)
+            .where(_matchesAcademicScope)
             .toList();
+        await prefs.setString(
+            'cache_subjects_$scopeKey', jsonEncode(filtered));
         await prefs.setString(
             'cache_subjects_$_studentGender', jsonEncode(filtered));
         if (mounted) setState(() => _subjects = filtered);
@@ -308,10 +342,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             .order('id', ascending: false);
         final filtered = annRows
             .map((e) => Map<String, dynamic>.from(e))
-            .where(_matchesGender)
+            .where(_matchesAcademicScope)
             .toList();
         await prefs.setString(
-            'cache_announcements_$_studentGender', jsonEncode(filtered));
+            'cache_announcements_$scopeKey', jsonEncode(filtered));
         if (mounted) setState(() => _announcements = filtered);
       } catch (_) {}
 
@@ -319,10 +353,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final schRows = await client.from('schedules').select().order('id');
         final filtered = schRows
             .map((e) => Map<String, dynamic>.from(e))
-            .where(_matchesGender)
+            .where(_matchesAcademicScope)
             .toList();
         await prefs.setString(
-            'cache_schedules_$_studentGender', jsonEncode(filtered));
+            'cache_schedules_$scopeKey', jsonEncode(filtered));
         await NotificationService.instance.syncScheduleOfflineAlarms(filtered);
         if (mounted) setState(() => _schedules = filtered);
       } catch (_) {}
@@ -334,10 +368,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             .order('id', ascending: false);
         final filtered = assRows
             .map((e) => Map<String, dynamic>.from(e))
-            .where(_matchesGender)
+            .where(_matchesAcademicScope)
             .toList();
         await prefs.setString(
-            'cache_assignments_$_studentGender', jsonEncode(filtered));
+            'cache_assignments_$scopeKey', jsonEncode(filtered));
         if (mounted) setState(() => _assignments = filtered);
       } catch (_) {}
 
@@ -348,10 +382,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             .order('id', ascending: false);
         final filtered = refRows
             .map((e) => Map<String, dynamic>.from(e))
-            .where(_matchesGender)
+            .where(_matchesAcademicScope)
             .toList();
         await prefs.setString(
-            'cache_ref_cards_$_studentGender', jsonEncode(filtered));
+            'cache_ref_cards_$scopeKey', jsonEncode(filtered));
         if (mounted) setState(() => _referenceCards = filtered);
       } catch (_) {}
 
@@ -363,12 +397,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             .limit(60);
         final filtered = chatRows
             .map((e) => Map<String, dynamic>.from(e))
-            .where(_matchesGender)
+            .where(_matchesAcademicScope)
             .toList()
             .reversed
             .toList();
         await prefs.setString(
-            'cache_chat_$_studentGender', jsonEncode(filtered));
+            'cache_chat_$scopeKey', jsonEncode(filtered));
         if (mounted) setState(() => _chatMessages = filtered);
       } catch (_) {}
 
@@ -432,7 +466,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ],
           ),
           content: const Text(
-            'هل تريد إغلاق تطبيق صناع الدواء الآن؟ سيتم حفظ كافة بياناتك المحلية بأمان.',
+            'هل تريد إغلاق التطبيق الآن؟ سيتم حفظ كافة بياناتك المحلية بأمان.',
           ),
           actions: [
             TextButton(
@@ -607,7 +641,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// الترويسة الصيدلانية المدمجة: الشعار مطبوع مباشرة في الترويسة بدون إطار دائري
+  /// الترويسة الجامعية المدمجة: الشعار مطبوع مباشرة في الترويسة بدون إطار دائري
   Widget _buildPharmaTopHeader(Color cardBg, Color primary) {
     final firstName = _studentName.split(' ').first;
     return Padding(
@@ -634,6 +668,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       style: const TextStyle(
                           fontSize: 20, fontWeight: FontWeight.w900),
                     ),
+                    Text(
+                      '$_collegeName • $_departmentName (م$_levelNumber)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 10.5,
+                          color: Colors.grey,
+                          fontWeight: FontWeight.w600),
+                    ),
                   ],
                 ),
               ),
@@ -646,11 +689,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         _headerLogoUrl,
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => Icon(
-                            Icons.medication_liquid_rounded,
+                            Icons.account_balance_rounded,
                             color: primary,
                             size: 32),
                       )
-                    : Icon(Icons.medication_liquid_rounded,
+                    : Icon(Icons.account_balance_rounded,
                         color: primary, size: 32),
               ),
               Expanded(
@@ -1088,7 +1131,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       size: 46, color: primary.withOpacity(0.5)),
                   const SizedBox(height: 10),
                   const Text(
-                    'لا توجد مواد دراسية مضافة لهذا الشطر حالياً.\nاضغط على زر التحديث بالأعلى للمزامنة.',
+                    'لا توجد مواد دراسية مضافة لهذا التخصص حالياً.\nاضغط على زر التحديث بالأعلى للمزامنة.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.grey, height: 1.5),
                   ),
@@ -1541,11 +1584,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       children: [
         Expanded(
           child: _chatMessages.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
-                    'ابدأ النقاش مع زملائك في دفعة 39 (صناع الدواء)\nاسحب أو اضغط مطوّلاً على أي رسالة للرد أو التفاعل',
+                    'ابدأ النقاش مع زملائك في $_departmentName (المستوى $_levelNumber)\nاسحب أو اضغط مطوّلاً على أي رسالة للرد أو التفاعل',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey, height: 1.5),
+                    style: const TextStyle(color: Colors.grey, height: 1.5),
                   ),
                 )
               : ListView.builder(
@@ -1785,16 +1828,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         'sender_name': _studentName,
                         'message_text': finalMessage,
                         'target_gender': _studentGender,
+                        'college_code': _collegeCode,
+                        'department_id': _departmentId,
+                        'level_number': _levelNumber,
                       });
                     });
                     try {
-                      await Supabase.instance.client
+                      await UniversityCloudRouter.activeClient
                           .from('public_messages')
                           .insert({
                         'student_id': _studentId,
                         'sender_name': _studentName,
                         'message_text': finalMessage,
                         'target_gender': _studentGender,
+                        'college_code': _collegeCode,
+                        'department_id': _departmentId,
+                        'level_number': _levelNumber,
                       });
                     } catch (_) {}
                   },
@@ -1881,7 +1930,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     setState(() => _chatMessages.remove(msg));
                     if (msg['id'] != null) {
                       try {
-                        await Supabase.instance.client
+                        await UniversityCloudRouter.activeClient
                             .from('public_messages')
                             .delete()
                             .eq('id', msg['id']);
@@ -2574,7 +2623,7 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
 
   Future<void> _loadTeam() async {
     try {
-      final row = await Supabase.instance.client
+      final row = await UniversityCloudRouter.activeClient
           .from('app_settings')
           .select('value')
           .eq('key', 'support_contacts')
@@ -2630,7 +2679,7 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                   if (q.isEmpty) return;
                   Navigator.pop(ctx);
                   try {
-                    await Supabase.instance.client
+                    await UniversityCloudRouter.activeClient
                         .from('assistant_inquiries')
                         .insert({
                       'student_id': widget.studentId,
@@ -2846,7 +2895,7 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
   }
 }
 
-/// شاشة صندوق رسائل الطلاب للمشرفين (بدون مفتاح السماح للمشرفين ببدء محادثات جديدة)
+/// شاشة صندوق رسائل الطلاب للمشرفين
 class AdminStudentInboxScreen extends StatefulWidget {
   const AdminStudentInboxScreen({super.key});
 
@@ -2868,7 +2917,7 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
   Future<void> _loadInbox() async {
     setState(() => _loading = true);
     try {
-      final rows = await Supabase.instance.client
+      final rows = await UniversityCloudRouter.activeClient
           .from('assistant_inquiries')
           .select()
           .order('id', ascending: false);
@@ -2927,7 +2976,7 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
                 onPressed: () async {
                   Navigator.pop(ctx);
                   try {
-                    await Supabase.instance.client
+                    await UniversityCloudRouter.activeClient
                         .from('assistant_inquiries')
                         .update({
                       'admin_reply': replyCtrl.text.trim(),
@@ -3035,7 +3084,7 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
                             msgCtrl.text.trim().isEmpty) return;
                         Navigator.pop(ctx);
                         try {
-                          await Supabase.instance.client
+                          await UniversityCloudRouter.activeClient
                               .from('assistant_inquiries')
                               .insert({
                             'student_id': idCtrl.text.trim(),
