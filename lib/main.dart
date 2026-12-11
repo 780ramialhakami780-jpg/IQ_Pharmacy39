@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_prefs.dart';
+import 'services/university_cloud_router.dart';
 import 'services/notification_service.dart';
 import 'screens/onboarding_registration_screen.dart';
 import 'screens/home_screen.dart';
@@ -36,11 +37,7 @@ class AppInstallerHelper {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Supabase.initialize(
-    url: 'https://stvavavzjrcxcivxykfv.supabase.co',
-    anonKey: 'sb_publishable_2D5B4SJgPAwqZqqgpiFaMA_HzTlka-k',
-  );
-
+  await UniversityCloudRouter.initialize();
   await AppPrefs.load();
   await AppSoundEffects.init();
   await NotificationService.instance.initialize();
