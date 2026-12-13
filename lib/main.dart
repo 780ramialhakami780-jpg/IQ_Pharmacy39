@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
@@ -8,8 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_prefs.dart';
-import 'services/university_cloud_router.dart';
 import 'services/notification_service.dart';
+import 'services/university_cloud_router.dart';
 import 'screens/onboarding_registration_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/admin_panel_screen.dart';
@@ -28,7 +29,7 @@ class AppInstallerHelper {
     } catch (_) {
       await Share.shareXFiles(
         [XFile(filePath)],
-        text: fallbackTitle ?? 'تثبيت تحديث صناع الدواء',
+        text: fallbackTitle ?? 'تحديث التطبيق',
       );
     }
   }
@@ -76,257 +77,37 @@ class SonaaAlDawaApp extends StatefulWidget {
   State<SonaaAlDawaApp> createState() => _SonaaAlDawaAppState();
 }
 
-class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
-    with WidgetsBindingObserver {
-  static const String _currentAppVersion = '2.6.0';
-  late bool _isLoggedIn;
-  late String _studentId;
-  late String _studentName;
-  late String _studentGender;
-  bool _appUnlocked = false;
-  bool _isAuthenticating = false;
+class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
+  late bool _loggedIn;
+  bool _isLocked = false;
+  String _lockType = 'none';
+  String _lockSecret = '';
+  bool _biometricEnabled = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _isLoggedIn = widget.isLoggedIn;
-    _studentId = widget.studentId;
-    _studentName = widget.studentName;
-    _studentGender = widget.studentGender;
-    _appUnlocked = !_isLoggedIn || !AppPrefs.hasAnySecurityLock;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _runStartupChecks();
-    });
+    _loggedIn = widget.isLoggedIn;
+    _checkAppLockState();
   }
 
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        _isLoggedIn &&
-        !_appUnlocked &&
-        AppPrefs.hasAnySecurityLock &&
-        !_isAuthenticating) {
-      _triggerAppUnlock();
-    }
-  }
-
-  Future<void> _triggerAppUnlock() async {
-    if (_isAuthenticating) return;
-    _isAuthenticating = true;
-    try {
-      final navCtx = NotificationService.navigatorKey.currentContext;
-      if (navCtx == null) return;
-
-      final ok = await AppLockSecurityGate.verify(navCtx);
-      if (mounted && ok) {
-        setState(() => _appUnlocked = true);
-      }
-    } finally {
-      _isAuthenticating = false;
-    }
-  }
-
-  Future<void> _runStartupChecks() async {
-    if (_isLoggedIn && !_appUnlocked && AppPrefs.hasAnySecurityLock) {
-      await _triggerAppUnlock();
-    }
-
-    try {
-      final rows = await Supabase.instance.client
-          .from('app_settings')
-          .select('key, value')
-          .inFilter('key', [
-            'latest_version',
-            'min_required_version',
-            'apk_download_url',
-            'release_notes',
-          ]);
-      final Map<String, String> map = {
-        for (final r in rows)
-          (r['key'] ?? '').toString(): (r['value'] ?? '').toString()
-      };
-      final minVer = map['min_required_version'] ?? '';
-      final latestVer = map['latest_version'] ?? '';
-      final apkUrl = map['apk_download_url'] ?? '';
-      final notes = map['release_notes'] ??
-          AppPrefs.tr(
-            'يتوفر تحديث إجباري جديد لتطبيق صناع الدواء.',
-            'A new mandatory update is available for Sonaa Al-Dawa.',
-          );
-
-      if (apkUrl.isNotEmpty && _isVersionLower(_currentAppVersion, minVer)) {
-        final ctx = NotificationService.navigatorKey.currentContext;
-        if (ctx != null && ctx.mounted) {
-          _showMandatoryInAppUpdateDialog(ctx, latestVer, apkUrl, notes);
-        }
-      }
-    } catch (_) {}
-  }
-
-  bool _isVersionLower(String current, String minReq) {
-    if (minReq.trim().isEmpty) return false;
-    final cParts =
-        current.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final mParts =
-        minReq.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    for (int i = 0; i < 3; i++) {
-      final c = i < cParts.length ? cParts[i] : 0;
-      final m = i < mParts.length ? mParts[i] : 0;
-      if (c < m) return true;
-      if (c > m) return false;
-    }
-    return false;
-  }
-
-  void _showMandatoryInAppUpdateDialog(
-    BuildContext context,
-    String targetVer,
-    String apkUrl,
-    String notes,
-  ) {
-    bool downloading = false;
-    double progress = 0.0;
-
-    showModalBottomSheet(
-      context: context,
-      isDismissible: false,
-      enableDrag: false,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => Directionality(
-          textDirection: AppPrefs.textDirection,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  AppPrefs.tr(
-                    'تحديث إجباري جديد (v$targetVer)',
-                    'New Mandatory Update (v$targetVer)',
-                  ),
-                  style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 10),
-                Text(notes),
-                if (downloading) ...[
-                  const SizedBox(height: 16),
-                  LinearProgressIndicator(
-                      value: progress, color: AppPrefs.pharmaPrimary),
-                  const SizedBox(height: 6),
-                  Text(
-                    AppPrefs.tr(
-                      'جاري التحميل داخل التطبيق: ${(progress * 100).round()}%',
-                      'Downloading inside app: ${(progress * 100).round()}%',
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 18),
-                if (!downloading)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppPrefs.pharmaPrimary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                    ),
-                    icon: const Icon(Icons.system_update_rounded),
-                    label: Text(AppPrefs.tr('تحديث وتثبيت الآن', 'Update & Install Now')),
-                    onPressed: () async {
-                      setDlg(() => downloading = true);
-                      final client = HttpClient();
-                      try {
-                        final req = await client.getUrl(Uri.parse(apkUrl));
-                        final resp = await req.close();
-                        final dir = await getTemporaryDirectory();
-                        final file =
-                            File('${dir.path}/Sonaa-AlDawa-v$targetVer.apk');
-                        final sink = file.openWrite();
-                        final total = resp.contentLength;
-                        int rec = 0;
-                        await for (final chunk in resp) {
-                          sink.add(chunk);
-                          rec += chunk.length;
-                          if (total > 0) {
-                            setDlg(() =>
-                                progress = (rec / total).clamp(0.02, 0.99));
-                          }
-                        }
-                        await sink.flush();
-                        await sink.close();
-                        setDlg(() => downloading = false);
-                        await AppInstallerHelper.installApk(
-                          file.path,
-                          fallbackTitle: 'تثبيت تحديث صناع الدواء v$targetVer',
-                        );
-                      } catch (_) {
-                        setDlg(() => downloading = false);
-                      } finally {
-                        client.close();
-                      }
-                    },
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _handleRegistrationCompleted() async {
+  Future<void> _checkAppLockState() async {
+    if (!_loggedIn) return;
     final prefs = await SharedPreferences.getInstance();
-    await AppPrefs.load();
-    setState(() {
-      _isLoggedIn = true;
-      _appUnlocked = true;
-      _studentId = prefs.getString('student_id') ?? '';
-      _studentName = prefs.getString('student_name') ?? 'مستخدم';
-      _studentGender = prefs.getString('student_gender') ?? 'male';
-    });
-  }
+    final lType = prefs.getString('app_lock_type') ?? 'none';
+    final lSecret = prefs.getString('app_lock_secret') ?? '';
+    final bio = prefs.getBool('app_lock_biometric') ?? false;
 
-  void _openAdminPanel(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const AdminPanelSelectorScreen(),
-      ),
-    );
-  }
-
-  void _openUnifiedAttendance(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => UnifiedStudentAttendanceScreen(
-          studentId: _studentId,
-          studentName: _studentName,
-          studentGender: _studentGender,
-        ),
-      ),
-    );
-  }
-
-  void _openAdminRadar(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => AdminRadarScreen(
-          adminName: _studentName,
-          targetSection: _studentGender,
-        ),
-      ),
-    );
+    if (lType != 'none' && lSecret.isNotEmpty) {
+      if (mounted) {
+        setState(() {
+          _lockType = lType;
+          _lockSecret = lSecret;
+          _biometricEnabled = bio;
+          _isLocked = true;
+        });
+      }
+    }
   }
 
   @override
@@ -334,532 +115,686 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
-        final isDark = AppPrefs.isDark;
-        final fam = AppPrefs.resolvedFontFamily;
-
-        SystemChrome.setSystemUIOverlayStyle(
-          SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            statusBarIconBrightness:
-                isDark ? Brightness.light : Brightness.dark,
-            statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-            systemNavigationBarColor:
-                isDark ? AppPrefs.darkCardBg : Colors.white,
-            systemNavigationBarIconBrightness:
-                isDark ? Brightness.light : Brightness.dark,
-          ),
-        );
-
-        final lightBase = ThemeData(
-          useMaterial3: true,
-          fontFamily: fam,
-          colorSchemeSeed: AppPrefs.pharmaPrimary,
-          scaffoldBackgroundColor: AppPrefs.pharmaScaffoldBg,
-          brightness: Brightness.light,
-          appBarTheme: const AppBarTheme(
-            systemOverlayStyle: SystemUiOverlayStyle.dark,
-          ),
-          dialogTheme: DialogThemeData(
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(26)),
-          ),
-          bottomSheetTheme: const BottomSheetThemeData(
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-            ),
-          ),
-        );
-        final darkBase = ThemeData(
-          useMaterial3: true,
-          fontFamily: fam,
-          colorSchemeSeed: AppPrefs.pharmaPrimary,
-          scaffoldBackgroundColor: AppPrefs.darkScaffoldBg,
-          brightness: Brightness.dark,
-          appBarTheme: const AppBarTheme(
-            systemOverlayStyle: SystemUiOverlayStyle.light,
-          ),
-          dialogTheme: DialogThemeData(
-            backgroundColor: AppPrefs.darkCardBg,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(26)),
-          ),
-          bottomSheetTheme: const BottomSheetThemeData(
-            backgroundColor: AppPrefs.darkCardBg,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-            ),
-          ),
-        );
-
         return MaterialApp(
-          navigatorKey: NotificationService.navigatorKey,
           debugShowCheckedModeBanner: false,
-          title: AppPrefs.tr(
-            'صناع الدواء - دفعة 39 صيدلة',
-            'Sonaa Al-Dawa - Pharmacy Batch 39',
+          title: 'صناع الدواء',
+          themeMode: AppPrefs.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+          theme: ThemeData(
+            useMaterial3: true,
+            colorSchemeSeed: AppPrefs.pharmaPrimary,
+            brightness: Brightness.light,
+            fontFamily: AppPrefs.activeFontFamily,
           ),
-          locale: AppPrefs.localeNotifier.value,
-          themeMode: AppPrefs.themeNotifier.value,
-          theme: lightBase.copyWith(
-            textTheme: AppPrefs.applyFontToTextTheme(lightBase.textTheme),
-            primaryTextTheme:
-                AppPrefs.applyFontToTextTheme(lightBase.primaryTextTheme),
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            colorSchemeSeed: AppPrefs.pharmaPrimary,
+            brightness: Brightness.dark,
+            fontFamily: AppPrefs.activeFontFamily,
           ),
-          darkTheme: darkBase.copyWith(
-            textTheme: AppPrefs.applyFontToTextTheme(darkBase.textTheme),
-            primaryTextTheme:
-                AppPrefs.applyFontToTextTheme(darkBase.primaryTextTheme),
-          ),
-          builder: (context, child) {
-            return Directionality(
-              textDirection: AppPrefs.textDirection,
-              child: MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  textScaler: TextScaler.linear(AppPrefs.fontScale),
-                ),
-                child: child ?? const SizedBox.shrink(),
-              ),
-            );
-          },
-          routes: {
-            '/admin': (_) => const AdminPanelSelectorScreen(),
-            '/attendance': (_) => UnifiedStudentAttendanceScreen(
-                  studentId: _studentId,
-                  studentName: _studentName,
-                  studentGender: _studentGender,
-                ),
-            '/admin-radar': (_) => AdminRadarScreen(
-                  adminName: _studentName,
-                  targetSection: _studentGender,
-                ),
-            '/gpa': (_) => const GpaScreen(),
-            '/directory': (_) => const DirectoryScreen(),
-          },
-          home: !_isLoggedIn
+          home: !_loggedIn
               ? OnboardingRegistrationScreen(
-                  onCompleted: _handleRegistrationCompleted,
+                  onCompleted: () {
+                    setState(() {
+                      _loggedIn = true;
+                      _isLocked = false;
+                    });
+                  },
                 )
-              : !_appUnlocked
-                  ? _LockedSplashScreen(onUnlockPressed: _triggerAppUnlock)
-                  : Builder(
-                      builder: (innerContext) => HomeScreen(
-                        onOpenAdminPanel: () => _openAdminPanel(innerContext),
-                        onOpenUnifiedAttendance: () =>
-                            _openUnifiedAttendance(innerContext),
-                        onOpenAdminRadar: () => _openAdminRadar(innerContext),
-                      ),
-                    ),
+              : (_isLocked
+                  ? AppLockGateScreen(
+                      lockType: _lockType,
+                      expectedSecret: _lockSecret,
+                      biometricEnabled: _biometricEnabled,
+                      onUnlocked: () => setState(() => _isLocked = false),
+                    )
+                  : _MainAppNavigatorHost()),
         );
       },
     );
   }
 }
 
-class _LockedSplashScreen extends StatelessWidget {
-  final VoidCallback onUnlockPressed;
-  const _LockedSplashScreen({required this.onUnlockPressed});
+class _MainAppNavigatorHost extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return HomeScreen(
+      onOpenAdminPanel: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const AdminPanelSelectorScreen()),
+        );
+      },
+      onOpenUnifiedAttendance: () async {
+        final prefs = await SharedPreferences.getInstance();
+        if (!context.mounted) return;
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => UnifiedStudentAttendanceScreen(
+              studentId: prefs.getString('student_id') ?? '',
+              studentName: prefs.getString('student_name') ?? '',
+              studentGender: prefs.getString('student_gender') ?? 'male',
+            ),
+          ),
+        );
+      },
+      onOpenAdminRadar: () async {
+        final prefs = await SharedPreferences.getInstance();
+        if (!context.mounted) return;
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AdminRadarScreen(
+              adminName: prefs.getString('student_name') ?? 'المشرف',
+              targetSection: prefs.getString('student_gender') ?? 'male',
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// ============================================================================
+/// شاشة قفل التطبيق (مطابقة للصورة 16) + استعادة الرمز أونلاين بأسلوب واتساب
+/// ============================================================================
+class AppLockGateScreen extends StatefulWidget {
+  final String lockType;
+  final String expectedSecret;
+  final bool biometricEnabled;
+  final VoidCallback onUnlocked;
+
+  const AppLockGateScreen({
+    super.key,
+    required this.lockType,
+    required this.expectedSecret,
+    required this.biometricEnabled,
+    required this.onUnlocked,
+  });
+
+  @override
+  State<AppLockGateScreen> createState() => _AppLockGateScreenState();
+}
+
+class _AppLockGateScreenState extends State<AppLockGateScreen> {
+  final TextEditingController _pinCtrl = TextEditingController();
+  bool _error = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.biometricEnabled) {
+      Future.delayed(const Duration(milliseconds: 350), _tryBiometricUnlock);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _tryBiometricUnlock() async {
+    try {
+      final auth = LocalAuthentication();
+      final didAuth = await auth.authenticate(
+        localizedReason: 'افتح قفل التطبيق باستخدام البصمة أو الوجه',
+        options: const AuthenticationOptions(biometricOnly: true),
+      );
+      if (didAuth && mounted) {
+        widget.onUnlocked();
+      }
+    } catch (_) {}
+  }
+
+  void _verifyPin() {
+    if (_pinCtrl.text.trim() == widget.expectedSecret) {
+      widget.onUnlocked();
+    } else {
+      setState(() => _error = true);
+      HapticFeedback.heavyImpact();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(22),
+    const primary = AppPrefs.pharmaPrimary;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF3F7F6),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(24, 34, 24, 28),
                 decoration: BoxDecoration(
-                  color: AppPrefs.pharmaPrimary.withOpacity(0.12),
-                  shape: BoxShape.circle,
+                  color: const Color(0xFFEBF2F0),
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.05),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
                 ),
-                child: Icon(
-                  AppPrefs.faceUnlockEnabled
-                      ? Icons.face_unlock_rounded
-                      : Icons.fingerprint_rounded,
-                  size: 68,
-                  color: AppPrefs.pharmaPrimary,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 78,
+                      height: 78,
+                      decoration: BoxDecoration(
+                        color: primary.withOpacity(0.14),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.lock_rounded,
+                          color: primary, size: 38),
+                    ),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'التطبيق مقفل',
+                      style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.black87),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'أدخل رمز المرور (PIN) أو استخدم البصمة',
+                      style: TextStyle(fontSize: 13, color: Colors.grey),
+                    ),
+                    const SizedBox(height: 24),
+                    TextField(
+                      controller: _pinCtrl,
+                      obscureText: true,
+                      textAlign: TextAlign.center,
+                      keyboardType: widget.lockType == 'password'
+                          ? TextInputType.text
+                          : TextInputType.number,
+                      onChanged: (_) {
+                        if (_error) setState(() => _error = false);
+                      },
+                      onSubmitted: (_) => _verifyPin(),
+                      style: const TextStyle(
+                          fontSize: 22,
+                          letterSpacing: 6,
+                          fontWeight: FontWeight.bold),
+                      decoration: InputDecoration(
+                        hintText: '••••',
+                        filled: true,
+                        fillColor: const Color(0xFFDDE5E3),
+                        errorText:
+                            _error ? 'رمز المرور غير صحيح، حاول مجدداً' : null,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primary,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(26),
+                          ),
+                        ),
+                        onPressed: _verifyPin,
+                        child: const Text(
+                          'فتح القفل',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                      ),
+                    ),
+                    if (widget.biometricEnabled) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: primary, width: 1.5),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(25),
+                            ),
+                          ),
+                          icon: const Icon(Icons.fingerprint_rounded,
+                              color: primary),
+                          label: const Text(
+                            'فتح بالبصمة',
+                            style: TextStyle(
+                                color: primary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15),
+                          ),
+                          onPressed: _tryBiometricUnlock,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 18),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ForgotLockPasswordOnlineScreen(
+                              onResetCompleted: widget.onUnlocked,
+                            ),
+                          ),
+                        );
+                      },
+                      child: const Text(
+                        'نسيت رمز المرور؟',
+                        style: TextStyle(
+                            color: primary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// ============================================================================
+/// شاشة استعادة رمز القفل أونلاين (بأسلوب واتساب عبر رقم القيد وإرسال كود عبر إشعارات التطبيق)
+/// ============================================================================
+class ForgotLockPasswordOnlineScreen extends StatefulWidget {
+  final VoidCallback onResetCompleted;
+  const ForgotLockPasswordOnlineScreen({
+    super.key,
+    required this.onResetCompleted,
+  });
+
+  @override
+  State<ForgotLockPasswordOnlineScreen> createState() =>
+      _ForgotLockPasswordOnlineScreenState();
+}
+
+class _ForgotLockPasswordOnlineScreenState
+    extends State<ForgotLockPasswordOnlineScreen> {
+  // 0: إدخال رقم القيد الجامعي (بأسلوب واتساب)
+  // 1: إدخال كود التأكيد الواصل عبر الإشعارات العامة
+  // 2: شاشة القفل والحماية لتعيين كلمة مرور جديدة
+  int _phase = 0;
+  bool _busy = false;
+  String _generatedOtp = '';
+  String _verifiedStudentId = '';
+
+  final TextEditingController _studentIdCtrl = TextEditingController();
+  final TextEditingController _otpCtrl = TextEditingController();
+  final TextEditingController _newSecretCtrl = TextEditingController();
+  String _newLockType = 'pin';
+
+  @override
+  void dispose() {
+    _studentIdCtrl.dispose();
+    _otpCtrl.dispose();
+    _newSecretCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendVerificationOtpOnline() async {
+    final inputId = _studentIdCtrl.text.trim();
+    if (inputId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('يرجى إدخال رقم قيدك الجامعي'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _busy = true);
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedId = prefs.getString('student_id') ?? '';
+
+      // التحقق أن رقم القيد يطابق صاحب الحساب المسجل على الهاتف وموجود أونلاين
+      final row = await UniversityCloudRouter.masterClient
+          .from('students')
+          .select('student_id, full_name')
+          .eq('student_id', inputId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 8));
+
+      if (row == null || (savedId.isNotEmpty && savedId != inputId)) {
+        if (mounted) {
+          setState(() => _busy = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                  '❌ رقم القيد المدخل لا يطابق صاحب هذا الحساب المسجل على الهاتف.'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
+        return;
+      }
+
+      final otp = (100000 + Random().nextInt(900000)).toString();
+      _generatedOtp = otp;
+      _verifiedStudentId = inputId;
+
+      // إرسال الكود عبر الإشعارات العامة (الأونلاين) في Supabase
+      await NotificationService.sendPushNotification(
+        title: '🔐 رمز استعادة قفل التطبيق',
+        body:
+            'رمز التحقق الخاص بحسابك الجامعي ($inputId) هو: $otp — لا تشاركه مع أحد.',
+        targetStudentId: inputId,
+        category: 'security',
+        data: {'otp': otp, 'student_id': inputId},
+      );
+
+      // إظهار الإشعار الفوري على الهاتف أيضاً لضمان وصوله في نفس اللحظة
+      await NotificationService.instance.showInstantNotification(
+        title: '🔐 رمز استعادة قفل التطبيق',
+        body: 'رمز التحقق الخاص بك هو: $otp',
+      );
+
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _phase = 1;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                '⚠️ تتطلب عملية استعادة الرمز اتصالاً نشطاً بالإنترنت.'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
+
+  void _verifyOtpCode() {
+    if (_otpCtrl.text.trim() == _generatedOtp && _generatedOtp.isNotEmpty) {
+      setState(() => _phase = 2);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('❌ كود التأكيد غير صحيح، راجع إشعارات التطبيق'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
+  }
+
+  Future<void> _saveNewLockAndEnter() async {
+    final newSec = _newSecretCtrl.text.trim();
+    if (_newLockType != 'none' && newSec.length < 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('يرجى إدخال رمز جديد مكون من 4 خانات على الأقل'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('app_lock_type', _newLockType);
+    await prefs.setString(
+        'app_lock_secret', _newLockType == 'none' ? '' : newSec);
+
+    if (mounted) {
+      Navigator.pop(context);
+      widget.onResetCompleted();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const primary = AppPrefs.pharmaPrimary;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF3F7F6),
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          title: const Text(
+            'استعادة رمز القفل (أونلاين)',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+          ),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            if (_phase == 0) ...[
+              const SizedBox(height: 16),
+              Center(
+                child: Container(
+                  width: 82,
+                  height: 82,
+                  decoration: BoxDecoration(
+                    color: primary.withOpacity(0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.verified_user_rounded,
+                      color: primary, size: 42),
                 ),
               ),
               const SizedBox(height: 18),
-              Text(
-                AppPrefs.tr(
-                  'تطبيق صناع الدواء مقفل',
-                  'Sonaa Al-Dawa is Locked',
-                ),
-                style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              const Text(
+                'أدخل رقم قيدك الجامعي',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 8),
-              Text(
-                AppPrefs.tr(
-                  'تحقق من هويتك بالبصمة أو قفل التطبيق للمتابعة',
-                  'Verify using biometrics or app lock to continue',
-                ),
+              const Text(
+                'سيرسل التطبيق كود تأكيد عبر الإشعارات العامة للتحقق من ملكيتك لهذا الحساب.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.grey),
+                style:
+                    TextStyle(fontSize: 13.5, color: Colors.grey, height: 1.5),
+              ),
+              const SizedBox(height: 26),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: primary, width: 1.5),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: primary.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text(
+                        'SU • رقم القيد',
+                        style: TextStyle(
+                            color: primary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _studentIdCtrl,
+                        keyboardType: TextInputType.number,
+                        textAlign: TextAlign.left,
+                        style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 2),
+                        decoration: const InputDecoration(
+                          hintText: '27094070',
+                          border: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 24),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppPrefs.pharmaPrimary,
-                  foregroundColor: Colors.white,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                  shape: RoundedRectangleBorder(
+              SizedBox(
+                height: 52,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(26)),
+                  ),
+                  onPressed: _busy ? null : _sendVerificationOtpOnline,
+                  child: _busy
+                      ? const CircularProgressIndicator(color: Colors.white)
+                      : const Text(
+                          'إرسال كود التأكيد',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                ),
+              ),
+            ] else if (_phase == 1) ...[
+              const SizedBox(height: 20),
+              const Icon(Icons.notifications_active_rounded,
+                  color: primary, size: 54),
+              const SizedBox(height: 16),
+              Text(
+                'تم إرسال كود التأكيد لحساب $_verifiedStudentId',
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'افتح إشعارات التطبيق في أعلى الشاشة وأدخل الكود المكون من 6 أرقام',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.grey),
+              ),
+              const SizedBox(height: 24),
+              TextField(
+                controller: _otpCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 8),
+                decoration: InputDecoration(
+                  hintText: '------',
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16)),
+                ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                height: 52,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(26)),
+                  ),
+                  onPressed: _verifyOtpCode,
+                  child: const Text(
+                    'تأكيد الكود والمتابعة',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 16),
+              const Text(
+                'إعدادات القفل والحماية — تعيين رمز جديد',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 18),
+              DropdownButtonFormField<String>(
+                value: _newLockType,
+                decoration: InputDecoration(
+                  labelText: 'وسيلة القفل الجديدة',
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14)),
                 ),
-                icon: const Icon(Icons.lock_open_rounded),
-                label: Text(
-                  AppPrefs.tr('فتح القفل الآن', 'Unlock Now'),
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                onPressed: onUnlockPressed,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class SamsungPatternPad extends StatefulWidget {
-  final void Function(String patternCode) onPatternCompleted;
-  final double size;
-
-  const SamsungPatternPad({
-    super.key,
-    required this.onPatternCompleted,
-    this.size = 240,
-  });
-
-  @override
-  State<SamsungPatternPad> createState() => _SamsungPatternPadState();
-}
-
-class _SamsungPatternPadState extends State<SamsungPatternPad> {
-  final List<int> _selected = [];
-  Offset? _currentDrag;
-
-  Offset _dotCenter(int index) {
-    final int row = index ~/ 3;
-    final int col = index % 3;
-    final double step = widget.size / 3;
-    return Offset(col * step + step / 2, row * step + step / 2);
-  }
-
-  void _checkHit(Offset localPos) {
-    final double hitRadius = widget.size / 6.5;
-    for (int i = 0; i < 9; i++) {
-      if (!_selected.contains(i)) {
-        final center = _dotCenter(i);
-        if ((localPos - center).distance <= hitRadius) {
-          setState(() => _selected.add(i));
-          HapticFeedback.selectionClick();
-        }
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: GestureDetector(
-        onPanStart: (details) {
-          setState(() {
-            _selected.clear();
-            _currentDrag = details.localPosition;
-          });
-          _checkHit(details.localPosition);
-        },
-        onPanUpdate: (details) {
-          setState(() => _currentDrag = details.localPosition);
-          _checkHit(details.localPosition);
-        },
-        onPanEnd: (_) {
-          final code = _selected.join('-');
-          setState(() => _currentDrag = null);
-          if (_selected.isNotEmpty) {
-            widget.onPatternCompleted(code);
-          }
-          Future.delayed(const Duration(milliseconds: 280), () {
-            if (mounted) setState(() => _selected.clear());
-          });
-        },
-        child: SizedBox(
-          width: widget.size,
-          height: widget.size,
-          child: CustomPaint(
-            painter: _PatternPainter(
-              selected: List<int>.from(_selected),
-              currentDrag: _currentDrag,
-              size: widget.size,
-              color: AppPrefs.pharmaPrimary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PatternPainter extends CustomPainter {
-  final List<int> selected;
-  final Offset? currentDrag;
-  final double size;
-  final Color color;
-
-  _PatternPainter({
-    required this.selected,
-    required this.currentDrag,
-    required this.size,
-    required this.color,
-  });
-
-  Offset _center(int index) {
-    final int row = index ~/ 3;
-    final int col = index % 3;
-    final double step = size / 3;
-    return Offset(col * step + step / 2, row * step + step / 2);
-  }
-
-  @override
-  void paint(Canvas canvas, Size canvasSize) {
-    final linePaint = Paint()
-      ..color = color.withOpacity(0.75)
-      ..strokeWidth = 5.0
-      ..strokeCap = StrokeCap.round;
-
-    for (int i = 0; i < selected.length - 1; i++) {
-      canvas.drawLine(_center(selected[i]), _center(selected[i + 1]), linePaint);
-    }
-    if (selected.isNotEmpty && currentDrag != null) {
-      canvas.drawLine(_center(selected.last), currentDrag!, linePaint);
-    }
-
-    for (int i = 0; i < 9; i++) {
-      final c = _center(i);
-      final isSel = selected.contains(i);
-
-      if (isSel) {
-        final haloPaint = Paint()..color = color.withOpacity(0.18);
-        canvas.drawCircle(c, 22, haloPaint);
-      }
-
-      final dotPaint = Paint()
-        ..color = isSel ? color : Colors.grey.withOpacity(0.45);
-      canvas.drawCircle(c, isSel ? 9 : 7, dotPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _PatternPainter oldDelegate) => true;
-}
-
-class AppLockSecurityGate {
-  static final LocalAuthentication _auth = LocalAuthentication();
-
-  static Future<bool> authenticateWithDeviceBiometrics() async {
-    try {
-      final bool canCheck = await _auth.canCheckBiometrics;
-      final bool isSupported = await _auth.isDeviceSupported();
-      if (!canCheck && !isSupported) return false;
-
-      final enrolled = await _auth.getAvailableBiometrics();
-      if (enrolled.isEmpty && !isSupported) return false;
-
-      return await _auth.authenticate(
-        localizedReason: AppPrefs.tr(
-          'يرجى تأكيد هويتك لفتح تطبيق صناع الدواء',
-          'Please authenticate to unlock Sonaa Al-Dawa',
-        ),
-        options: const AuthenticationOptions(
-          stickyAuth: true,
-          biometricOnly: false,
-        ),
-      );
-    } catch (_) {
-      return false;
-    }
-  }
-
-  static Future<bool> verify(BuildContext context) async {
-    if (!AppPrefs.hasAnySecurityLock) return true;
-
-    if (AppPrefs.fingerprintEnabled || AppPrefs.faceUnlockEnabled) {
-      final bioOk = await authenticateWithDeviceBiometrics();
-      if (bioOk) return true;
-      if (AppPrefs.appLockType == 'none') return false;
-    }
-
-    final type = AppPrefs.appLockType;
-    if (type == 'none') return true;
-
-    if (type == 'pattern') {
-      String? err;
-      final ok = await showModalBottomSheet<bool>(
-        context: context,
-        isDismissible: false,
-        enableDrag: false,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setSheet) => Directionality(
-            textDirection: AppPrefs.textDirection,
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    AppPrefs.tr('ارسم النمط لفتح التطبيق',
-                        'Draw Pattern to Unlock'),
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  if (err != null) ...[
-                    const SizedBox(height: 6),
-                    Text(err!,
-                        style: const TextStyle(
-                            color: Colors.red, fontWeight: FontWeight.bold)),
-                  ],
-                  const SizedBox(height: 14),
-                  SamsungPatternPad(
-                    onPatternCompleted: (code) {
-                      if (code == AppPrefs.appPattern) {
-                        Navigator.pop(ctx, true);
-                      } else {
-                        setSheet(() {
-                          err = AppPrefs.tr(
-                              'النمط غير صحيح، حاول مرة أخرى',
-                              'Incorrect pattern, try again');
-                        });
-                      }
-                    },
-                  ),
-                  if (AppPrefs.fingerprintEnabled ||
-                      AppPrefs.faceUnlockEnabled)
-                    TextButton.icon(
-                      onPressed: () async {
-                        final bioOk = await authenticateWithDeviceBiometrics();
-                        if (bioOk && ctx.mounted) Navigator.pop(ctx, true);
-                      },
-                      icon: const Icon(Icons.fingerprint_rounded),
-                      label: Text(AppPrefs.tr(
-                          'استخدام البصمة', 'Use Biometrics')),
-                    ),
+                items: const [
+                  DropdownMenuItem(value: 'pin', child: Text('رمز PIN رقمي')),
+                  DropdownMenuItem(value: 'password', child: Text('كلمة مرور')),
+                  DropdownMenuItem(
+                      value: 'pattern', child: Text('نقش نمط (Pattern)')),
+                  DropdownMenuItem(
+                      value: 'none', child: Text('إلغاء القفل (بدون قفل)')),
                 ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _newLockType = v);
+                },
               ),
-            ),
-          ),
-        ),
-      );
-      return ok == true;
-    }
-
-    final controller = TextEditingController();
-    String? errorMsg;
-
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      isDismissible: false,
-      enableDrag: false,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => Directionality(
-          textDirection: AppPrefs.textDirection,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.lock_rounded,
-                        color: AppPrefs.pharmaPrimary),
-                    const SizedBox(width: 8),
-                    Text(
-                      type == 'pin'
-                          ? AppPrefs.tr('أدخل رمز PIN', 'Enter PIN Code')
-                          : AppPrefs.tr('أدخل كلمة المرور', 'Enter Password'),
-                      style: const TextStyle(
-                          fontSize: 17, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
+              if (_newLockType != 'none') ...[
                 const SizedBox(height: 14),
                 TextField(
-                  controller: controller,
+                  controller: _newSecretCtrl,
                   obscureText: true,
-                  autofocus: true,
-                  keyboardType: type == 'pin'
-                      ? TextInputType.number
-                      : TextInputType.visiblePassword,
+                  keyboardType: _newLockType == 'password'
+                      ? TextInputType.text
+                      : TextInputType.number,
                   decoration: InputDecoration(
-                    hintText: type == 'pin' ? '••••' : '••••••••',
-                    errorText: errorMsg,
+                    labelText: 'أدخل كلمة المرور / الرمز الجديد',
+                    filled: true,
+                    fillColor: Colors.white,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14)),
                   ),
                 ),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppPrefs.pharmaPrimary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  onPressed: () {
-                    final expected =
-                        type == 'pin' ? AppPrefs.appPin : AppPrefs.appPassword;
-                    if (controller.text.trim() == expected.trim()) {
-                      Navigator.pop(ctx, true);
-                    } else {
-                      setDlg(() {
-                        errorMsg = AppPrefs.tr(
-                          'الرمز المدخل غير صحيح',
-                          'Incorrect code entered',
-                        );
-                      });
-                    }
-                  },
-                  child: Text(AppPrefs.tr('تأكيد', 'Confirm'),
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                ),
-                if (AppPrefs.fingerprintEnabled || AppPrefs.faceUnlockEnabled)
-                  TextButton.icon(
-                    onPressed: () async {
-                      final bioOk = await authenticateWithDeviceBiometrics();
-                      if (bioOk && ctx.mounted) {
-                        Navigator.pop(ctx, true);
-                      }
-                    },
-                    icon: const Icon(Icons.fingerprint_rounded),
-                    label: Text(
-                      AppPrefs.tr(
-                        'استخدام بصمة الإصبع / الوجه',
-                        'Use Fingerprint / Face',
-                      ),
-                    ),
-                  ),
               ],
-            ),
-          ),
+              const SizedBox(height: 24),
+              SizedBox(
+                height: 52,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(26)),
+                  ),
+                  onPressed: _saveNewLockAndEnter,
+                  child: const Text(
+                    'حفظ الرمز الجديد والدخول للتطبيق',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
-    return result == true;
   }
 }
