@@ -1,12 +1,9 @@
-import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_prefs.dart';
 import 'services/notification_service.dart';
@@ -14,10 +11,7 @@ import 'services/university_cloud_router.dart';
 import 'screens/onboarding_registration_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/admin_panel_screen.dart';
-
 import 'attendance_radar.dart';
-import 'gpa_screen.dart';
-import 'directory_screen.dart';
 
 class AppInstallerHelper {
   static const MethodChannel _channel =
@@ -195,9 +189,6 @@ class _MainAppNavigatorHost extends StatelessWidget {
   }
 }
 
-/// ============================================================================
-/// شاشة قفل التطبيق (مطابقة للصورة 16) + استعادة الرمز أونلاين بأسلوب واتساب
-/// ============================================================================
 class AppLockGateScreen extends StatefulWidget {
   final String lockType;
   final String expectedSecret;
@@ -411,9 +402,6 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
   }
 }
 
-/// ============================================================================
-/// شاشة استعادة رمز القفل أونلاين (بأسلوب واتساب عبر رقم القيد وإرسال كود عبر إشعارات التطبيق)
-/// ============================================================================
 class ForgotLockPasswordOnlineScreen extends StatefulWidget {
   final VoidCallback onResetCompleted;
   const ForgotLockPasswordOnlineScreen({
@@ -428,9 +416,6 @@ class ForgotLockPasswordOnlineScreen extends StatefulWidget {
 
 class _ForgotLockPasswordOnlineScreenState
     extends State<ForgotLockPasswordOnlineScreen> {
-  // 0: إدخال رقم القيد الجامعي (بأسلوب واتساب)
-  // 1: إدخال كود التأكيد الواصل عبر الإشعارات العامة
-  // 2: شاشة القفل والحماية لتعيين كلمة مرور جديدة
   int _phase = 0;
   bool _busy = false;
   String _generatedOtp = '';
@@ -467,7 +452,6 @@ class _ForgotLockPasswordOnlineScreenState
       final prefs = await SharedPreferences.getInstance();
       final savedId = prefs.getString('student_id') ?? '';
 
-      // التحقق أن رقم القيد يطابق صاحب الحساب المسجل على الهاتف وموجود أونلاين
       final row = await UniversityCloudRouter.masterClient
           .from('students')
           .select('student_id, full_name')
@@ -493,7 +477,6 @@ class _ForgotLockPasswordOnlineScreenState
       _generatedOtp = otp;
       _verifiedStudentId = inputId;
 
-      // إرسال الكود عبر الإشعارات العامة (الأونلاين) في Supabase
       await NotificationService.sendPushNotification(
         title: '🔐 رمز استعادة قفل التطبيق',
         body:
@@ -503,7 +486,6 @@ class _ForgotLockPasswordOnlineScreenState
         data: {'otp': otp, 'student_id': inputId},
       );
 
-      // إظهار الإشعار الفوري على الهاتف أيضاً لضمان وصوله في نفس اللحظة
       await NotificationService.instance.showInstantNotification(
         title: '🔐 رمز استعادة قفل التطبيق',
         body: 'رمز التحقق الخاص بك هو: $otp',
@@ -515,7 +497,7 @@ class _ForgotLockPasswordOnlineScreenState
           _phase = 1;
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() => _busy = false);
         ScaffoldMessenger.of(context).showSnackBar(
