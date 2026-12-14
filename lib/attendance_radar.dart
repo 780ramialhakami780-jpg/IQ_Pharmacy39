@@ -31,7 +31,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
-  // حالة إعداد الجلسة vs الجلسة النشطة vs شاشة الاعتماد ذات الـ 3 أعمدة
   bool _isSessionActive = false;
   bool _isFinalReviewMode = false;
   bool _isPaused = false;
@@ -51,13 +50,10 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     'PHAR-101 - صيدلة فيزيائية (Physical Pharmacy)',
   ];
 
-  // بيانات الكشف الكاملة للدفعة (أوفلاين + سحابي)
   List<Map<String, dynamic>> _batchRoster = [];
-  // حالة كل طالب في الجلسة: 'present' | 'absent' | 'excused'
   final Map<String, String> _attendanceStatus = {};
   final Map<String, Map<String, dynamic>> _attendeeDetails = {};
 
-  // مؤقت الجلسة والكود المتغير كل 10 ثوانٍ
   String _activeSessionId = '';
   String _dynamicPin = '6713';
   int _pinSecondsLeft = 10;
@@ -94,7 +90,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     final lvl = prefs.getInt('level_number') ?? 1;
     final scopeKey = '${depId}_${lvl}_${widget.targetSection}';
 
-    // 1. تحميل المقررات المحفوظة أوفلاين
     try {
       final rawSubs = prefs.getString('cache_subjects_$scopeKey') ??
           prefs.getString('cache_subjects_${widget.targetSection}') ??
@@ -114,7 +109,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       }
     } catch (_) {}
 
-    // 2. تحميل كشف طلاب الشطر من الكاش المحلي أولاً (يعمل بدون إنترنت 100%)
     final rosterCacheKey = 'offline_batch_roster_$scopeKey';
     try {
       final rawRoster = prefs.getString(rosterCacheKey);
@@ -126,7 +120,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       }
     } catch (_) {}
 
-    // 3. تحديث الكاش بصمت إذا توفر الإنترنت
     try {
       var query = UniversityCloudRouter.activeClient
           .from('students')
@@ -143,7 +136,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       }
     } catch (_) {}
 
-    // تهيئة حالة جميع الطلاب كغائبين افتراضياً عند بدء الجلسة
     for (final st in _batchRoster) {
       final sid = (st['student_id'] ?? '').toString();
       if (sid.isNotEmpty && !_attendanceStatus.containsKey(sid)) {
@@ -193,7 +185,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       gender: widget.targetSection,
     );
 
-    // تسجيل المشرف كحاضر تلقائياً
     _markStudentStatus(
       studentId: adminId,
       studentName: widget.adminName,
@@ -201,7 +192,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
       recordedBy: 'المشرف (بدء الجلسة)',
     );
 
-    // التأكد من تهيئة جميع طلاب الكشف
     for (final st in _batchRoster) {
       final sid = (st['student_id'] ?? '').toString();
       if (sid.isNotEmpty && !_attendanceStatus.containsKey(sid)) {
@@ -253,7 +243,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
         _bleScanSub = FlutterBluePlus.scanResults.listen((results) {
           for (final r in results) {
             final adv = r.advertisementData.advName;
-            // التقط أي إشارة بلوتوث تحمل رقم قيد طالب
             if (adv.startsWith('STU_')) {
               final parts = adv.split('_');
               if (parts.length >= 2) {
@@ -291,7 +280,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
   void _markStudentStatus({
     required String studentId,
     required String studentName,
-    required String status, // 'present' | 'absent' | 'excused'
+    required String status,
     String? recordedBy,
   }) {
     setState(() {
@@ -322,7 +311,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
   int get _absentCount =>
       _attendanceStatus.values.where((v) => v == 'absent').length;
 
-  /// مزامنة وتوحيد الكشف الموحد بين أكثر من مشرف بدون تكرار
   Future<void> _openMergeSupervisorsModal() async {
     final currentPkg = _activeSessionId.isNotEmpty
         ? await OfflineAttendanceService.instance
@@ -406,7 +394,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                       final stName =
                           (m['student_name'] ?? _lookupStudentName(sid))
                               .toString();
-                      // منع التكرار: إذا لم يكن الطالب محضّراً مسبقاً يُضاف
                       if (_attendanceStatus[sid] != 'present') {
                         _markStudentStatus(
                           studentId: sid,
@@ -450,7 +437,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     );
   }
 
-  /// إنهاء واعتماد الجلسة والانتقال إلى شاشة الكشف ذي الأعمدة الثلاثة
   void _finishAndOpenThreeColumnReview() {
     _ticker?.cancel();
     _bleScanSub?.cancel();
@@ -464,17 +450,14 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     });
   }
 
-  /// تصدير كشف Excel (CSV UTF-8 BOM) بالحاضرين والمستأذنين بعذر وحفظه في إدارة التحضير ومشاركته
   Future<void> _exportExcelAndSaveToManagement() async {
     final buffer = StringBuffer();
-    // BOM لدعم اللغة العربية في برنامج Excel مباشرة
     buffer.write('\uFEFF');
     buffer.writeln('م,رقم القيد الجامعي,اسم الطالب الكامل,حالة الحضور,المقرر,المحاضرة,نوع الجلسة,المشرف');
 
     final List<Map<String, dynamic>> exportRows = [];
     final seenIds = <String>{};
 
-    // جمع الطلاب من الكشف الكامل + أي طالب حضر عبر QR/الرادار
     for (final st in _batchRoster) {
       final sid = (st['student_id'] ?? '').toString();
       if (sid.isEmpty || seenIds.contains(sid)) continue;
@@ -518,7 +501,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     final file = File('${dir.path}/$fileName');
     await file.writeAsString(csvContent, encoding: utf8);
 
-    // حفظ سجل الكشف المعتمد داخل إدارة التحضير (SharedPreferences)
     final prefs = await SharedPreferences.getInstance();
     List<Map<String, dynamic>> savedReports = [];
     try {
@@ -622,7 +604,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     );
   }
 
-  /// 1. واجهة إعداد جلسة التحضير الموحدة (مطابقة للصورة 11 و 12)
   Widget _buildSessionSetupView(Color cardBg, Color primary) {
     final sectionBadge =
         widget.targetSection == 'female' ? 'شطر الطالبات' : 'شطر الطلاب';
@@ -952,7 +933,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     );
   }
 
-  /// 2. التبويب الأول أثناء التشغيل: بطاقة الرادار والكود المتغير + أزرار التحكم (مطابقة للصورة 13)
   Widget _buildActiveRadarTab(Color cardBg, Color primary) {
     final presentEntries = _attendeeDetails.values
         .where((e) => _attendanceStatus[e['student_id']] == 'present')
@@ -1141,7 +1121,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     );
   }
 
-  /// 3. التبويب الثاني: مسح باركود QR الخاص بالطلاب أوفلاين
   Widget _buildQrScannerTab(Color primary) {
     return Column(
       children: [
@@ -1192,7 +1171,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     );
   }
 
-  /// 4. التبويب الثالث: كشف الدفعة الكامل مع أزرار الحالة الثلاثة (حاضر ✅ / غائب ❌ / بعذر 🟡) كما في الصورة 14
   Widget _buildBatchRosterTab(Color cardBg, Color primary) {
     final filtered = _batchRoster.where((st) {
       if (_batchSearchQuery.isEmpty) return true;
@@ -1268,7 +1246,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                                 ],
                               ),
                             ),
-                            // زر حاضر (أخضر)
                             _statusIconBtn(
                               icon: Icons.check_box_rounded,
                               color: Colors.green,
@@ -1280,7 +1257,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                               ),
                             ),
                             const SizedBox(width: 6),
-                            // زر غائب (أحمر)
                             _statusIconBtn(
                               icon: Icons.cancel_rounded,
                               color: Colors.redAccent,
@@ -1292,7 +1268,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                               ),
                             ),
                             const SizedBox(width: 6),
-                            // زر غائب بعذر (أصفر)
                             _statusIconBtn(
                               icon: Icons.circle,
                               color: Colors.amber.shade600,
@@ -1339,7 +1314,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     );
   }
 
-  /// 5. شاشة الاعتماد الكاملة ذات الـ 3 أعمدة بعد الضغط على «إنهاء واعتماد»
   Widget _buildThreeColumnFinalReviewScreen(Color cardBg, Color primary) {
     final allStudents = <Map<String, String>>[];
     final seen = <String>{};
@@ -1375,7 +1349,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
 
     return Column(
       children: [
-        // شريط ملخص الجلسة في الأعلى
         Container(
           margin: const EdgeInsets.fromLTRB(12, 6, 12, 10),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1413,14 +1386,12 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
           ),
         ),
 
-        // الأعمدة الثلاثة: الحاضرون | المتغيبون | غائبون بعذر
         Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // العمود 1: الحاضرون
                 Expanded(
                   child: _threeColPane(
                     title: 'الحاضرون (${presentList.length})',
@@ -1448,7 +1419,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                 ),
                 const SizedBox(width: 6),
 
-                // العمود 2: المتغيبون (مع إمكانية تحضير أي طالب أو تحويله لغائب بعذر)
                 Expanded(
                   child: _threeColPane(
                     title: 'المتغيبون (${absentList.length})',
@@ -1486,7 +1456,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                 ),
                 const SizedBox(width: 6),
 
-                // العمود 3: الغائبون بعذر (المستأذنون)
                 Expanded(
                   child: _threeColPane(
                     title: 'بعذر (${excusedList.length})',
@@ -1517,7 +1486,6 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
           ),
         ),
 
-        // زر تصدير كشف Excel في أسفل الشاشة
         Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
           child: SizedBox(
