@@ -19,24 +19,19 @@ class OnboardingRegistrationScreen extends StatefulWidget {
 
 class _OnboardingRegistrationScreenState
     extends State<OnboardingRegistrationScreen> {
-  // المراحل:
-  // 0: الشرائح التعريفية الـ 3 + الشروط والأحكام وكلمة الشكر
-  // 1: التحقق من الهوية الجامعية (الاسم الكامل + رقم القيد)
-  // 2: البطاقة التعريفية للطالب + البريد الجامعي الاختياري
-  // 3: نوع قفل التطبيق والأمان (PIN / كلمة مرور / نمط / بدون + البصمة والوجه)
-  // 4: التهيئة السريعة قبل الدخول (الوضع الداكن + اللغة + مجموعة العملي)
   int _step = 0;
   int _slideIndex = 0;
   final PageController _pageCtrl = PageController();
   bool _acceptedTerms = false;
   bool _verifying = false;
 
+  String _langCode = 'ar';
+  bool _darkMode = false;
+
   final _nameCtrl = TextEditingController();
   final _idCtrl = TextEditingController();
   final _emailPrefixCtrl = TextEditingController();
 
-  // بيانات الطالب المسترجعة من قاعدة البيانات
-  Map<String, dynamic> _studentProfile = {};
   String _retrievedName = '';
   String _retrievedId = '';
   String _retrievedGender = 'male';
@@ -51,11 +46,41 @@ class _OnboardingRegistrationScreenState
   bool _retrievedIsVipAdmin = false;
   String _retrievedRole = 'student';
 
-  // إعدادات القفل والأمان
   String _lockType = 'none'; // 'pin' | 'password' | 'pattern' | 'none'
   String _lockSecret = '';
   bool _enableFace = false;
   bool _enableFingerprint = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitialPrefs();
+  }
+
+  Future<void> _loadInitialPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _langCode = prefs.getString('language_code') ?? 'ar';
+      _darkMode = prefs.getBool('dark_mode') ?? false;
+    });
+  }
+
+  Future<void> _updateLanguage(String code) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('language_code', code);
+    await AppPrefs.load();
+    AppPrefs.settingsNotifier.value++;
+    if (mounted) setState(() => _langCode = code);
+  }
+
+  Future<void> _updateDarkMode(bool dark) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('dark_mode', dark);
+    await AppPrefs.load();
+    AppPrefs.settingsNotifier.value++;
+    if (mounted) setState(() => _darkMode = dark);
+  }
 
   @override
   void dispose() {
@@ -279,7 +304,6 @@ class _OnboardingRegistrationScreenState
       final normInput = _normalizeArabic(inputName);
       final normDb = _normalizeArabic(dbName);
 
-      // التحقق من تطابق الاسم الكامل (أو أول 3 مقاطع على الأقل)
       final inputParts = normInput.split(' ');
       final dbParts = normDb.split(' ');
       bool nameMatches = normInput == normDb;
@@ -334,7 +358,6 @@ class _OnboardingRegistrationScreenState
           .toString();
 
       setState(() {
-        _studentProfile = Map<String, dynamic>.from(row);
         _retrievedName = dbName;
         _retrievedId = inputId;
         _retrievedGender = (row['gender'] ?? 'male').toString();
@@ -565,7 +588,6 @@ class _OnboardingRegistrationScreenState
     await prefs.setBool('is_vip_admin', _retrievedIsVipAdmin);
     await prefs.setString('user_role', _retrievedRole);
 
-    // حفظ إعدادات القفل والبصمة
     await prefs.setString('app_lock_type', _lockType);
     await prefs.setString('app_lock_secret', _lockSecret);
     await prefs.setBool('app_lock_biometric', _enableFace || _enableFingerprint);
@@ -587,19 +609,14 @@ class _OnboardingRegistrationScreenState
     const primary = AppPrefs.pharmaPrimary;
     const bg = Color(0xFFF3F7F6);
 
-    return ValueListenableBuilder<int>(
-      valueListenable: AppPrefs.settingsNotifier,
-      builder: (context, _, __) {
-        return Directionality(
-          textDirection: TextDirection.rtl,
-          child: Scaffold(
-            backgroundColor: bg,
-            body: SafeArea(
-              child: _buildCurrentStep(primary),
-            ),
-          ),
-        );
-      },
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        backgroundColor: bg,
+        body: SafeArea(
+          child: _buildCurrentStep(primary),
+        ),
+      ),
     );
   }
 
@@ -619,7 +636,6 @@ class _OnboardingRegistrationScreenState
     }
   }
 
-  /// الخطوة 0: الشرائح التعريفية الـ 3 + بطاقة الشروط والأحكام وكلمة الشكر والتقدير
   Widget _buildIntroAndTermsStep(Color primary) {
     final slides = [
       {
@@ -646,7 +662,6 @@ class _OnboardingRegistrationScreenState
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
       child: Column(
         children: [
-          // زر تبديل اللغة في الأعلى يساراً
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
@@ -658,19 +673,17 @@ class _OnboardingRegistrationScreenState
                 ),
               ),
               onPressed: () {
-                AppPrefs.setLanguage(
-                    AppPrefs.languageCode == 'ar' ? 'en' : 'ar');
+                _updateLanguage(_langCode == 'ar' ? 'en' : 'ar');
               },
               icon: Icon(Icons.language_rounded, color: primary, size: 18),
               label: Text(
-                AppPrefs.languageCode == 'ar' ? 'English' : 'العربية',
+                _langCode == 'ar' ? 'English' : 'العربية',
                 style: const TextStyle(
                     color: Colors.black87, fontWeight: FontWeight.bold),
               ),
             ),
           ),
 
-          // الشرائح التعريفية الثلاث
           Expanded(
             flex: 5,
             child: PageView.builder(
@@ -717,7 +730,6 @@ class _OnboardingRegistrationScreenState
             ),
           ),
 
-          // مؤشر النقاط الثلاث
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(slides.length, (i) {
@@ -736,7 +748,6 @@ class _OnboardingRegistrationScreenState
           ),
           const SizedBox(height: 14),
 
-          // بطاقة الشروط والأحكام وكلمة الشكر والتقدير
           Expanded(
             flex: 5,
             child: Container(
@@ -790,7 +801,6 @@ class _OnboardingRegistrationScreenState
           ),
           const SizedBox(height: 10),
 
-          // دائرة الموافقة على الشروط والأحكام
           InkWell(
             onTap: () => setState(() => _acceptedTerms = !_acceptedTerms),
             child: Padding(
@@ -822,7 +832,6 @@ class _OnboardingRegistrationScreenState
           ),
           const SizedBox(height: 8),
 
-          // زر التالي
           SizedBox(
             width: double.infinity,
             height: 52,
@@ -858,7 +867,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// الخطوة 1: التحقق من الهوية الجامعية (الاسم الكامل + رقم القيد الجامعي)
   Widget _buildIdentityVerifyStep(Color primary) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 36, 22, 24),
@@ -952,7 +960,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// الخطوة 2: البطاقة التعريفية للطالب + البريد الجامعي الاختياري
   Widget _buildStudentCardStep(Color primary) {
     final genderLabel =
         _retrievedGender == 'female' ? 'شطر الطالبات' : 'شطر الطلاب';
@@ -1088,7 +1095,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// الخطوة 3: نوع قفل التطبيق والأمان
   Widget _buildAppLockSetupStep(Color primary) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 32, 22, 24),
@@ -1261,7 +1267,6 @@ class _OnboardingRegistrationScreenState
     );
   }
 
-  /// الخطوة 4: التهيئة السريعة قبل الدخول
   Widget _buildQuickSetupStep(Color primary) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 42, 22, 24),
@@ -1295,9 +1300,9 @@ class _OnboardingRegistrationScreenState
                 secondary: const Icon(Icons.dark_mode_rounded),
                 title: const Text('الوضع الداكن (Dark Mode)',
                     style: TextStyle(fontWeight: FontWeight.bold)),
-                value: AppPrefs.isDarkMode,
+                value: _darkMode,
                 activeColor: primary,
-                onChanged: (v) => AppPrefs.setDarkMode(v),
+                onChanged: (v) => _updateDarkMode(v),
               ),
               const Divider(height: 1),
               ListTile(
@@ -1305,14 +1310,14 @@ class _OnboardingRegistrationScreenState
                 title: const Text('لغة التطبيق',
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 trailing: DropdownButton<String>(
-                  value: AppPrefs.languageCode,
+                  value: _langCode,
                   underline: const SizedBox.shrink(),
                   items: const [
                     DropdownMenuItem(value: 'ar', child: Text('العربية')),
                     DropdownMenuItem(value: 'en', child: Text('English')),
                   ],
                   onChanged: (v) {
-                    if (v != null) AppPrefs.setLanguage(v);
+                    if (v != null) _updateLanguage(v);
                   },
                 ),
               ),
