@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import '../app_prefs.dart';
 import 'university_cloud_router.dart';
 
 class NotificationService {
@@ -107,22 +108,23 @@ class NotificationService {
     startOnlineNotificationListener();
   }
 
-  /// معاينة نغمة الإشعارات الموحدة (مستدعاة من شاشة الإعدادات)
   Future<void> playSelectedTonePreview(String toneId) async {
     await showInstantNotification(
       title: '🔔 تجربة نغمة الإشعارات',
       body: 'هكذا ستصلك تنبيهات المحاضرات والإشعارات العامة',
       channelId: _academicChannelId,
+      bypassMute: true,
     );
   }
 
-  /// عرض إشعار نظام فوري على الشاشة حتى والتطبيق في الخلفية
   Future<void> showInstantNotification({
     required String title,
     required String body,
     String channelId = _academicChannelId,
     Map<String, dynamic>? payload,
+    bool bypassMute = false,
   }) async {
+    if (!bypassMute && !AppPrefs.notifyAll) return;
     if (!_initialized) await initialize();
 
     final details = NotificationDetails(
@@ -135,7 +137,7 @@ class NotificationService {
         priority: Priority.high,
         playSound: true,
         sound: const RawResourceAndroidNotificationSound('sonaa_chime'),
-        enableVibration: true,
+        enableVibration: AppPrefs.vibrationEnabled,
         styleInformation: BigTextStyleInformation(body),
       ),
     );
@@ -150,7 +152,6 @@ class NotificationService {
     );
   }
 
-  /// جدولة منبهات المحاضرات في نظام أندرويد (تعمل والتطبيق مغلق وبدون إنترنت 100%)
   Future<void> syncScheduleOfflineAlarms(
       List<Map<String, dynamic>> schedules) async {
     if (!_initialized) await initialize();
@@ -161,8 +162,7 @@ class NotificationService {
       await _plugin.cancel(i);
     }
 
-    final alarmsEnabled = prefs.getBool('lecture_alarms_enabled') ?? true;
-    if (!alarmsEnabled) return;
+    if (!AppPrefs.notifyAll || !AppPrefs.notifyAcademic) return;
 
     final dayMap = {
       'الإثنين': DateTime.monday,
@@ -215,15 +215,15 @@ class NotificationService {
           '⏰ تذكير محاضرة: $subName',
           'تبدأ المحاضرة بعد 15 دقيقة${hall.isNotEmpty ? ' • القاعة: $hall' : ''}',
           scheduled,
-          const NotificationDetails(
+          NotificationDetails(
             android: AndroidNotificationDetails(
               _alarmChannelId,
               'منبهات الجدول الدراسي (تعمل بدون نت)',
               importance: Importance.max,
               priority: Priority.high,
               playSound: true,
-              sound: RawResourceAndroidNotificationSound('sonaa_chime'),
-              enableVibration: true,
+              sound: const RawResourceAndroidNotificationSound('sonaa_chime'),
+              enableVibration: AppPrefs.vibrationEnabled,
             ),
           ),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
@@ -255,9 +255,11 @@ class NotificationService {
     for (int i = 2000; i < 2010; i++) {
       await _plugin.cancel(i);
     }
-    final prefs = await SharedPreferences.getInstance();
-    final dhikrEnabled = prefs.getBool('dhikr_enabled') ?? true;
-    if (!dhikrEnabled || customDhikrList.isEmpty) return;
+    if (!AppPrefs.notifyAll ||
+        AppPrefs.dhikrIntervalMinutes <= 0 ||
+        customDhikrList.isEmpty) {
+      return;
+    }
 
     final now = tz.TZDateTime.now(tz.local);
     final hours = [9, 13, 17, 21];
@@ -295,10 +297,15 @@ class NotificationService {
 
   void startPeriodicDhikrReminder({BuildContext? context}) {
     _dhikrTimer?.cancel();
-    _dhikrTimer = Timer.periodic(const Duration(minutes: 45), (_) async {
-      final prefs = await SharedPreferences.getInstance();
-      final dhikrEnabled = prefs.getBool('dhikr_enabled') ?? true;
-      if (!dhikrEnabled || customDhikrList.isEmpty) return;
+    final mins = AppPrefs.dhikrIntervalMinutes;
+    if (!AppPrefs.notifyAll || mins <= 0) return;
+
+    _dhikrTimer = Timer.periodic(Duration(minutes: mins), (_) async {
+      if (!AppPrefs.notifyAll ||
+          AppPrefs.dhikrIntervalMinutes <= 0 ||
+          customDhikrList.isEmpty) {
+        return;
+      }
       final msg = customDhikrList[Random().nextInt(customDhikrList.length)];
       await showInstantNotification(
         title: '🌿 ذكر وتذكير',
@@ -391,10 +398,19 @@ class NotificationService {
 
         final targetSid = (r['target_student_id'] ?? '').toString().trim();
         final targetGen = (r['target_gender'] ?? 'all').toString().trim();
+        final category = (r['category'] ?? 'academic').toString().trim();
+
+        final isSecurityOtp = targetSid.isNotEmpty && category == 'security';
 
         if (targetSid.isNotEmpty) {
           if (myId.isEmpty || targetSid != myId) continue;
         } else if (targetGen != 'all' && targetGen != myGender) {
+          continue;
+        }
+
+        if (!isSecurityOtp &&
+            category == 'academic' &&
+            !AppPrefs.notifyAcademic) {
           continue;
         }
 
@@ -410,6 +426,7 @@ class NotificationService {
           title: title,
           body: body,
           payload: payload,
+          bypassMute: isSecurityOtp,
         );
       }
 
