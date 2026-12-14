@@ -108,11 +108,13 @@ class AppLockSecurityGate {
 class SamsungPatternPad extends StatefulWidget {
   final ValueChanged<String> onPatternCompleted;
   final Color? activeColor;
+  final double? size;
 
   const SamsungPatternPad({
     super.key,
     required this.onPatternCompleted,
     this.activeColor,
+    this.size,
   });
 
   @override
@@ -157,15 +159,15 @@ class _SamsungPatternPadState extends State<SamsungPatternPad> {
     final color = widget.activeColor ?? AppPrefs.pharmaPrimary;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final side = constraints.maxWidth.clamp(180.0, 260.0);
-        final size = Size(side, side);
+        final side = widget.size ?? constraints.maxWidth.clamp(180.0, 260.0);
+        final padSize = Size(side, side);
         return Center(
           child: GestureDetector(
-            onPanStart: (d) => _handleTouch(d.localPosition, size),
-            onPanUpdate: (d) => _handleTouch(d.localPosition, size),
+            onPanStart: (d) => _handleTouch(d.localPosition, padSize),
+            onPanUpdate: (d) => _handleTouch(d.localPosition, padSize),
             onPanEnd: (_) => _finishPattern(),
             child: CustomPaint(
-              size: size,
+              size: padSize,
               painter: _PatternGridPainter(
                 selectedNodes: List<int>.from(_selectedNodes),
                 dragPos: _currentDragPos,
@@ -282,30 +284,40 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
   String _lockType = 'none';
   String _lockSecret = '';
   bool _biometricEnabled = false;
+  bool _darkMode = false;
 
   @override
   void initState() {
     super.initState();
     _loggedIn = widget.isLoggedIn;
-    _checkAppLockState();
+    _loadThemeAndLockState();
   }
 
-  Future<void> _checkAppLockState() async {
-    if (!_loggedIn) return;
+  Future<void> _loadThemeAndLockState() async {
     final prefs = await SharedPreferences.getInstance();
+    final dark = prefs.getBool('dark_mode') ?? false;
     final lType = prefs.getString('app_lock_type') ?? 'none';
     final lSecret = prefs.getString('app_lock_secret') ?? '';
     final bio = prefs.getBool('app_lock_biometric') ?? false;
 
-    if (lType != 'none' && lSecret.isNotEmpty) {
-      if (mounted) {
-        setState(() {
+    if (mounted) {
+      setState(() {
+        _darkMode = dark;
+        if (_loggedIn && lType != 'none' && lSecret.isNotEmpty) {
           _lockType = lType;
           _lockSecret = lSecret;
           _biometricEnabled = bio;
           _isLocked = true;
-        });
-      }
+        }
+      });
+    }
+  }
+
+  Future<void> _refreshThemeFromPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final dark = prefs.getBool('dark_mode') ?? false;
+    if (mounted && dark != _darkMode) {
+      setState(() => _darkMode = dark);
     }
   }
 
@@ -314,10 +326,11 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
+        _refreshThemeFromPrefs();
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: 'صناع الدواء',
-          themeMode: AppPrefs.themeMode,
+          themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
           theme: ThemeData(
             useMaterial3: true,
             colorSchemeSeed: AppPrefs.pharmaPrimary,
