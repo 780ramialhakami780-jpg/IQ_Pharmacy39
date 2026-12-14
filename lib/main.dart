@@ -31,25 +31,42 @@ class AppInstallerHelper {
 
 /// بوابة التحقق الأمني المستدعاة من شاشة الإعدادات (AppLockSecurityGate.verify)
 class AppLockSecurityGate {
-  static Future<bool> verify(BuildContext context) async {
-    final prefs = await SharedPreferences.getInstance();
-    final lockType = prefs.getString('app_lock_type') ?? 'none';
-    final expectedSecret = prefs.getString('app_lock_secret') ?? '';
-    final bio = prefs.getBool('app_lock_biometric') ?? false;
+  static String get _activeSecret {
+    switch (AppPrefs.appLockType) {
+      case 'pin':
+        return AppPrefs.appPin;
+      case 'password':
+        return AppPrefs.appPassword;
+      case 'pattern':
+        return AppPrefs.appPattern;
+      default:
+        return '';
+    }
+  }
 
-    if (lockType == 'none' || expectedSecret.isEmpty) {
+  static Future<bool> verify(BuildContext context) async {
+    final lockType = AppPrefs.appLockType;
+    final expectedSecret = _activeSecret;
+    final hasBiometric =
+        AppPrefs.fingerprintEnabled || AppPrefs.faceUnlockEnabled;
+
+    if (lockType == 'none' && !hasBiometric) {
       return true;
     }
 
-    if (bio) {
+    if (hasBiometric) {
       try {
         final auth = LocalAuthentication();
         final ok = await auth.authenticate(
-          localizedReason: 'تأكيد الهوية للمتابعة',
+          localizedReason: AppPrefs.tr(
+            'تأكيد الهوية للمتابعة',
+            'Verify identity to continue',
+          ),
           options: const AuthenticationOptions(biometricOnly: true),
         );
         if (ok) return true;
       } catch (_) {}
+      if (lockType == 'none' || expectedSecret.isEmpty) return false;
     }
 
     if (!context.mounted) return false;
@@ -57,25 +74,25 @@ class AppLockSecurityGate {
     final res = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text('تأكيد رمز قفل التطبيق'),
+          title: Text(AppPrefs.tr('تأكيد رمز قفل التطبيق', 'Confirm App Lock')),
           content: TextField(
             controller: ctrl,
             obscureText: true,
             keyboardType: lockType == 'password'
                 ? TextInputType.text
                 : TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'أدخل رمز القفل الحالي',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: AppPrefs.tr('أدخل رمز القفل الحالي', 'Enter current lock code'),
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
+              child: Text(AppPrefs.tr('إلغاء', 'Cancel')),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -87,14 +104,14 @@ class AppLockSecurityGate {
                   Navigator.pop(ctx, true);
                 } else {
                   ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(
-                      content: Text('❌ رمز القفل غير صحيح'),
+                    SnackBar(
+                      content: Text(AppPrefs.tr('❌ رمز القفل غير صحيح', '❌ Incorrect lock code')),
                       backgroundColor: Colors.redAccent,
                     ),
                   );
                 }
               },
-              child: const Text('تأكيد'),
+              child: Text(AppPrefs.tr('تأكيد', 'Confirm')),
             ),
           ],
         ),
@@ -105,6 +122,7 @@ class AppLockSecurityGate {
 }
 
 /// لوحة نقش النمط التفاعلية 3×3 المستدعاة في شاشة الإعدادات (SamsungPatternPad)
+/// تُرجع النمط بصيغة '1-2-5-8' كما تتوقعها شاشة الإعدادات (code.split('-').length >= 4)
 class SamsungPatternPad extends StatefulWidget {
   final ValueChanged<String> onPatternCompleted;
   final Color? activeColor;
@@ -135,7 +153,9 @@ class _SamsungPatternPadState extends State<SamsungPatternPad> {
       if ((localPos - center).distance <= cellW * 0.34) {
         final nodeNum = i + 1;
         if (!_selectedNodes.contains(nodeNum)) {
-          HapticFeedback.selectionClick();
+          if (AppPrefs.vibrationEnabled) {
+            HapticFeedback.selectionClick();
+          }
           _selectedNodes.add(nodeNum);
         }
       }
@@ -145,7 +165,7 @@ class _SamsungPatternPadState extends State<SamsungPatternPad> {
 
   void _finishPattern() {
     if (_selectedNodes.isNotEmpty) {
-      final code = _selectedNodes.join('');
+      final code = _selectedNodes.join('-');
       widget.onPatternCompleted(code);
     }
     setState(() {
@@ -281,44 +301,12 @@ class SonaaAlDawaApp extends StatefulWidget {
 class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
   late bool _loggedIn;
   bool _isLocked = false;
-  String _lockType = 'none';
-  String _lockSecret = '';
-  bool _biometricEnabled = false;
-  bool _darkMode = false;
 
   @override
   void initState() {
     super.initState();
     _loggedIn = widget.isLoggedIn;
-    _loadThemeAndLockState();
-  }
-
-  Future<void> _loadThemeAndLockState() async {
-    final prefs = await SharedPreferences.getInstance();
-    final dark = prefs.getBool('dark_mode') ?? false;
-    final lType = prefs.getString('app_lock_type') ?? 'none';
-    final lSecret = prefs.getString('app_lock_secret') ?? '';
-    final bio = prefs.getBool('app_lock_biometric') ?? false;
-
-    if (mounted) {
-      setState(() {
-        _darkMode = dark;
-        if (_loggedIn && lType != 'none' && lSecret.isNotEmpty) {
-          _lockType = lType;
-          _lockSecret = lSecret;
-          _biometricEnabled = bio;
-          _isLocked = true;
-        }
-      });
-    }
-  }
-
-  Future<void> _refreshThemeFromPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final dark = prefs.getBool('dark_mode') ?? false;
-    if (mounted && dark != _darkMode) {
-      setState(() => _darkMode = dark);
-    }
+    _isLocked = _loggedIn && AppPrefs.hasAnySecurityLock;
   }
 
   @override
@@ -326,23 +314,31 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
-        _refreshThemeFromPrefs();
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: 'صناع الدواء',
-          themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
+          themeMode: AppPrefs.isDark ? ThemeMode.dark : ThemeMode.light,
+          locale: AppPrefs.localeNotifier.value,
           theme: ThemeData(
             useMaterial3: true,
             colorSchemeSeed: AppPrefs.pharmaPrimary,
             brightness: Brightness.light,
-            fontFamily: AppPrefs.fontFamily,
+            fontFamily: AppPrefs.resolvedFontFamily,
           ),
           darkTheme: ThemeData(
             useMaterial3: true,
             colorSchemeSeed: AppPrefs.pharmaPrimary,
             brightness: Brightness.dark,
-            fontFamily: AppPrefs.fontFamily,
+            fontFamily: AppPrefs.resolvedFontFamily,
           ),
+          builder: (context, child) {
+            return MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(AppPrefs.fontScale),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: !_loggedIn
               ? OnboardingRegistrationScreen(
                   onCompleted: () {
@@ -354,9 +350,6 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
                 )
               : (_isLocked
                   ? AppLockGateScreen(
-                      lockType: _lockType,
-                      expectedSecret: _lockSecret,
-                      biometricEnabled: _biometricEnabled,
                       onUnlocked: () => setState(() => _isLocked = false),
                     )
                   : _MainAppNavigatorHost()),
@@ -408,16 +401,10 @@ class _MainAppNavigatorHost extends StatelessWidget {
 }
 
 class AppLockGateScreen extends StatefulWidget {
-  final String lockType;
-  final String expectedSecret;
-  final bool biometricEnabled;
   final VoidCallback onUnlocked;
 
   const AppLockGateScreen({
     super.key,
-    required this.lockType,
-    required this.expectedSecret,
-    required this.biometricEnabled,
     required this.onUnlocked,
   });
 
@@ -429,10 +416,26 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
   final TextEditingController _pinCtrl = TextEditingController();
   bool _error = false;
 
+  bool get _hasBiometric =>
+      AppPrefs.fingerprintEnabled || AppPrefs.faceUnlockEnabled;
+
+  String get _expectedSecret {
+    switch (AppPrefs.appLockType) {
+      case 'pin':
+        return AppPrefs.appPin;
+      case 'password':
+        return AppPrefs.appPassword;
+      case 'pattern':
+        return AppPrefs.appPattern;
+      default:
+        return '';
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.biometricEnabled) {
+    if (_hasBiometric) {
       Future.delayed(const Duration(milliseconds: 350), _tryBiometricUnlock);
     }
   }
@@ -447,7 +450,10 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
     try {
       final auth = LocalAuthentication();
       final didAuth = await auth.authenticate(
-        localizedReason: 'افتح قفل التطبيق باستخدام البصمة أو الوجه',
+        localizedReason: AppPrefs.tr(
+          'افتح قفل التطبيق باستخدام البصمة أو الوجه',
+          'Unlock app using fingerprint or face',
+        ),
         options: const AuthenticationOptions(biometricOnly: true),
       );
       if (didAuth && mounted) {
@@ -456,21 +462,25 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
     } catch (_) {}
   }
 
-  void _verifyPin() {
-    if (_pinCtrl.text.trim() == widget.expectedSecret) {
+  void _verifySecret([String? overrideValue]) {
+    final entered = (overrideValue ?? _pinCtrl.text).trim();
+    if (entered.isNotEmpty && entered == _expectedSecret) {
       widget.onUnlocked();
     } else {
       setState(() => _error = true);
-      HapticFeedback.heavyImpact();
+      if (AppPrefs.vibrationEnabled) {
+        HapticFeedback.heavyImpact();
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     const primary = AppPrefs.pharmaPrimary;
+    final lockType = AppPrefs.appLockType;
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
         backgroundColor: const Color(0xFFF3F7F6),
         body: SafeArea(
@@ -504,67 +514,90 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
                           color: primary, size: 38),
                     ),
                     const SizedBox(height: 18),
-                    const Text(
-                      'التطبيق مقفل',
-                      style: TextStyle(
+                    Text(
+                      AppPrefs.tr('التطبيق مقفل', 'App Locked'),
+                      style: const TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w900,
                           color: Colors.black87),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'أدخل رمز المرور (PIN) أو استخدم البصمة',
-                      style: TextStyle(fontSize: 13, color: Colors.grey),
+                    Text(
+                      lockType == 'pattern'
+                          ? AppPrefs.tr('ارسم النمط أو استخدم البصمة',
+                              'Draw pattern or use biometrics')
+                          : AppPrefs.tr(
+                              'أدخل رمز المرور (PIN) أو استخدم البصمة',
+                              'Enter PIN/Password or use biometrics'),
+                      style: const TextStyle(fontSize: 13, color: Colors.grey),
                     ),
                     const SizedBox(height: 24),
-                    TextField(
-                      controller: _pinCtrl,
-                      obscureText: true,
-                      textAlign: TextAlign.center,
-                      keyboardType: widget.lockType == 'password'
-                          ? TextInputType.text
-                          : TextInputType.number,
-                      onChanged: (_) {
-                        if (_error) setState(() => _error = false);
-                      },
-                      onSubmitted: (_) => _verifyPin(),
-                      style: const TextStyle(
-                          fontSize: 22,
-                          letterSpacing: 6,
-                          fontWeight: FontWeight.bold),
-                      decoration: InputDecoration(
-                        hintText: '••••',
-                        filled: true,
-                        fillColor: const Color(0xFFDDE5E3),
-                        errorText:
-                            _error ? 'رمز المرور غير صحيح، حاول مجدداً' : null,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
-                        ),
+                    if (lockType == 'pattern') ...[
+                      SamsungPatternPad(
+                        size: 230,
+                        onPatternCompleted: (code) => _verifySecret(code),
                       ),
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: primary,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(26),
+                      if (_error) ...[
+                        const SizedBox(height: 8),
+                        const Text(
+                          'النمط غير صحيح، حاول مجدداً',
+                          style: TextStyle(
+                              color: Colors.redAccent,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5),
+                        ),
+                      ],
+                    ] else if (lockType == 'pin' || lockType == 'password') ...[
+                      TextField(
+                        controller: _pinCtrl,
+                        obscureText: true,
+                        textAlign: TextAlign.center,
+                        keyboardType: lockType == 'password'
+                            ? TextInputType.text
+                            : TextInputType.number,
+                        onChanged: (_) {
+                          if (_error) setState(() => _error = false);
+                        },
+                        onSubmitted: (_) => _verifySecret(),
+                        style: const TextStyle(
+                            fontSize: 22,
+                            letterSpacing: 6,
+                            fontWeight: FontWeight.bold),
+                        decoration: InputDecoration(
+                          hintText: '••••',
+                          filled: true,
+                          fillColor: const Color(0xFFDDE5E3),
+                          errorText: _error
+                              ? 'رمز المرور غير صحيح، حاول مجدداً'
+                              : null,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: BorderSide.none,
                           ),
                         ),
-                        onPressed: _verifyPin,
-                        child: const Text(
-                          'فتح القفل',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: primary,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(26),
+                            ),
+                          ),
+                          onPressed: _verifySecret,
+                          child: Text(
+                            AppPrefs.tr('فتح القفل', 'Unlock'),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
                         ),
                       ),
-                    ),
-                    if (widget.biometricEnabled) ...[
+                    ],
+                    if (_hasBiometric) ...[
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
@@ -578,9 +611,9 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
                           ),
                           icon: const Icon(Icons.fingerprint_rounded,
                               color: primary),
-                          label: const Text(
-                            'فتح بالبصمة',
-                            style: TextStyle(
+                          label: Text(
+                            AppPrefs.tr('فتح بالبصمة', 'Unlock with Biometrics'),
+                            style: const TextStyle(
                                 color: primary,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15),
@@ -601,9 +634,9 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
                           ),
                         );
                       },
-                      child: const Text(
-                        'نسيت رمز المرور؟',
-                        style: TextStyle(
+                      child: Text(
+                        AppPrefs.tr('نسيت رمز المرور؟', 'Forgot Passcode?'),
+                        style: const TextStyle(
                             color: primary,
                             fontWeight: FontWeight.bold,
                             fontSize: 13.5),
@@ -754,10 +787,14 @@ class _ForgotLockPasswordOnlineScreenState
       return;
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('app_lock_type', _newLockType);
-    await prefs.setString(
-        'app_lock_secret', _newLockType == 'none' ? '' : newSec);
+    await AppPrefs.setAppLockConfig(
+      lockType: _newLockType,
+      pin: _newLockType == 'pin' ? newSec : '',
+      password: _newLockType == 'password' ? newSec : '',
+      pattern: _newLockType == 'pattern' ? newSec : '',
+      fingerprint: _newLockType == 'none' ? false : null,
+      faceUnlock: _newLockType == 'none' ? false : null,
+    );
 
     if (mounted) {
       Navigator.pop(context);
@@ -957,7 +994,18 @@ class _ForgotLockPasswordOnlineScreenState
                   if (v != null) setState(() => _newLockType = v);
                 },
               ),
-              if (_newLockType != 'none') ...[
+              if (_newLockType == 'pattern') ...[
+                const SizedBox(height: 14),
+                SamsungPatternPad(
+                  size: 220,
+                  onPatternCompleted: (code) {
+                    setState(() => _newSecretCtrl.text = code);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('✅ تم التقاط النمط الجديد')),
+                    );
+                  },
+                ),
+              ] else if (_newLockType != 'none') ...[
                 const SizedBox(height: 14),
                 TextField(
                   controller: _newSecretCtrl,
