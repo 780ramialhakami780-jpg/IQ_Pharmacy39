@@ -29,6 +29,211 @@ class AppInstallerHelper {
   }
 }
 
+/// بوابة التحقق الأمني المستدعاة من شاشة الإعدادات (AppLockSecurityGate.verify)
+class AppLockSecurityGate {
+  static Future<bool> verify(BuildContext context) async {
+    final prefs = await SharedPreferences.getInstance();
+    final lockType = prefs.getString('app_lock_type') ?? 'none';
+    final expectedSecret = prefs.getString('app_lock_secret') ?? '';
+    final bio = prefs.getBool('app_lock_biometric') ?? false;
+
+    if (lockType == 'none' || expectedSecret.isEmpty) {
+      return true;
+    }
+
+    if (bio) {
+      try {
+        final auth = LocalAuthentication();
+        final ok = await auth.authenticate(
+          localizedReason: 'تأكيد الهوية للمتابعة',
+          options: const AuthenticationOptions(biometricOnly: true),
+        );
+        if (ok) return true;
+      } catch (_) {}
+    }
+
+    if (!context.mounted) return false;
+    final ctrl = TextEditingController();
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('تأكيد رمز قفل التطبيق'),
+          content: TextField(
+            controller: ctrl,
+            obscureText: true,
+            keyboardType: lockType == 'password'
+                ? TextInputType.text
+                : TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'أدخل رمز القفل الحالي',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppPrefs.pharmaPrimary,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (ctrl.text.trim() == expectedSecret) {
+                  Navigator.pop(ctx, true);
+                } else {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('❌ رمز القفل غير صحيح'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+              },
+              child: const Text('تأكيد'),
+            ),
+          ],
+        ),
+      ),
+    );
+    return res == true;
+  }
+}
+
+/// لوحة نقش النمط التفاعلية 3×3 المستدعاة في شاشة الإعدادات (SamsungPatternPad)
+class SamsungPatternPad extends StatefulWidget {
+  final ValueChanged<String> onPatternCompleted;
+  final Color? activeColor;
+
+  const SamsungPatternPad({
+    super.key,
+    required this.onPatternCompleted,
+    this.activeColor,
+  });
+
+  @override
+  State<SamsungPatternPad> createState() => _SamsungPatternPadState();
+}
+
+class _SamsungPatternPadState extends State<SamsungPatternPad> {
+  final List<int> _selectedNodes = [];
+  Offset? _currentDragPos;
+
+  void _handleTouch(Offset localPos, Size size) {
+    final cellW = size.width / 3;
+    final cellH = size.height / 3;
+    for (int i = 0; i < 9; i++) {
+      final row = i ~/ 3;
+      final col = i % 3;
+      final center = Offset((col + 0.5) * cellW, (row + 0.5) * cellH);
+      if ((localPos - center).distance <= cellW * 0.34) {
+        final nodeNum = i + 1;
+        if (!_selectedNodes.contains(nodeNum)) {
+          HapticFeedback.selectionClick();
+          _selectedNodes.add(nodeNum);
+        }
+      }
+    }
+    setState(() => _currentDragPos = localPos);
+  }
+
+  void _finishPattern() {
+    if (_selectedNodes.isNotEmpty) {
+      final code = _selectedNodes.join('');
+      widget.onPatternCompleted(code);
+    }
+    setState(() {
+      _selectedNodes.clear();
+      _currentDragPos = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.activeColor ?? AppPrefs.pharmaPrimary;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = constraints.maxWidth.clamp(180.0, 260.0);
+        final size = Size(side, side);
+        return Center(
+          child: GestureDetector(
+            onPanStart: (d) => _handleTouch(d.localPosition, size),
+            onPanUpdate: (d) => _handleTouch(d.localPosition, size),
+            onPanEnd: (_) => _finishPattern(),
+            child: CustomPaint(
+              size: size,
+              painter: _PatternGridPainter(
+                selectedNodes: List<int>.from(_selectedNodes),
+                dragPos: _currentDragPos,
+                color: color,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PatternGridPainter extends CustomPainter {
+  final List<int> selectedNodes;
+  final Offset? dragPos;
+  final Color color;
+
+  _PatternGridPainter({
+    required this.selectedNodes,
+    required this.dragPos,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cellW = size.width / 3;
+    final cellH = size.height / 3;
+
+    Offset nodeCenter(int node1Based) {
+      final idx = node1Based - 1;
+      return Offset(((idx % 3) + 0.5) * cellW, ((idx ~/ 3) + 0.5) * cellH);
+    }
+
+    final linePaint = Paint()
+      ..color = color.withOpacity(0.75)
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round;
+
+    for (int i = 0; i < selectedNodes.length - 1; i++) {
+      canvas.drawLine(
+        nodeCenter(selectedNodes[i]),
+        nodeCenter(selectedNodes[i + 1]),
+        linePaint,
+      );
+    }
+    if (selectedNodes.isNotEmpty && dragPos != null) {
+      canvas.drawLine(nodeCenter(selectedNodes.last), dragPos!, linePaint);
+    }
+
+    for (int i = 1; i <= 9; i++) {
+      final c = nodeCenter(i);
+      final active = selectedNodes.contains(i);
+      if (active) {
+        canvas.drawCircle(c, 18, Paint()..color = color.withOpacity(0.2));
+      }
+      canvas.drawCircle(
+        c,
+        active ? 8 : 6,
+        Paint()..color = active ? color : Colors.grey.shade400,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PatternGridPainter oldDelegate) => true;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -112,18 +317,18 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: 'صناع الدواء',
-          themeMode: AppPrefs.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+          themeMode: AppPrefs.themeMode,
           theme: ThemeData(
             useMaterial3: true,
             colorSchemeSeed: AppPrefs.pharmaPrimary,
             brightness: Brightness.light,
-            fontFamily: AppPrefs.activeFontFamily,
+            fontFamily: AppPrefs.fontFamily,
           ),
           darkTheme: ThemeData(
             useMaterial3: true,
             colorSchemeSeed: AppPrefs.pharmaPrimary,
             brightness: Brightness.dark,
-            fontFamily: AppPrefs.activeFontFamily,
+            fontFamily: AppPrefs.fontFamily,
           ),
           home: !_loggedIn
               ? OnboardingRegistrationScreen(
