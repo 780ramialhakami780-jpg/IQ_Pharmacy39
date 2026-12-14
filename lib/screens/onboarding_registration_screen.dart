@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +5,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../app_prefs.dart';
+import '../main.dart';
 import '../services/university_cloud_router.dart';
 
 class OnboardingRegistrationScreen extends StatefulWidget {
@@ -24,9 +24,6 @@ class _OnboardingRegistrationScreenState
   final PageController _pageCtrl = PageController();
   bool _acceptedTerms = false;
   bool _verifying = false;
-
-  String _langCode = 'ar';
-  bool _darkMode = false;
 
   final _nameCtrl = TextEditingController();
   final _idCtrl = TextEditingController();
@@ -52,37 +49,6 @@ class _OnboardingRegistrationScreenState
   bool _enableFingerprint = false;
 
   @override
-  void initState() {
-    super.initState();
-    _loadInitialPrefs();
-  }
-
-  Future<void> _loadInitialPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _langCode = prefs.getString('language_code') ?? 'ar';
-      _darkMode = prefs.getBool('dark_mode') ?? false;
-    });
-  }
-
-  Future<void> _updateLanguage(String code) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('language_code', code);
-    await AppPrefs.load();
-    AppPrefs.settingsNotifier.value++;
-    if (mounted) setState(() => _langCode = code);
-  }
-
-  Future<void> _updateDarkMode(bool dark) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('dark_mode', dark);
-    await AppPrefs.load();
-    AppPrefs.settingsNotifier.value++;
-    if (mounted) setState(() => _darkMode = dark);
-  }
-
-  @override
   void dispose() {
     _pageCtrl.dispose();
     _nameCtrl.dispose();
@@ -104,7 +70,7 @@ class _OnboardingRegistrationScreenState
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 22, 22, 26),
           child: Column(
@@ -396,7 +362,7 @@ class _OnboardingRegistrationScreenState
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 22, 22, 26),
           child: Column(
@@ -489,17 +455,53 @@ class _OnboardingRegistrationScreenState
       return;
     }
 
+    if (method == 'pattern') {
+      final patternStr = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => Directionality(
+          textDirection: AppPrefs.textDirection,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'ارسم نمطاً لفتح التطبيق (4 نقاط على الأقل)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 16),
+                SamsungPatternPad(
+                  size: 240,
+                  onPatternCompleted: (code) {
+                    if (code.split('-').length >= 4) {
+                      Navigator.pop(ctx, code);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (patternStr != null && patternStr.isNotEmpty) {
+        setState(() {
+          _lockType = 'pattern';
+          _lockSecret = patternStr;
+        });
+      }
+      return;
+    }
+
     final secretCtrl = TextEditingController();
     final title = method == 'pin'
         ? 'تعيين رمز PIN رقمي (4-6 أرقام)'
-        : (method == 'password'
-            ? 'تعيين كلمة مرور للتطبيق'
-            : 'تعيين نقش نمط رقمي (Pattern)');
+        : 'تعيين كلمة مرور للتطبيق';
 
     final res = await showDialog<String>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
@@ -507,14 +509,11 @@ class _OnboardingRegistrationScreenState
           content: TextField(
             controller: secretCtrl,
             obscureText: true,
-            keyboardType: method == 'pin' || method == 'pattern'
-                ? TextInputType.number
-                : TextInputType.text,
-            decoration: InputDecoration(
-              labelText: method == 'pattern'
-                  ? 'أدخل تسلسل أرقام النمط (مثلاً 14789)'
-                  : 'أدخل الرمز الجديد',
-              border: const OutlineInputBorder(),
+            keyboardType:
+                method == 'pin' ? TextInputType.number : TextInputType.text,
+            decoration: const InputDecoration(
+              labelText: 'أدخل الرمز الجديد',
+              border: OutlineInputBorder(),
             ),
           ),
           actions: [
@@ -588,11 +587,15 @@ class _OnboardingRegistrationScreenState
     await prefs.setBool('is_vip_admin', _retrievedIsVipAdmin);
     await prefs.setString('user_role', _retrievedRole);
 
-    await prefs.setString('app_lock_type', _lockType);
-    await prefs.setString('app_lock_secret', _lockSecret);
-    await prefs.setBool('app_lock_biometric', _enableFace || _enableFingerprint);
-    await prefs.setBool('app_lock_face', _enableFace);
-    await prefs.setBool('app_lock_fingerprint', _enableFingerprint);
+    // حفظ إعدادات القفل والبصمة عبر AppPrefs مباشرة لتتطابق مع شاشة الإعدادات
+    await AppPrefs.setAppLockConfig(
+      lockType: _lockType,
+      pin: _lockType == 'pin' ? _lockSecret : '',
+      password: _lockType == 'password' ? _lockSecret : '',
+      pattern: _lockType == 'pattern' ? _lockSecret : '',
+      fingerprint: _enableFingerprint,
+      faceUnlock: _enableFace,
+    );
 
     await AppPrefs.updateCloudAssets(
       activeLevel: '$_retrievedDepName — المستوى $_retrievedLevel',
@@ -609,14 +612,19 @@ class _OnboardingRegistrationScreenState
     const primary = AppPrefs.pharmaPrimary;
     const bg = Color(0xFFF3F7F6);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: bg,
-        body: SafeArea(
-          child: _buildCurrentStep(primary),
-        ),
-      ),
+    return ValueListenableBuilder<int>(
+      valueListenable: AppPrefs.settingsNotifier,
+      builder: (context, _, __) {
+        return Directionality(
+          textDirection: AppPrefs.textDirection,
+          child: Scaffold(
+            backgroundColor: bg,
+            body: SafeArea(
+              child: _buildCurrentStep(primary),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -673,11 +681,11 @@ class _OnboardingRegistrationScreenState
                 ),
               ),
               onPressed: () {
-                _updateLanguage(_langCode == 'ar' ? 'en' : 'ar');
+                AppPrefs.setLang(AppPrefs.isEnglish ? 'ar' : 'en');
               },
               icon: Icon(Icons.language_rounded, color: primary, size: 18),
               label: Text(
-                _langCode == 'ar' ? 'English' : 'العربية',
+                AppPrefs.isEnglish ? 'العربية' : 'English',
                 style: const TextStyle(
                     color: Colors.black87, fontWeight: FontWeight.bold),
               ),
@@ -1300,9 +1308,10 @@ class _OnboardingRegistrationScreenState
                 secondary: const Icon(Icons.dark_mode_rounded),
                 title: const Text('الوضع الداكن (Dark Mode)',
                     style: TextStyle(fontWeight: FontWeight.bold)),
-                value: _darkMode,
+                value: AppPrefs.isDark,
                 activeColor: primary,
-                onChanged: (v) => _updateDarkMode(v),
+                onChanged: (v) =>
+                    AppPrefs.setThemePreset(v ? 'dark' : 'light'),
               ),
               const Divider(height: 1),
               ListTile(
@@ -1310,14 +1319,14 @@ class _OnboardingRegistrationScreenState
                 title: const Text('لغة التطبيق',
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 trailing: DropdownButton<String>(
-                  value: _langCode,
+                  value: AppPrefs.langCode,
                   underline: const SizedBox.shrink(),
                   items: const [
                     DropdownMenuItem(value: 'ar', child: Text('العربية')),
                     DropdownMenuItem(value: 'en', child: Text('English')),
                   ],
                   onChanged: (v) {
-                    if (v != null) _updateLanguage(v);
+                    if (v != null) AppPrefs.setLang(v);
                   },
                 ),
               ),
