@@ -259,10 +259,8 @@ class _PatternGridPainter extends CustomPainter {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await UniversityCloudRouter.initialize();
+  // تحميل التفضيلات المحلية السريعة فقط قبل رسم الواجهة
   await AppPrefs.load();
-  await AppSoundEffects.init();
-  await NotificationService.instance.initialize();
 
   final prefs = await SharedPreferences.getInstance();
   final bool isLoggedIn = prefs.getBool('is_logged_in') ?? false;
@@ -270,6 +268,7 @@ Future<void> main() async {
   final String studentName = prefs.getString('student_name') ?? 'مستخدم';
   final String studentGender = prefs.getString('student_gender') ?? 'male';
 
+  // تشغيل الواجهة فوراً دون انتظار الشبكة أو أذونات النظام
   runApp(
     SonaaAlDawaApp(
       isLoggedIn: isLoggedIn,
@@ -278,6 +277,22 @@ Future<void> main() async {
       studentGender: studentGender,
     ),
   );
+
+  // تشغيل تهيئة السحابة والصوت والإشعارات في الخلفية بعد فتح الشاشة
+  Future.microtask(() async {
+    try {
+      await UniversityCloudRouter.initialize()
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {}
+    try {
+      await AppSoundEffects.init();
+    } catch (_) {}
+    try {
+      await NotificationService.instance
+          .initialize()
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {}
+  });
 }
 
 class SonaaAlDawaApp extends StatefulWidget {
