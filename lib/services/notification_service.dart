@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
-import '../app_prefs.dart';
 import 'university_cloud_router.dart';
 
 class NotificationService {
@@ -103,12 +102,18 @@ class NotificationService {
 
     _initialized = true;
 
-    // إعادة جدولة المنبهات الأوفلاين المحفوظة فوراً عند الإقلاع
     await restoreOfflineSchedulesFromCache();
     await scheduleBackgroundDhikrAlarms();
-
-    // بدء مستمع الإشعارات العامة الأونلاين عند توفر الإنترنت
     startOnlineNotificationListener();
+  }
+
+  /// معاينة نغمة الإشعارات الموحدة (مستدعاة من شاشة الإعدادات)
+  Future<void> playSelectedTonePreview(String toneId) async {
+    await showInstantNotification(
+      title: '🔔 تجربة نغمة الإشعارات',
+      body: 'هكذا ستصلك تنبيهات المحاضرات والإشعارات العامة',
+      channelId: _academicChannelId,
+    );
   }
 
   /// عرض إشعار نظام فوري على الشاشة حتى والتطبيق في الخلفية
@@ -145,19 +150,19 @@ class NotificationService {
     );
   }
 
-  /// 1. جدولة منبهات المحاضرات في نظام أندرويد (تعمل والتطبيق مغلق وبدون إنترنت 100%)
+  /// جدولة منبهات المحاضرات في نظام أندرويد (تعمل والتطبيق مغلق وبدون إنترنت 100%)
   Future<void> syncScheduleOfflineAlarms(
       List<Map<String, dynamic>> schedules) async {
     if (!_initialized) await initialize();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('offline_saved_schedules_alarms', jsonEncode(schedules));
 
-    // إلغاء المنبهات السابقة للجدول (المعرفات 1000..1999)
     for (int i = 1000; i < 1200; i++) {
       await _plugin.cancel(i);
     }
 
-    if (!AppPrefs.lectureAlarmsEnabled) return;
+    final alarmsEnabled = prefs.getBool('lecture_alarms_enabled') ?? true;
+    if (!alarmsEnabled) return;
 
     final dayMap = {
       'الإثنين': DateTime.monday,
@@ -187,7 +192,6 @@ class NotificationService {
         minute = int.tryParse(match.group(2) ?? '0') ?? 0;
       }
 
-      // التنبيه قبل المحاضرة بـ 15 دقيقة
       int daysUntil = (targetWeekday - now.weekday + 7) % 7;
       var scheduled = tz.TZDateTime(
         tz.local,
@@ -246,13 +250,14 @@ class NotificationService {
     } catch (_) {}
   }
 
-  /// 2. جدولة أذكار دورية في نظام أندرويد تعمل حتى والتطبيق مغلق تماماً
   Future<void> scheduleBackgroundDhikrAlarms() async {
     if (!_initialized) await initialize();
     for (int i = 2000; i < 2010; i++) {
       await _plugin.cancel(i);
     }
-    if (!AppPrefs.dhikrEnabled || customDhikrList.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final dhikrEnabled = prefs.getBool('dhikr_enabled') ?? true;
+    if (!dhikrEnabled || customDhikrList.isEmpty) return;
 
     final now = tz.TZDateTime.now(tz.local);
     final hours = [9, 13, 17, 21];
@@ -290,9 +295,10 @@ class NotificationService {
 
   void startPeriodicDhikrReminder({BuildContext? context}) {
     _dhikrTimer?.cancel();
-    if (!AppPrefs.dhikrEnabled) return;
     _dhikrTimer = Timer.periodic(const Duration(minutes: 45), (_) async {
-      if (!AppPrefs.dhikrEnabled || customDhikrList.isEmpty) return;
+      final prefs = await SharedPreferences.getInstance();
+      final dhikrEnabled = prefs.getBool('dhikr_enabled') ?? true;
+      if (!dhikrEnabled || customDhikrList.isEmpty) return;
       final msg = customDhikrList[Random().nextInt(customDhikrList.length)];
       await showInstantNotification(
         title: '🌿 ذكر وتذكير',
@@ -318,7 +324,6 @@ class NotificationService {
     );
   }
 
-  /// 3. إرسال إشعار عام أونلاين (أو إرسال كود OTP لطالب محدد)
   static Future<void> sendPushNotification({
     required String title,
     required String body,
@@ -341,7 +346,6 @@ class NotificationService {
     } catch (_) {}
   }
 
-  /// 4. استقبال الإشعارات العامة الفورية وأكواد الاستعادة فور توفر الإنترنت
   void startOnlineNotificationListener() {
     _onlineSyncTimer?.cancel();
     _checkNewOnlineNotifications();
@@ -388,7 +392,6 @@ class NotificationService {
         final targetSid = (r['target_student_id'] ?? '').toString().trim();
         final targetGen = (r['target_gender'] ?? 'all').toString().trim();
 
-        // إذا كان الإشعار مخصصاً لطالب بعينه (مثل كود OTP) يجب أن يطابق رقم قيده
         if (targetSid.isNotEmpty) {
           if (myId.isEmpty || targetSid != myId) continue;
         } else if (targetGen != 'all' && targetGen != myGender) {
