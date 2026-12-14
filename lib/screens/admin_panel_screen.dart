@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_prefs.dart';
 import '../attendance_radar.dart';
 import '../services/notification_service.dart';
@@ -29,7 +29,7 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
   String _departmentName = 'صيدلة سريرية';
   int _levelNumber = 1;
 
-  String? _unlockedPanelType; // null | 'male' | 'female' | 'vip'
+  String? _unlockedPanelType;
   String _pinMale = '3939';
   String _pinFemale = '3999';
   String _pinVip = '3900';
@@ -319,6 +319,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
   List<Map<String, dynamic>> _calendarEvents = [];
   List<Map<String, dynamic>> _directoryItems = [];
   Map<String, dynamic> _localOfflineSessions = {};
+  List<Map<String, dynamic>> _savedExcelReports = [];
 
   final _pollTitleCtrl = TextEditingController();
   final _pollOptionsCtrl = TextEditingController();
@@ -365,7 +366,6 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
   final _schHallCtrl = TextEditingController();
   final _schDocCtrl = TextEditingController();
 
-  // VIP controls
   final _latestVerCtrl = TextEditingController();
   final _minVerCtrl = TextEditingController();
   final _pracDurCtrl = TextEditingController(text: '15');
@@ -440,6 +440,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
   Future<void> _loadAdminData() async {
     setState(() => _loading = true);
     final client = UniversityCloudRouter.activeClient;
+    final prefs = await SharedPreferences.getInstance();
 
     try {
       try {
@@ -447,6 +448,15 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
         _localOfflineSessions = Map<String, dynamic>.from(rawSessions);
       } catch (_) {
         _localOfflineSessions = {};
+      }
+
+      try {
+        final rawReports = prefs.getString('saved_attendance_excel_reports') ?? '[]';
+        _savedExcelReports = (jsonDecode(rawReports) as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      } catch (_) {
+        _savedExcelReports = [];
       }
 
       try {
@@ -731,13 +741,13 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     final group3 = <Widget>[
       if (_matchesAdminSearch(
         'الجدول وكشف الحضور',
-        'رادار التحضير السريع، ترتيب مجموعات العملي A-D، الجدول، ودمج كشوف المشرفين',
+        'رادار التحضير السريع، كشوف Excel المعتمدة، ترتيب مجموعات العملي A-D، ودمج كشوف المشرفين',
       ))
         _samsungNavTile(
           icon: Icons.radar_rounded,
           iconBg: const Color(0xFF2E7D32),
           title: 'الجدول وكشف الحضور',
-          subtitle: 'رادار التحضير الأوفلاين، ترتيب مجموعات العملي، وتوحيد كشوف الحضور',
+          subtitle: 'رادار التحضير، كشوف Excel المعتمدة (${_savedExcelReports.length})، وتوحيد كشوف المشرفين',
           onTap: () => _openAdminSubPage(
             'الجدول وكشف الحضور',
             _buildScheduleAndAttendanceTab,
@@ -1422,7 +1432,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'يعمل محلياً 100% بدون إنترنت • يسجل المشرف كحاضر تلقائياً • يدعم توحيد كشوف المشرفين ومشاركتها لـ Excel.',
+                'يعمل محلياً 100% بدون إنترنت • يسجل المشرف كحاضر تلقائياً • يدعم توحيد كشوف المشرفين وتصدير كشوف Excel المعتمدة.',
                 style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
               const SizedBox(height: 14),
@@ -1434,16 +1444,6 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: const Text('فتح رادار التحضير الآن', style: TextStyle(fontWeight: FontWeight.bold)),
                   onPressed: () async {
-                    final todayId = 'SESSION_${targetSection}_${DateTime.now().year}_${DateTime.now().month}_${DateTime.now().day}';
-                    await OfflineAttendanceService.instance.startSupervisorSession(
-                      sessionId: todayId,
-                      subjectName: 'جلسة تحضير القاعة',
-                      lectureType: 'نظري',
-                      supervisorId: widget.adminId,
-                      supervisorName: widget.adminName,
-                      gender: targetSection,
-                    );
-                    if (!mounted) return;
                     await Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -1453,12 +1453,85 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                         ),
                       ),
                     );
-                    _loadAdminData();
+                    await _loadAdminData();
                   },
                 ),
               ),
             ],
           ),
+        ),
+
+        const SizedBox(height: 14),
+        // قسم كشوف الحضور المعتمدة والمحفوظة بصيغة Excel
+        _sectionCard(
+          title: '📊 كشوف الحضور المعتمدة المحفوظة (Excel)',
+          children: [
+            if (_savedExcelReports.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  'لا توجد كشوف Excel محفوظة بعد. عند الضغط على «إنهاء واعتماد» ثم «تصدير كشف Excel» في شاشة الرادار سيُحفظ الكشف هنا تلقائياً لمشاركته في أي وقت.',
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                ),
+              )
+            else
+              ..._savedExcelReports.map((rep) {
+                final title = (rep['title'] ?? 'كشف حضور').toString();
+                final pCount = rep['present_count'] ?? 0;
+                final eCount = rep['excused_count'] ?? 0;
+                final aCount = rep['absent_count'] ?? 0;
+                final filePath = (rep['file_path'] ?? '').toString();
+                final dateStr = (rep['created_at'] ?? '').toString().split('T').first;
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: AppPrefs.pharmaPrimary.withOpacity(0.25)),
+                  ),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.green.withOpacity(0.14),
+                      child: const Icon(Icons.table_view_rounded, color: Colors.green),
+                    ),
+                    title: Text(
+                      title,
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                    ),
+                    subtitle: Text(
+                      'حاضر: $pCount • بعذر: $eCount • غياب: $aCount${dateStr.isNotEmpty ? ' • $dateStr' : ''}',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'مشاركة ملف Excel',
+                          icon: const Icon(Icons.share_rounded, color: AppPrefs.pharmaPrimary),
+                          onPressed: () async {
+                            if (filePath.isNotEmpty && File(filePath).existsSync()) {
+                              await Share.shareXFiles([XFile(filePath)], text: title);
+                            } else {
+                              _snack('ملف الكشف غير موجود على الجهاز', error: true);
+                            }
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'حذف من السجل',
+                          icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                          onPressed: () async {
+                            _savedExcelReports.remove(rep);
+                            final prefs = await SharedPreferences.getInstance();
+                            await prefs.setString('saved_attendance_excel_reports', jsonEncode(_savedExcelReports));
+                            setState(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+          ],
         ),
 
         const SizedBox(height: 14),
@@ -1815,7 +1888,6 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     );
   }
 
-  /// 6. تبويب التحديث والكليات والدعم والأجهزة (VIP)
   Widget _buildVipSystemTab() {
     return StatefulBuilder(
       builder: (context, setVipState) => ListView(
@@ -1951,7 +2023,6 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
           ),
 
           const SizedBox(height: 14),
-          // إدارة تحديثات البرنامج مع زر رفع ملف APK مباشرة من الهاتف
           _sectionCard(
             title: '🚀 إدارة تحديثات البرنامج (التحديث الداخلي)',
             children: [
