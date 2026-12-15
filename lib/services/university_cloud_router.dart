@@ -11,12 +11,14 @@ class UniversityCloudRouter {
 
   static late SupabaseClient masterClient;
   static SupabaseClient? _activeCollegeClient;
+  static bool _isInitialized = false;
 
   /// العميل النشط حالياً لكلية الطالب
   static SupabaseClient get activeClient =>
       _activeCollegeClient ?? Supabase.instance.client;
 
   static Future<void> initialize() async {
+    if (_isInitialized) return;
     await Supabase.initialize(
       url: masterUrl,
       anonKey: masterAnonKey,
@@ -29,6 +31,7 @@ class UniversityCloudRouter {
     if (savedUrl.isNotEmpty && savedKey.isNotEmpty) {
       _activeCollegeClient = SupabaseClient(savedUrl, savedKey);
     }
+    _isInitialized = true;
   }
 
   /// جلب الكليات وتخصصاتها مع دعم العمل أوفلاين
