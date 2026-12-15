@@ -156,7 +156,7 @@ jobs:
               with open(manifest_path, "r", encoding="utf-8") as f:
                   m = f.read()
 
-              m = re.sub(r'android:label="[^"]*"', 'android:label="صناع الدواء"', m, count=1)
+              m = re.sub(r'android:label="[^"]*"', 'android:label="رفيق الطالب الجامعي - جامعة صنعاء"', m, count=1)
 
               perms = [
                   '<uses-permission android:name="android.permission.INTERNET"/>',
@@ -296,24 +296,24 @@ jobs:
 
       - name: Rename and Verify APK Signature
         run: |
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Sanaa-Uni-Companion-v${{ steps.ver.outputs.ver_name }}.apk
           APKSIGNER=$(find $ANDROID_HOME/build-tools -name "apksigner" | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
-            $APKSIGNER verify --verbose Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+            $APKSIGNER verify --verbose Sanaa-Uni-Companion-v${{ steps.ver.outputs.ver_name }}.apk
           fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}
-          path: Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+          name: Sanaa-Uni-Companion-v${{ steps.ver.outputs.ver_name }}
+          path: Sanaa-Uni-Companion-v${{ steps.ver.outputs.ver_name }}.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.ver_name }}
-          name: Sonaa Al-Dawa v${{ steps.ver.outputs.ver_name }}
-          files: Sonaa-AlDawa-v${{ steps.ver.outputs.ver_name }}.apk
+          name: Sanaa Uni Companion v${{ steps.ver.outputs.ver_name }}
+          files: Sanaa-Uni-Companion-v${{ steps.ver.outputs.ver_name }}.apk
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
