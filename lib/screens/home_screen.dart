@@ -4,10 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_prefs.dart';
 import '../services/notification_service.dart';
 import '../services/offline_attendance_service.dart';
@@ -21,9 +19,13 @@ import 'materials_archive_viewer_screen.dart';
 class AppLocalizer {
   static String localizeSubjectName(dynamic subject) {
     if (subject is Map) {
-      return (subject['name'] ?? subject['title'] ?? 'مادة دراسية').toString();
+      if (AppPrefs.isEnglish &&
+          (subject['name_en'] ?? '').toString().trim().isNotEmpty) {
+        return subject['name_en'].toString();
+      }
+      return (subject['name'] ?? subject['title'] ?? AppPrefs.tr('مادة دراسية', 'Subject')).toString();
     }
-    return subject?.toString() ?? 'مادة دراسية';
+    return subject?.toString() ?? AppPrefs.tr('مادة دراسية', 'Subject');
   }
 }
 
@@ -63,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _collegeCode = 'PHAR';
   String _collegeName = 'كلية الصيدلة';
   String _departmentId = 'default_pharm';
-  String _departmentName = 'صيدلة سريرية';
+  String _departmentName = 'صيدلة عامة';
   int _levelNumber = 1;
 
   String _headerLogoUrl = '';
@@ -84,13 +86,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Map<String, dynamic>? _replyingToMessage;
   final Map<String, String> _messageReactions = {};
 
-  final List<String> _weekDays = const [
+  final List<String> _weekDaysAr = const [
     'السبت',
     'الأحد',
     'الاثنين',
     'الثلاثاء',
     'الأربعاء',
     'الخميس',
+  ];
+
+  final List<String> _weekDaysEn = const [
+    'Saturday',
+    'Sunday',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
   ];
 
   @override
@@ -155,7 +166,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _collegeCode = prefs.getString('college_code') ?? 'PHAR';
       _collegeName = prefs.getString('college_name') ?? 'كلية الصيدلة';
       _departmentId = prefs.getString('department_id') ?? 'default_pharm';
-      _departmentName = prefs.getString('department_name') ?? 'صيدلة سريرية';
+      _departmentName = prefs.getString('department_name') ?? 'صيدلة عامة';
       _levelNumber = prefs.getInt('level_number') ?? 1;
       _headerLogoUrl = prefs.getString('cache_header_logo_url') ?? '';
       _urgentBannerText = prefs.getString('cache_urgent_banner') ?? '';
@@ -419,11 +430,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return AppPrefs.tr('مساء الخير', 'Good evening');
   }
 
-  String _arabicDateBadge() {
+  String _dateBadgeText() {
     if (_todayCalendarOccasion.isNotEmpty) {
       return '🎉 $_todayCalendarOccasion';
     }
-    const days = [
+    const daysAr = [
       'الإثنين',
       'الثلاثاء',
       'الأربعاء',
@@ -432,7 +443,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'السبت',
       'الأحد'
     ];
-    const months = [
+    const daysEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const monthsAr = [
       'يناير',
       'فبراير',
       'مارس',
@@ -446,32 +458,52 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'نوفمبر',
       'ديسمبر'
     ];
+    const monthsEn = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
     final now = DateTime.now();
-    return '${days[now.weekday - 1]}، ${now.day} ${months[now.month - 1]}';
+    if (AppPrefs.isEnglish) {
+      return '${daysEn[now.weekday - 1]}, ${now.day} ${monthsEn[now.month - 1]}';
+    }
+    return '${daysAr[now.weekday - 1]}، ${now.day} ${monthsAr[now.month - 1]}';
   }
 
   Future<bool> _onWillPopExit() async {
     final shouldExit = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.exit_to_app_rounded, color: Colors.red),
-              SizedBox(width: 8),
-              Text('تأكيد الخروج'),
+              const Icon(Icons.exit_to_app_rounded, color: Colors.red),
+              const SizedBox(width: 8),
+              Text(AppPrefs.tr('تأكيد الخروج', 'Confirm Exit')),
             ],
           ),
-          content: const Text(
-            'هل تريد إغلاق التطبيق الآن؟ سيتم حفظ كافة بياناتك المحلية بأمان.',
+          content: Text(
+            AppPrefs.tr(
+              'هل تريد إغلاق التطبيق الآن؟ سيتم حفظ كافة بياناتك المحلية بأمان.',
+              'Do you want to close the app now? All local data is safely saved.',
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('البقاء'),
+              child: Text(AppPrefs.tr('البقاء', 'Stay')),
             ),
             ElevatedButton(
               onPressed: () => Navigator.pop(ctx, true),
@@ -479,7 +511,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 backgroundColor: Colors.red,
                 foregroundColor: Colors.white,
               ),
-              child: const Text('خروج نهائي'),
+              child: Text(AppPrefs.tr('خروج نهائي', 'Exit')),
             ),
           ],
         ),
@@ -497,8 +529,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _switchMainTabBySwipe(DragEndDetails details) {
     final vx = details.primaryVelocity ?? 0;
     if (vx.abs() < 180) return;
+    final forward = AppPrefs.isEnglish ? vx < 0 : vx < 0;
     setState(() {
-      if (vx < 0) {
+      if (forward) {
         _selectedTabIndex = (_selectedTabIndex + 1).clamp(0, 3);
       } else {
         _selectedTabIndex = (_selectedTabIndex - 1).clamp(0, 3);
@@ -509,8 +542,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
+    final primary = AppPrefs.primaryColor;
 
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
@@ -522,22 +555,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             await _onWillPopExit();
           },
           child: Directionality(
-            textDirection: TextDirection.rtl,
+            textDirection: AppPrefs.textDirection,
             child: AppWallpaperScaffold(
               child: Scaffold(
                 backgroundColor: AppPrefs.hasActiveWallpaper
                     ? Colors.transparent
-                    : (isDark
-                        ? AppPrefs.darkScaffoldBg
-                        : AppPrefs.pharmaScaffoldBg),
+                    : AppPrefs.activeScaffoldBg,
                 body: SafeArea(
                   child: Stack(
                     children: [
                       Column(
                         children: [
-                          _buildPharmaTopHeader(cardBg, primary),
+                          _buildTopHeader(cardBg, primary),
                           if (_isSyncing)
-                            const LinearProgressIndicator(
+                            LinearProgressIndicator(
                                 minHeight: 2.5, color: primary),
                           if (_urgentBannerText.isNotEmpty)
                             Container(
@@ -570,7 +601,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             child: _buildSelectedTabContent(
                                 cardBg, primary, isDark),
                           ),
-                          // منطقة تمرير أفقية سفلية للتنقل بالإصبع بين الشاشات الأربع
                           GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onHorizontalDragEnd: _switchMainTabBySwipe,
@@ -591,7 +621,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ],
                       ),
 
-                      // الشريط الجانبي العائم: أيقونات ملونة فقط بدون نصوص وبدون أي تعتيم للشاشة
                       _buildYouTubeStyleFloatingIconsDock(
                           cardBg, primary, isDark),
                     ],
@@ -600,34 +629,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 bottomNavigationBar: GestureDetector(
                   onHorizontalDragEnd: _switchMainTabBySwipe,
                   child: NavigationBar(
+                    height: AppPrefs.scaledTabHeight + 24,
                     selectedIndex: _selectedTabIndex,
-                    backgroundColor: isDark ? AppPrefs.darkCardBg : Colors.white,
+                    backgroundColor: isDark ? AppPrefs.activeCardBg : Colors.white,
                     indicatorColor: primary.withOpacity(0.16),
                     onDestinationSelected: (idx) =>
                         setState(() => _selectedTabIndex = idx),
                     destinations: [
                       NavigationDestination(
-                        icon: const Icon(Icons.home_outlined),
-                        selectedIcon:
-                            const Icon(Icons.home_rounded, color: primary),
+                        icon: Icon(Icons.home_outlined, size: AppPrefs.scaledIconSize(22)),
+                        selectedIcon: Icon(Icons.home_rounded, color: primary, size: AppPrefs.scaledIconSize(22)),
                         label: AppPrefs.tr('الرئيسية', 'Home'),
                       ),
                       NavigationDestination(
-                        icon: const Icon(Icons.calendar_month_outlined),
-                        selectedIcon: const Icon(Icons.calendar_month_rounded,
-                            color: primary),
+                        icon: Icon(Icons.calendar_month_outlined, size: AppPrefs.scaledIconSize(22)),
+                        selectedIcon: Icon(Icons.calendar_month_rounded, color: primary, size: AppPrefs.scaledIconSize(22)),
                         label: AppPrefs.tr('الجدول', 'Schedule'),
                       ),
                       NavigationDestination(
-                        icon: const Icon(Icons.push_pin_outlined),
-                        selectedIcon:
-                            const Icon(Icons.push_pin_rounded, color: primary),
+                        icon: Icon(Icons.push_pin_outlined, size: AppPrefs.scaledIconSize(22)),
+                        selectedIcon: Icon(Icons.push_pin_rounded, color: primary, size: AppPrefs.scaledIconSize(22)),
                         label: AppPrefs.tr('التكاليف', 'Tasks'),
                       ),
                       NavigationDestination(
-                        icon: const Icon(Icons.chat_bubble_outline_rounded),
-                        selectedIcon: const Icon(Icons.chat_bubble_rounded,
-                            color: primary),
+                        icon: Icon(Icons.chat_bubble_outline_rounded, size: AppPrefs.scaledIconSize(22)),
+                        selectedIcon: Icon(Icons.chat_bubble_rounded, color: primary, size: AppPrefs.scaledIconSize(22)),
                         label: AppPrefs.tr('الدردشة', 'Chat'),
                       ),
                     ],
@@ -641,8 +667,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// الترويسة الجامعية المدمجة: الشعار مطبوع مباشرة في الترويسة بدون إطار دائري
-  Widget _buildPharmaTopHeader(Color cardBg, Color primary) {
+  Widget _buildTopHeader(Color cardBg, Color primary) {
     final firstName = _studentName.split(' ').first;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
@@ -669,7 +694,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           fontSize: 20, fontWeight: FontWeight.w900),
                     ),
                     Text(
-                      '$_collegeName • $_departmentName (م$_levelNumber)',
+                      '$_collegeName • $_departmentName (${AppPrefs.tr('م', 'L')}$_levelNumber)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -680,7 +705,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-              // الشعار مدمج مباشرة في الترويسة بدون إطار دائري
               SizedBox(
                 width: 48,
                 height: 48,
@@ -691,14 +715,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         errorBuilder: (_, __, ___) => Icon(
                             Icons.account_balance_rounded,
                             color: primary,
-                            size: 32),
+                            size: AppPrefs.scaledIconSize(32)),
                       )
                     : Icon(Icons.account_balance_rounded,
-                        color: primary, size: 32),
+                        color: primary, size: AppPrefs.scaledIconSize(32)),
               ),
               Expanded(
                 child: Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerEnd,
                   child: Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -715,7 +739,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         const SizedBox(width: 5),
                         Flexible(
                           child: Text(
-                            _arabicDateBadge(),
+                            _dateBadgeText(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -736,7 +760,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 cardBg: cardBg,
                 icon: Icons.radar_rounded,
                 color: primary,
-                tooltip: 'أداة التحضير الموحدة',
+                tooltip: AppPrefs.tr('أداة التحضير الموحدة', 'Unified Attendance'),
                 onTap: () async {
                   await Navigator.push(
                     context,
@@ -756,7 +780,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 cardBg: cardBg,
                 icon: Icons.sync_rounded,
                 color: primary,
-                tooltip: 'مزامنة البيانات',
+                tooltip: AppPrefs.tr('مزامنة البيانات', 'Sync Data'),
                 onTap: _syncCloudDataSilently,
               ),
               if (_isAdmin || _isVipAdmin) ...[
@@ -765,7 +789,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   cardBg: cardBg,
                   icon: Icons.admin_panel_settings_rounded,
                   color: Colors.amber.shade800,
-                  tooltip: 'بوابة الإدارة',
+                  tooltip: AppPrefs.tr('بوابة الإدارة', 'Admin Portal'),
                   onTap: widget.onOpenAdminPanel,
                 ),
               ],
@@ -774,7 +798,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 cardBg: cardBg,
                 icon: Icons.notifications_none_rounded,
                 color: primary,
-                tooltip: 'الإشعارات',
+                tooltip: AppPrefs.tr('الإشعارات', 'Notifications'),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -788,7 +812,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 cardBg: cardBg,
                 icon: Icons.settings_rounded,
                 color: primary,
-                tooltip: 'إعدادات التطبيق',
+                tooltip: AppPrefs.tr('إعدادات التطبيق', 'App Settings'),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -822,21 +846,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           message: tooltip,
           child: Padding(
             padding: const EdgeInsets.all(10),
-            child: Icon(icon, color: color, size: 21),
+            child: Icon(icon, color: color, size: AppPrefs.scaledIconSize(21)),
           ),
         ),
       ),
     );
   }
 
-  /// الشريط الجانبي العائم: أيقونات ملونة فقط بدون أسماء وبدون أي تعتيم للشاشة
   Widget _buildYouTubeStyleFloatingIconsDock(
       Color cardBg, Color primary, bool isDark) {
     final tools = [
       {
         'icon': Icons.medical_services_rounded,
         'color': const Color(0xFF00897B),
-        'tooltip': 'حقيبة الصيدلي الإكلينيكي',
+        'tooltip': AppPrefs.tr('حقيبة الصيدلي الإكلينيكي', 'Clinical Pharmacist Bag'),
         'onTap': () => Navigator.push(
               context,
               MaterialPageRoute(
@@ -846,7 +869,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       {
         'icon': Icons.auto_stories_rounded,
         'color': const Color(0xFFF59E0B),
-        'tooltip': 'حقيبة المراجعة ليلة الامتحان',
+        'tooltip': AppPrefs.tr('حقيبة المراجعة ليلة الامتحان', 'Exam Night Review Bag'),
         'onTap': () => Navigator.push(
               context,
               MaterialPageRoute(
@@ -860,7 +883,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       {
         'icon': Icons.calculate_rounded,
         'color': const Color(0xFF1E88E5),
-        'tooltip': 'حاسبة المعدل التراكمي (GPA)',
+        'tooltip': AppPrefs.tr('حاسبة المعدل التراكمي (GPA)', 'GPA Calculator'),
         'onTap': () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const GpaScreen()),
@@ -869,7 +892,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       {
         'icon': Icons.contact_phone_rounded,
         'color': const Color(0xFF8E24AA),
-        'tooltip': 'دليل الطلاب والروابط المهمة',
+        'tooltip': AppPrefs.tr('دليل الطلاب والروابط المهمة', 'Student Directory & Links'),
         'onTap': () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const DirectoryScreen()),
@@ -878,7 +901,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       {
         'icon': Icons.support_agent_rounded,
         'color': const Color(0xFF43A047),
-        'tooltip': 'الدعم والأجهزة',
+        'tooltip': AppPrefs.tr('الدعم والأجهزة', 'Support & Devices'),
         'onTap': () => Navigator.push(
               context,
               MaterialPageRoute(
@@ -988,12 +1011,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 child: Container(
                                   width: 42,
                                   height: 42,
-                                  decoration: BoxDecoration(
-                                    color: color.withOpacity(0.16),
-                                    borderRadius: BorderRadius.circular(12),
+                                  decoration: AppPrefs.iconBoxDecoration(color, radius: 12),
+                                  child: Icon(
+                                    t['icon'] as IconData,
+                                    color: AppPrefs.iconForegroundColor(color),
+                                    size: AppPrefs.scaledIconSize(22),
                                   ),
-                                  child: Icon(t['icon'] as IconData,
-                                      color: color, size: 22),
                                 ),
                               ),
                             ),
@@ -1023,7 +1046,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// التبويب الأول: الرئيسية (بدون شريط بحث)
   Widget _buildMainDashboardTab(Color cardBg, Color primary, bool isDark) {
     final orderedSubjects = AppPrefs.applySubjectOrder(_subjects);
 
@@ -1130,10 +1152,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   Icon(Icons.menu_book_rounded,
                       size: 46, color: primary.withOpacity(0.5)),
                   const SizedBox(height: 10),
-                  const Text(
-                    'لا توجد مواد دراسية مضافة لهذا التخصص حالياً.\nاضغط على زر التحديث بالأعلى للمزامنة.',
+                  Text(
+                    AppPrefs.tr(
+                      'لا توجد مواد دراسية مضافة لهذا التخصص حالياً.\nاضغط على زر التحديث بالأعلى للمزامنة.',
+                      'No subjects added for this specialty yet.\nTap the refresh button above to sync.',
+                    ),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey, height: 1.5),
+                    style: const TextStyle(color: Colors.grey, height: 1.5),
                   ),
                 ],
               ),
@@ -1163,7 +1188,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildPollOrAnnouncementCard(Map<String, dynamic> ann, Color primary) {
     final annId = (ann['id'] ?? ann['title']).toString();
-    final title = (ann['title'] ?? 'إعلان الدفعة').toString();
+    final title = (ann['title'] ?? AppPrefs.tr('إعلان الدفعة', 'Announcement')).toString();
     final body = (ann['description'] ?? ann['body'] ?? '').toString();
     final rawOpts = (ann['poll_options'] ?? '').toString().trim();
     final options = rawOpts.isNotEmpty
@@ -1177,10 +1202,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [Color(0xFF0A2E2A), Color(0xFF0F4C45)],
+          colors: [primary.withOpacity(0.92), const Color(0xFF0A2E2A)],
         ),
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
@@ -1267,8 +1292,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       if (chosen)
-                        const Text('تم التصويت ✓',
-                            style: TextStyle(
+                        Text(AppPrefs.tr('تم التصويت ✓', 'Voted ✓'),
+                            style: const TextStyle(
                                 color: Colors.tealAccent,
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold)),
@@ -1311,11 +1336,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           children: [
             Container(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: iconColor.withOpacity(0.14),
-                borderRadius: BorderRadius.circular(10),
+              decoration: AppPrefs.iconBoxDecoration(iconColor, radius: 10),
+              child: Icon(
+                icon,
+                color: AppPrefs.iconForegroundColor(iconColor),
+                size: AppPrefs.scaledIconSize(22),
               ),
-              child: Icon(icon, color: iconColor, size: 22),
             ),
             const SizedBox(height: 12),
             Text(title,
@@ -1333,7 +1359,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _buildSubjectCard(Map<String, dynamic> sub, Color cardBg, Color primary,
       {required bool isGrid}) {
     final name = AppLocalizer.localizeSubjectName(sub);
-    final desc = (sub['description'] ?? 'ابدأ الآن').toString();
+    final desc = (sub['description'] ?? AppPrefs.tr('ابدأ الآن', 'Start Now')).toString();
     final vis = AppPrefs.subjectVisuals(name);
 
     return Card(
@@ -1360,11 +1386,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: vis.color.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(14),
+                      decoration: AppPrefs.iconBoxDecoration(vis.color, radius: 14),
+                      child: Icon(
+                        vis.icon,
+                        color: AppPrefs.iconForegroundColor(vis.color),
+                        size: AppPrefs.scaledIconSize(26),
                       ),
-                      child: Icon(vis.icon, color: vis.color, size: 26),
                     ),
                     const SizedBox(height: 8),
                     Text(name,
@@ -1382,13 +1409,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : Row(
                   children: [
                     Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: vis.color.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(14),
+                      width: AppPrefs.scaledIconSize(48),
+                      height: AppPrefs.scaledIconSize(48),
+                      decoration: AppPrefs.iconBoxDecoration(vis.color, radius: 14),
+                      child: Icon(
+                        vis.icon,
+                        color: AppPrefs.iconForegroundColor(vis.color),
+                        size: AppPrefs.scaledIconSize(24),
                       ),
-                      child: Icon(vis.icon, color: vis.color, size: 24),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -1407,7 +1435,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ],
                       ),
                     ),
-                    const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                    Icon(
+                      AppPrefs.isEnglish
+                          ? Icons.chevron_right_rounded
+                          : Icons.chevron_left_rounded,
+                      color: Colors.grey,
+                    ),
                   ],
                 ),
         ),
@@ -1415,12 +1448,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// التبويب الثاني: الجدول الأسبوعي مع التمرير الأفقي لأيام الأسبوع من أعلى الشاشة
   Widget _buildScheduleTab(Color cardBg, Color primary) {
-    final currentDay = _weekDays[_selectedScheduleDayIndex];
+    final currentDayAr = _weekDaysAr[_selectedScheduleDayIndex];
+    final currentDayDisplay = AppPrefs.isEnglish
+        ? _weekDaysEn[_selectedScheduleDayIndex]
+        : currentDayAr;
     final dayLectures = _schedules.where((s) {
       final d = (s['day_name'] ?? s['day'] ?? '').toString().trim();
-      return d == currentDay;
+      return d == currentDayAr || d == _weekDaysEn[_selectedScheduleDayIndex];
     }).toList();
 
     return Column(
@@ -1433,25 +1468,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             setState(() {
               if (vx < 0) {
                 _selectedScheduleDayIndex =
-                    (_selectedScheduleDayIndex + 1).clamp(0, _weekDays.length - 1);
+                    (_selectedScheduleDayIndex + 1).clamp(0, _weekDaysAr.length - 1);
               } else {
                 _selectedScheduleDayIndex =
-                    (_selectedScheduleDayIndex - 1).clamp(0, _weekDays.length - 1);
+                    (_selectedScheduleDayIndex - 1).clamp(0, _weekDaysAr.length - 1);
               }
             });
           },
           child: SizedBox(
-            height: 48,
+            height: AppPrefs.scaledTabHeight,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: _weekDays.length,
+              itemCount: _weekDaysAr.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (_, idx) {
                 final sel = _selectedScheduleDayIndex == idx;
                 return ChoiceChip(
                   label: Text(
-                    _weekDays[idx],
+                    AppPrefs.isEnglish ? _weekDaysEn[idx] : _weekDaysAr[idx],
                     style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: sel ? Colors.white : null),
@@ -1470,7 +1505,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: dayLectures.isEmpty
               ? Center(
                   child: Text(
-                    'لا توجد محاضرات مجدولة ليوم $currentDay',
+                    AppPrefs.tr(
+                      'لا توجد محاضرات مجدولة ليوم $currentDayDisplay',
+                      'No lectures scheduled for $currentDayDisplay',
+                    ),
                     style: const TextStyle(color: Colors.grey, fontSize: 14),
                   ),
                 )
@@ -1497,11 +1535,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           child: Icon(Icons.schedule_rounded, color: primary),
                         ),
                         title: Text(
-                          (lec['subject_name'] ?? 'محاضرة').toString(),
+                          (lec['subject_name'] ?? AppPrefs.tr('محاضرة', 'Lecture')).toString(),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         subtitle: Text(
-                          '${lec['time_range'] ?? ''} • القاعة: ${lec['hall'] ?? '---'} • د. ${lec['doctor_name'] ?? '---'}',
+                          '${lec['time_range'] ?? ''} • ${AppPrefs.tr('القاعة:', 'Hall:')} ${lec['hall'] ?? '---'} • ${AppPrefs.tr('د.', 'Dr.')} ${lec['doctor_name'] ?? '---'}',
                           style: const TextStyle(fontSize: 12),
                         ),
                         trailing: slot.isNotEmpty
@@ -1522,12 +1560,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// التبويب الثالث: التكاليف والواجبات
   Widget _buildAssignmentsTab(Color cardBg, Color primary) {
     if (_assignments.isEmpty) {
-      return const Center(
-        child: Text('لا توجد تكاليف أو واجبات نشطة حالياً ✓',
-            style: TextStyle(color: Colors.grey, fontSize: 14.5)),
+      return Center(
+        child: Text(
+            AppPrefs.tr('لا توجد تكاليف أو واجبات نشطة حالياً ✓',
+                'No active assignments currently ✓'),
+            style: const TextStyle(color: Colors.grey, fontSize: 14.5)),
       );
     }
     return ListView.builder(
@@ -1549,14 +1588,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Chip(
-                      label: Text((item['subject_name'] ?? 'مادة').toString(),
+                      label: Text((item['subject_name'] ?? AppPrefs.tr('مادة', 'Subject')).toString(),
                           style: TextStyle(
                               color: primary,
                               fontWeight: FontWeight.bold,
                               fontSize: 11.5)),
                       backgroundColor: primary.withOpacity(0.12),
                     ),
-                    Text('التسليم: ${item['due_date'] ?? '---'}',
+                    Text('${AppPrefs.tr('التسليم:', 'Due:')} ${item['due_date'] ?? '---'}',
                         style: const TextStyle(
                             fontSize: 12,
                             color: Colors.redAccent,
@@ -1578,7 +1617,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// التبويب الرابع: دردشة الدفعة بتجربة واتساب (رد بالاقتباس، تفاعل بالرموز، نسخ، وحذف)
   Widget _buildChatAndAssistantTab(Color cardBg, Color primary) {
     return Column(
       children: [
@@ -1586,7 +1624,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: _chatMessages.isEmpty
               ? Center(
                   child: Text(
-                    'ابدأ النقاش مع زملائك في $_departmentName (المستوى $_levelNumber)\nاسحب أو اضغط مطوّلاً على أي رسالة للرد أو التفاعل',
+                    AppPrefs.tr(
+                      'ابدأ النقاش مع زملائك في $_departmentName (المستوى $_levelNumber)\nاسحب أو اضغط مطوّلاً على أي رسالة للرد أو التفاعل',
+                      'Start discussing with peers in $_departmentName (Level $_levelNumber)\nSwipe or long-press any message to reply or react',
+                    ),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.grey, height: 1.5),
                   ),
@@ -1621,8 +1662,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         return false;
                       },
                       background: Container(
-                        alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.only(right: 20),
+                        alignment: AlignmentDirectional.centerStart,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Icon(Icons.reply_rounded, color: primary),
                       ),
                       child: GestureDetector(
@@ -1630,12 +1671,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             msg, msgId, displayBody, isMe, cardBg, primary),
                         child: Align(
                           alignment: isMe
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
+                              ? AlignmentDirectional.centerStart
+                              : AlignmentDirectional.centerEnd,
                           child: Column(
                             crossAxisAlignment: isMe
-                                ? CrossAxisAlignment.end
-                                : CrossAxisAlignment.start,
+                                ? CrossAxisAlignment.start
+                                : CrossAxisAlignment.end,
                             children: [
                               Container(
                                 constraints: BoxConstraints(
@@ -1647,12 +1688,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     horizontal: 14, vertical: 10),
                                 decoration: BoxDecoration(
                                   color: isMe ? primary : cardBg,
-                                  borderRadius: BorderRadius.only(
-                                    topLeft: const Radius.circular(18),
-                                    topRight: const Radius.circular(18),
-                                    bottomLeft: Radius.circular(isMe ? 18 : 4),
-                                    bottomRight: Radius.circular(isMe ? 4 : 18),
-                                  ),
+                                  borderRadius: BorderRadius.circular(18),
                                   boxShadow: [
                                     BoxShadow(
                                       color: Colors.black.withOpacity(0.04),
@@ -1669,7 +1705,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                         padding:
                                             const EdgeInsets.only(bottom: 3),
                                         child: Text(
-                                          (msg['sender_name'] ?? 'طالب')
+                                          (msg['sender_name'] ?? AppPrefs.tr('طالب', 'Student'))
                                               .toString(),
                                           style: TextStyle(
                                               fontSize: 11.5,
@@ -1689,14 +1725,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                               : primary.withOpacity(0.08),
                                           borderRadius:
                                               BorderRadius.circular(8),
-                                          border: Border(
-                                            right: BorderSide(
-                                              color: isMe
-                                                  ? Colors.tealAccent
-                                                  : primary,
-                                              width: 3,
-                                            ),
-                                          ),
                                         ),
                                         child: Text(
                                           quoteHeader,
@@ -1757,7 +1785,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'الرد على ${_replyingToMessage!['sender_name'] ?? 'طالب'}',
+                        '${AppPrefs.tr('الرد على', 'Replying to')} ${_replyingToMessage!['sender_name'] ?? ''}',
                         style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 11.5,
@@ -1788,7 +1816,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: TextField(
                   controller: _chatCtrl,
                   decoration: InputDecoration(
-                    hintText: 'اكتب رسالة لدردشة الشطر...',
+                    hintText: AppPrefs.tr('اكتب رسالة لدردشة الشطر...', 'Write a message to section chat...'),
                     filled: true,
                     fillColor: primary.withOpacity(0.06),
                     border: OutlineInputBorder(
@@ -1871,7 +1899,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -1896,8 +1924,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const Divider(height: 20),
               ListTile(
                 leading: Icon(Icons.reply_rounded, color: primary),
-                title: const Text('رد على الرسالة',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(AppPrefs.tr('رد على الرسالة', 'Reply'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
                 onTap: () {
                   Navigator.pop(ctx);
                   setState(() => _replyingToMessage = msg);
@@ -1905,15 +1933,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               ListTile(
                 leading: const Icon(Icons.copy_rounded, color: Colors.blue),
-                title: const Text('نسخ النص',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(AppPrefs.tr('نسخ النص', 'Copy Text'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
                 onTap: () {
                   Navigator.pop(ctx);
                   Clipboard.setData(ClipboardData(text: bodyText));
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('تم نسخ الرسالة ✓'),
-                        duration: Duration(seconds: 2)),
+                    SnackBar(
+                        content: Text(AppPrefs.tr('تم نسخ الرسالة ✓', 'Message copied ✓')),
+                        duration: const Duration(seconds: 2)),
                   );
                 },
               ),
@@ -1921,8 +1949,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ListTile(
                   leading: const Icon(Icons.delete_outline_rounded,
                       color: Colors.redAccent),
-                  title: const Text('حذف الرسالة',
-                      style: TextStyle(
+                  title: Text(AppPrefs.tr('حذف الرسالة', 'Delete Message'),
+                      style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           color: Colors.redAccent)),
                   onTap: () async {
@@ -1946,9 +1974,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
-/// ============================================================================
-/// 1. شاشة أداة التحضير الموحدة الكاملة (QR + رادار البلوتوث + المقرر + نظري/عملي + كود 4 أرقام)
-/// ============================================================================
 class UnifiedStudentAttendanceScreen extends StatefulWidget {
   final String studentId;
   final String studentName;
@@ -2029,7 +2054,7 @@ class _UnifiedStudentAttendanceScreenState
               if (mounted) {
                 setState(() {
                   _detectedRadarSession = advName;
-                  _detectedSupervisorName = 'مندوب القاعة (رادار البلوتوث)';
+                  _detectedSupervisorName = AppPrefs.tr('مندوب القاعة (رادار البلوتوث)', 'Classroom Radar');
                 });
               }
               break;
@@ -2050,7 +2075,7 @@ class _UnifiedStudentAttendanceScreenState
       sessionId: sessionId,
       studentId: widget.studentId,
       studentName: widget.studentName,
-      recordedBy: _detectedSupervisorName ?? 'التحضير الذكي ($method)',
+      recordedBy: _detectedSupervisorName ?? '${AppPrefs.tr('التحضير الذكي', 'Smart Check-in')} ($method)',
     );
 
     final prefs = await SharedPreferences.getInstance();
@@ -2068,7 +2093,7 @@ class _UnifiedStudentAttendanceScreenState
       'session_code': sessionId,
       'subject_name': _selectedCourse,
       'lecture_type': _lectureType,
-      'recorded_by': _detectedSupervisorName ?? 'التحضير الذكي ($method)',
+      'recorded_by': _detectedSupervisorName ?? '${AppPrefs.tr('التحضير الذكي', 'Smart Check-in')} ($method)',
       'timestamp': DateTime.now().toIso8601String(),
     });
     await prefs.setString('cache_my_attendance', jsonEncode(current));
@@ -2077,13 +2102,16 @@ class _UnifiedStudentAttendanceScreenState
     await NotificationService.instance.triggerStudentCheckedInNotification(
       sessionId: sessionId,
       subjectName: _selectedCourse,
-      supervisorName: _detectedSupervisorName ?? 'نظام التحضير الموحد',
+      supervisorName: _detectedSupervisorName ?? AppPrefs.tr('نظام التحضير الموحد', 'Unified Attendance'),
     );
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('✅ تم تسجيل حضورك في ($_selectedCourse - $_lectureType) بنجاح'),
+        content: Text(AppPrefs.tr(
+          '✅ تم تسجيل حضورك في ($_selectedCourse - $_lectureType) بنجاح',
+          '✅ Attendance recorded for ($_selectedCourse - $_lectureType)',
+        )),
         backgroundColor: Colors.green,
       ),
     );
@@ -2093,8 +2121,8 @@ class _UnifiedStudentAttendanceScreenState
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
+    final primary = AppPrefs.primaryColor;
 
     final qrPayload = jsonEncode({
       'id': widget.studentId,
@@ -2113,26 +2141,25 @@ class _UnifiedStudentAttendanceScreenState
     }
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
-          title: const Row(
+          title: Row(
             children: [
               Icon(Icons.radar_rounded, color: primary),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'أداة التحضير الموحدة (الرادار + الكود + QR)',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+                  AppPrefs.tr('أداة التحضير الموحدة (الرادار + الكود + QR)', 'Unified Attendance (Radar + PIN + QR)'),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
                 ),
               ),
             ],
           ),
           actions: [
             IconButton(
-              tooltip: 'إعادة فحص البلوتوث',
+              tooltip: AppPrefs.tr('إعادة فحص البلوتوث', 'Rescan Bluetooth'),
               icon: const Icon(Icons.refresh_rounded),
               onPressed: _startBluetoothRadarScan,
             ),
@@ -2141,7 +2168,6 @@ class _UnifiedStudentAttendanceScreenState
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // بطاقة التحضير الذكية (QR)
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -2168,8 +2194,8 @@ class _UnifiedStudentAttendanceScreenState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'بطاقة التحضير الذكية (QR)',
+                        Text(
+                          AppPrefs.tr('بطاقة التحضير الذكية (QR)', 'Smart Attendance Card (QR)'),
                           style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 14.5,
@@ -2182,9 +2208,12 @@ class _UnifiedStudentAttendanceScreenState
                               fontWeight: FontWeight.bold, fontSize: 12.5),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
-                          'أبرز هذا الكود للمندوب لمسحه أو استخدم الرادار والكود بالأسفل (يعمل بدون إنترنت).',
-                          style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                        Text(
+                          AppPrefs.tr(
+                            'أبرز هذا الكود للمندوب لمسحه أو استخدم الرادار والكود بالأسفل (يعمل بدون إنترنت).',
+                            'Show this QR code to the supervisor or use Radar/PIN below (works offline).',
+                          ),
+                          style: const TextStyle(fontSize: 11.5, color: Colors.grey),
                         ),
                       ],
                     ),
@@ -2195,7 +2224,6 @@ class _UnifiedStudentAttendanceScreenState
 
             const SizedBox(height: 14),
 
-            // شريط حالة رادار البلوتوث
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
@@ -2229,10 +2257,16 @@ class _UnifiedStudentAttendanceScreenState
                   Expanded(
                     child: Text(
                       _detectedRadarSession != null
-                          ? 'تم التقاط جلسة تحضير قريبة ($_detectedRadarSession)! اضغط للتأكيد الفوري.'
+                          ? AppPrefs.tr(
+                              'تم التقاط جلسة تحضير قريبة ($_detectedRadarSession)! اضغط للتأكيد الفوري.',
+                              'Nearby session detected ($_detectedRadarSession)! Tap to confirm.')
                           : (_bluetoothActive
-                              ? 'رادار البلوتوث نشط ويبحث تلقائياً عن جلسة المندوب في القاعة...'
-                              : 'شغّل زر البلوتوث في هاتفك للالتقاط التلقائي، أو أدخل الكود الرباعي بالأسفل.'),
+                              ? AppPrefs.tr(
+                                  'رادار البلوتوث نشط ويبحث تلقائياً عن جلسة المندوب في القاعة...',
+                                  'Bluetooth radar active and scanning for classroom session...')
+                              : AppPrefs.tr(
+                                  'شغّل زر البلوتوث في هاتفك للالتقاط التلقائي، أو أدخل الكود الرباعي بالأسفل.',
+                                  'Turn on Bluetooth for auto-detection, or enter the 4-digit PIN below.')),
                       style: const TextStyle(
                           fontSize: 12.5, fontWeight: FontWeight.w600),
                     ),
@@ -2243,8 +2277,8 @@ class _UnifiedStudentAttendanceScreenState
                           backgroundColor: Colors.green,
                           foregroundColor: Colors.white),
                       onPressed: () =>
-                          _confirmAttendance(method: 'رادار البلوتوث'),
-                      child: const Text('تأكيد'),
+                          _confirmAttendance(method: 'Bluetooth Radar'),
+                      child: Text(AppPrefs.tr('تأكيد', 'Confirm')),
                     ),
                 ],
               ),
@@ -2252,17 +2286,16 @@ class _UnifiedStudentAttendanceScreenState
 
             const SizedBox(height: 16),
 
-            // اختيار المقرر
             DropdownButtonFormField<String>(
               value: _selectedCourse,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: 'كود واسم المقرر',
+                labelText: AppPrefs.tr('كود واسم المقرر', 'Course Code & Name'),
                 filled: true,
                 fillColor: cardBg,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
-                  borderSide: const BorderSide(color: primary, width: 1.5),
+                  borderSide: BorderSide(color: primary, width: 1.5),
                 ),
               ),
               items: courseOptions
@@ -2280,12 +2313,11 @@ class _UnifiedStudentAttendanceScreenState
 
             const SizedBox(height: 14),
 
-            // أزرار نظري / عملي
             Row(
               children: [
                 Expanded(
                   child: _typeToggleBtn(
-                    label: 'نظري',
+                    label: AppPrefs.tr('نظري', 'Theory'),
                     selected: _lectureType == 'نظري',
                     onTap: () => setState(() => _lectureType = 'نظري'),
                   ),
@@ -2293,7 +2325,7 @@ class _UnifiedStudentAttendanceScreenState
                 const SizedBox(width: 12),
                 Expanded(
                   child: _typeToggleBtn(
-                    label: 'عملي',
+                    label: AppPrefs.tr('عملي', 'Lab'),
                     selected: _lectureType == 'عملي',
                     onTap: () => setState(() => _lectureType = 'عملي'),
                   ),
@@ -2303,14 +2335,13 @@ class _UnifiedStudentAttendanceScreenState
 
             const SizedBox(height: 14),
 
-            // حقل الكود المتغير (4 أرقام)
             TextField(
               controller: _pinCtrl,
               keyboardType: TextInputType.number,
               maxLength: 4,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'الكود المتغيّر (4 أرقام)',
+                hintText: AppPrefs.tr('الكود المتغيّر (4 أرقام)', 'Dynamic PIN (4 digits)'),
                 filled: true,
                 fillColor: cardBg,
                 border: OutlineInputBorder(
@@ -2331,21 +2362,21 @@ class _UnifiedStudentAttendanceScreenState
                       borderRadius: BorderRadius.circular(16)),
                 ),
                 icon: const Icon(Icons.check_circle_rounded),
-                label: const Text('تأكيد الحضور بالكود',
-                    style:
-                        TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+                label: Text(AppPrefs.tr('تأكيد الحضور بالكود', 'Confirm with PIN'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15.5)),
                 onPressed: () {
                   final code = _pinCtrl.text.trim();
                   if (code.length < 4) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('يرجى إدخال الكود الرباعي المكون من 4 أرقام'),
+                      SnackBar(
+                        content: Text(AppPrefs.tr('يرجى إدخال الكود الرباعي المكون من 4 أرقام', 'Please enter 4-digit PIN')),
                         backgroundColor: Colors.redAccent,
                       ),
                     );
                     return;
                   }
-                  _confirmAttendance(method: 'الكود الرباعي', code: code);
+                  _confirmAttendance(method: 'PIN', code: code);
                 },
               ),
             ),
@@ -2360,18 +2391,17 @@ class _UnifiedStudentAttendanceScreenState
     required bool selected,
     required VoidCallback onTap,
   }) {
+    final primary = AppPrefs.primaryColor;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Container(
         height: 46,
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF1565C0) : Colors.transparent,
+          color: selected ? primary : Colors.transparent,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected
-                ? const Color(0xFF1565C0)
-                : Colors.grey.withOpacity(0.4),
+            color: selected ? primary : Colors.grey.withOpacity(0.4),
           ),
         ),
         child: Row(
@@ -2395,9 +2425,6 @@ class _UnifiedStudentAttendanceScreenState
   }
 }
 
-/// ============================================================================
-/// 2. شاشة سجل حضوري الكاملة والمصنّفة حسب المواد الدراسية
-/// ============================================================================
 class MyAttendanceFullScreen extends StatelessWidget {
   final List<Map<String, dynamic>> subjects;
   final List<Map<String, dynamic>> attendanceRecords;
@@ -2411,8 +2438,7 @@ class MyAttendanceFullScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
 
     final Map<String, List<Map<String, dynamic>>> grouped = {};
     for (final s in subjects) {
@@ -2431,7 +2457,7 @@ class MyAttendanceFullScreen extends StatelessWidget {
         }
       }
       if (matchedKey.isEmpty) {
-        matchedKey = subName.isNotEmpty ? subName : 'محاضرات عامة';
+        matchedKey = subName.isNotEmpty ? subName : AppPrefs.tr('محاضرات عامة', 'General Lectures');
         grouped.putIfAbsent(matchedKey, () => []);
       }
       grouped[matchedKey]!.add(rec);
@@ -2440,19 +2466,18 @@ class MyAttendanceFullScreen extends StatelessWidget {
     final entries = grouped.entries.toList();
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
           title: Text(
-            'سجل حضوري الموثّق (${attendanceRecords.length})',
+            '${AppPrefs.tr('سجل حضوري الموثّق', 'My Verified Attendance')} (${attendanceRecords.length})',
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
         ),
         body: entries.isEmpty
-            ? const Center(
-                child: Text('لا توجد مواد أو سجلات حضور مسجلة بعد.'),
+            ? Center(
+                child: Text(AppPrefs.tr('لا توجد مواد أو سجلات حضور مسجلة بعد.', 'No attendance records yet.')),
               )
             : ListView.builder(
                 padding: const EdgeInsets.all(16),
@@ -2476,7 +2501,7 @@ class MyAttendanceFullScreen extends StatelessWidget {
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 15)),
                       subtitle: Text(
-                        'عدد مرات الحضور: ${recs.length} محاضرة',
+                        '${AppPrefs.tr('عدد مرات الحضور:', 'Attended:')} ${recs.length} ${AppPrefs.tr('محاضرة', 'lectures')}',
                         style: TextStyle(
                           color: recs.isNotEmpty ? Colors.green : Colors.grey,
                           fontWeight: FontWeight.w600,
@@ -2485,11 +2510,11 @@ class MyAttendanceFullScreen extends StatelessWidget {
                       ),
                       children: recs.isEmpty
                           ? [
-                              const Padding(
-                                padding: EdgeInsets.all(14),
+                              Padding(
+                                padding: const EdgeInsets.all(14),
                                 child: Text(
-                                  'لم يتم تسجيل حضور في هذه المادة بعد.',
-                                  style: TextStyle(color: Colors.grey),
+                                  AppPrefs.tr('لم يتم تسجيل حضور في هذه المادة بعد.', 'No attendance recorded for this subject yet.'),
+                                  style: const TextStyle(color: Colors.grey),
                                 ),
                               )
                             ]
@@ -2501,18 +2526,18 @@ class MyAttendanceFullScreen extends StatelessWidget {
                               final lecType =
                                   (r['lecture_type'] ?? 'نظري').toString();
                               final by =
-                                  (r['recorded_by'] ?? 'المندوب').toString();
+                                  (r['recorded_by'] ?? '').toString();
                               return ListTile(
                                 dense: true,
                                 leading: const Icon(Icons.verified_rounded,
                                     color: Colors.green, size: 20),
                                 title: Text(
-                                  'محاضرة ($lecType) ${dateStr.isNotEmpty ? '• $dateStr' : ''}',
+                                  '${AppPrefs.tr('محاضرة', 'Lecture')} ($lecType) ${dateStr.isNotEmpty ? '• $dateStr' : ''}',
                                   style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 13),
                                 ),
-                                subtitle: Text('بواسطة: $by',
+                                subtitle: Text('${AppPrefs.tr('بواسطة:', 'By:')} $by',
                                     style: const TextStyle(fontSize: 11.5)),
                               );
                             }).toList(),
@@ -2525,9 +2550,6 @@ class MyAttendanceFullScreen extends StatelessWidget {
   }
 }
 
-/// ============================================================================
-/// 3. شاشة الإشعارات الكاملة
-/// ============================================================================
 class NotificationsFullScreen extends StatelessWidget {
   final List<Map<String, dynamic>> announcements;
   const NotificationsFullScreen({super.key, required this.announcements});
@@ -2535,24 +2557,23 @@ class NotificationsFullScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
+    final primary = AppPrefs.primaryColor;
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
           title: Text(
-            'إشعارات الدفعة (${announcements.length})',
+            '${AppPrefs.tr('إشعارات الدفعة', 'Notifications')} (${announcements.length})',
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
         ),
         body: announcements.isEmpty
-            ? const Center(
-                child: Text('لا توجد إشعارات جديدة حالياً.',
-                    style: TextStyle(color: Colors.grey, fontSize: 15)),
+            ? Center(
+                child: Text(AppPrefs.tr('لا توجد إشعارات جديدة حالياً.', 'No new notifications currently.'),
+                    style: const TextStyle(color: Colors.grey, fontSize: 15)),
               )
             : ListView.builder(
                 padding: const EdgeInsets.all(16),
@@ -2568,7 +2589,7 @@ class NotificationsFullScreen extends StatelessWidget {
                       contentPadding: const EdgeInsets.all(14),
                       leading: CircleAvatar(
                         backgroundColor: primary.withOpacity(0.14),
-                        child: const Icon(Icons.notifications_active_rounded,
+                        child: Icon(Icons.notifications_active_rounded,
                             color: primary),
                       ),
                       title: Text((a['title'] ?? '').toString(),
@@ -2588,9 +2609,6 @@ class NotificationsFullScreen extends StatelessWidget {
   }
 }
 
-/// ============================================================================
-/// 4. شاشة الدعم والأجهزة (بدون بطاقة حالة الجهاز، وصندوق المحادثات للمشرفين فقط)
-/// ============================================================================
 class SupportAndDevicesScreen extends StatefulWidget {
   final String studentId;
   final String studentName;
@@ -2647,7 +2665,7 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
               20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
@@ -2655,25 +2673,25 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('مراسلة $recipientName',
+              Text('${AppPrefs.tr('مراسلة', 'Message')} $recipientName',
                   style: const TextStyle(
                       fontWeight: FontWeight.bold, fontSize: 16)),
               const SizedBox(height: 12),
               TextField(
                 controller: msgCtrl,
                 maxLines: 3,
-                decoration: const InputDecoration(
-                  hintText: 'اكتب رسالتك أو استفسارك هنا...',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  hintText: AppPrefs.tr('اكتب رسالتك أو استفسارك هنا...', 'Write your message or inquiry here...'),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                    backgroundColor: AppPrefs.pharmaPrimary,
+                    backgroundColor: AppPrefs.primaryColor,
                     foregroundColor: Colors.white),
                 icon: const Icon(Icons.send_rounded),
-                label: const Text('إرسال الرسالة'),
+                label: Text(AppPrefs.tr('إرسال الرسالة', 'Send Message')),
                 onPressed: () async {
                   final q = msgCtrl.text.trim();
                   if (q.isEmpty) return;
@@ -2691,8 +2709,8 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                   } catch (_) {}
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('✅ تم إرسال رسالتك بنجاح'),
+                      SnackBar(
+                        content: Text(AppPrefs.tr('✅ تم إرسال رسالتك بنجاح', '✅ Message sent successfully')),
                         backgroundColor: Colors.green,
                       ),
                     );
@@ -2709,17 +2727,16 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
+    final primary = AppPrefs.primaryColor;
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
-          title: const Text('الدعم والأجهزة',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          title: Text(AppPrefs.tr('الدعم والأجهزة', 'Support & Devices'),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
           actions: [
             IconButton(
               icon: const Icon(Icons.refresh_rounded),
@@ -2730,7 +2747,6 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // 1. بطاقة المساعد الذكي (روبوت الدعم)
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -2742,25 +2758,22 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: primary.withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(Icons.smart_toy_rounded,
-                        color: primary, size: 26),
+                    decoration: AppPrefs.iconBoxDecoration(primary, radius: 14),
+                    child: Icon(Icons.smart_toy_rounded,
+                        color: AppPrefs.iconForegroundColor(primary), size: 26),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('المساعد الذكي (روبوت الدعم)',
-                            style: TextStyle(
+                        Text(AppPrefs.tr('المساعد الذكي (روبوت الدعم)', 'Smart Support Bot'),
+                            style: const TextStyle(
                                 fontWeight: FontWeight.bold, fontSize: 14.5)),
-                        SizedBox(height: 3),
+                        const SizedBox(height: 3),
                         Text(
-                          'إجابات فورية للأسئلة الشائعة وإرسال الاستفسارات المنظمة',
-                          style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                          AppPrefs.tr('إجابات فورية للأسئلة الشائعة وإرسال الاستفسارات المنظمة', 'Instant answers & structured inquiries'),
+                          style: const TextStyle(fontSize: 11.5, color: Colors.grey),
                         ),
                       ],
                     ),
@@ -2768,22 +2781,21 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                   const SizedBox(width: 8),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF1565C0),
+                      backgroundColor: primary,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14)),
                     ),
                     icon: const Icon(Icons.smart_toy_outlined, size: 17),
-                    label: const Text('الروبوت',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    label: Text(AppPrefs.tr('الروبوت', 'Bot'),
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
                     onPressed: () =>
-                        _openDirectChatWithSupport('المساعد الذكي للدفعة'),
+                        _openDirectChatWithSupport(AppPrefs.tr('المساعد الذكي', 'Smart Bot')),
                   ),
                 ],
               ),
             ),
 
-            // 2. صندوق المحادثات الخاصة والردود (يظهر للمشرفين فقط ويُخفى عن الطلاب)
             if (widget.isAdmin) ...[
               const SizedBox(height: 14),
               Container(
@@ -2797,26 +2809,22 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: primary.withOpacity(0.14),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Icon(Icons.forum_rounded,
-                          color: primary, size: 26),
+                      decoration: AppPrefs.iconBoxDecoration(primary, radius: 14),
+                      child: Icon(Icons.forum_rounded,
+                          color: AppPrefs.iconForegroundColor(primary), size: 26),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('صندوق المحادثات الخاصة والردود',
-                              style: TextStyle(
+                          Text(AppPrefs.tr('صندوق المحادثات الخاصة والردود', 'Private Inquiries Inbox'),
+                              style: const TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 14.5)),
-                          SizedBox(height: 3),
+                          const SizedBox(height: 3),
                           Text(
-                            'عرض جميع محادثاتك الخاصة مع المطورين والمناديب والطلاب',
-                            style:
-                                TextStyle(fontSize: 11.5, color: Colors.grey),
+                            AppPrefs.tr('عرض جميع محادثاتك الخاصة مع المطورين والمناديب والطلاب', 'View all student & representative threads'),
+                            style: const TextStyle(fontSize: 11.5, color: Colors.grey),
                           ),
                         ],
                       ),
@@ -2824,14 +2832,14 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                     const SizedBox(width: 8),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1565C0),
+                        backgroundColor: primary,
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14)),
                       ),
                       icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                      label: const Text('فتح',
-                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      label: Text(AppPrefs.tr('فتح', 'Open'),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
                       onPressed: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -2845,8 +2853,8 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
             ],
 
             const SizedBox(height: 20),
-            const Text(
-              'فريق الدعم الفني والمطورين والمناديب',
+            Text(
+              AppPrefs.tr('فريق الدعم الفني والمطورين والمناديب', 'Technical Support & Representatives'),
               style: TextStyle(
                   fontWeight: FontWeight.bold, fontSize: 15, color: primary),
             ),
@@ -2854,7 +2862,7 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
 
             ..._teamMembers.map((m) {
               final name = (m['name'] ?? 'د. رامي حكمي').toString();
-              final role = (m['role'] ?? 'مطور التطبيق').toString();
+              final role = (m['role'] ?? AppPrefs.tr('مطور التطبيق', 'App Developer')).toString();
               return Card(
                 color: cardBg,
                 margin: const EdgeInsets.only(bottom: 10),
@@ -2866,13 +2874,13 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                   leading: CircleAvatar(
                     backgroundColor: primary.withOpacity(0.14),
                     child:
-                        const Icon(Icons.support_agent_rounded, color: primary),
+                        Icon(Icons.support_agent_rounded, color: primary),
                   ),
                   title: Text(name,
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 15)),
                   subtitle: Text(role,
-                      style: const TextStyle(color: primary, fontSize: 12.5)),
+                      style: TextStyle(color: primary, fontSize: 12.5)),
                   trailing: ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: primary,
@@ -2881,8 +2889,8 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                           borderRadius: BorderRadius.circular(12)),
                     ),
                     icon: const Icon(Icons.chat_rounded, size: 16),
-                    label: const Text('محادثة',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    label: Text(AppPrefs.tr('محادثة', 'Chat'),
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
                     onPressed: () => _openDirectChatWithSupport(name),
                   ),
                 ),
@@ -2895,7 +2903,6 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
   }
 }
 
-/// شاشة صندوق رسائل الطلاب للمشرفين
 class AdminStudentInboxScreen extends StatefulWidget {
   const AdminStudentInboxScreen({super.key});
 
@@ -2942,7 +2949,7 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
               20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
@@ -2951,7 +2958,7 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '${item['student_name'] ?? 'طالب'}',
+                '${item['student_name'] ?? ''}',
                 style:
                     const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
@@ -2961,18 +2968,18 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
               TextField(
                 controller: replyCtrl,
                 maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'اكتب الرد',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: AppPrefs.tr('اكتب الرد', 'Write Reply'),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                    backgroundColor: AppPrefs.pharmaPrimary,
+                    backgroundColor: AppPrefs.primaryColor,
                     foregroundColor: Colors.white),
                 icon: const Icon(Icons.send_rounded),
-                label: const Text('إرسال الرد'),
+                label: Text(AppPrefs.tr('إرسال الرد', 'Send Reply')),
                 onPressed: () async {
                   Navigator.pop(ctx);
                   try {
@@ -2996,22 +3003,21 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
+    final primary = AppPrefs.primaryColor;
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
-          title: const Text('صندوق رسائل الطلاب',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+          title: Text(AppPrefs.tr('صندوق رسائل الطلاب', 'Student Inbox'),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _threads.isEmpty
-                ? const Center(child: Text('لا توجد رسائل واردة حالياً'))
+                ? Center(child: Text(AppPrefs.tr('لا توجد رسائل واردة حالياً', 'No incoming messages')))
                 : ListView.builder(
                     padding: const EdgeInsets.all(16),
                     itemCount: _threads.length,
@@ -3025,11 +3031,10 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
                         child: ListTile(
                           leading: CircleAvatar(
                             backgroundColor: primary.withOpacity(0.14),
-                            child: const Icon(Icons.person_rounded,
-                                color: primary),
+                            child: Icon(Icons.person_rounded, color: primary),
                           ),
                           title: Text(
-                            (t['student_name'] ?? 'طالب').toString(),
+                            (t['student_name'] ?? '').toString(),
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
@@ -3037,80 +3042,19 @@ class _AdminStudentInboxScreenState extends State<AdminStudentInboxScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          trailing: const Icon(Icons.chevron_left_rounded),
+                          trailing: Icon(AppPrefs.isEnglish
+                              ? Icons.chevron_right_rounded
+                              : Icons.chevron_left_rounded),
                           onTap: () => _openThreadReply(t),
                         ),
                       );
                     },
                   ),
-        floatingActionButton: FloatingActionButton.extended(
-          backgroundColor: primary,
-          foregroundColor: Colors.white,
-          icon: const Icon(Icons.add_comment_rounded),
-          label: const Text('محادثة جديدة',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          onPressed: () {
-            final idCtrl = TextEditingController();
-            final msgCtrl = TextEditingController();
-            showDialog(
-              context: context,
-              builder: (ctx) => Directionality(
-                textDirection: TextDirection.rtl,
-                child: AlertDialog(
-                  title: const Text('بدء محادثة جديدة مع طالب'),
-                  content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextField(
-                        controller: idCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'رقم القيد أو اسم الطالب'),
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: msgCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'نص الرسالة'),
-                      ),
-                    ],
-                  ),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: const Text('إلغاء')),
-                    ElevatedButton(
-                      onPressed: () async {
-                        if (idCtrl.text.trim().isEmpty ||
-                            msgCtrl.text.trim().isEmpty) return;
-                        Navigator.pop(ctx);
-                        try {
-                          await UniversityCloudRouter.activeClient
-                              .from('assistant_inquiries')
-                              .insert({
-                            'student_id': idCtrl.text.trim(),
-                            'student_name': idCtrl.text.trim(),
-                            'question_text': msgCtrl.text.trim(),
-                            'status': 'answered',
-                          });
-                        } catch (_) {}
-                        _loadInbox();
-                      },
-                      child: const Text('إرسال'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
       ),
     );
   }
 }
 
-/// ============================================================================
-/// 5. حقيبة الصيدلي الإكلينيكي (3 تبويبات: تصفية الكرياتينين، جرعات الأطفال، القيم المخبرية)
-/// ============================================================================
 class ClinicalPharmacistBagScreen extends StatefulWidget {
   const ClinicalPharmacistBagScreen({super.key});
 
@@ -3149,33 +3093,30 @@ class _ClinicalPharmacistBagScreenState
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
+    final primary = AppPrefs.primaryColor;
 
     return DefaultTabController(
       length: 3,
       child: Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: Scaffold(
-          backgroundColor:
-              isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+          backgroundColor: AppPrefs.activeScaffoldBg,
           appBar: AppBar(
-            title: const Text('حقيبة الصيدلي الإكلينيكي',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            bottom: const TabBar(
+            title: Text(AppPrefs.tr('حقيبة الصيدلي الإكلينيكي', 'Clinical Pharmacist Bag'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            bottom: TabBar(
               indicatorColor: primary,
               labelColor: primary,
-              labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
               tabs: [
-                Tab(text: 'تصفية الكرياتينين'),
-                Tab(text: 'جرعات الأطفال'),
-                Tab(text: 'القيم المخبرية'),
+                Tab(text: AppPrefs.tr('تصفية الكرياتينين', 'CrCl Calculator')),
+                Tab(text: AppPrefs.tr('جرعات الأطفال', 'Pediatric Dosing')),
+                Tab(text: AppPrefs.tr('القيم المخبرية', 'Lab Reference')),
               ],
             ),
           ),
           body: TabBarView(
             children: [
-              // 1. Cockcroft-Gault Equation (CrCl)
               ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -3188,7 +3129,7 @@ class _ClinicalPharmacistBagScreenState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Align(
+                          Align(
                             alignment: Alignment.centerLeft,
                             child: Text(
                               'Cockcroft-Gault Equation (CrCl)',
@@ -3203,7 +3144,7 @@ class _ClinicalPharmacistBagScreenState
                             controller: _ageCtrl,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
-                              labelText: 'العمر (سنة)',
+                              labelText: AppPrefs.tr('العمر (سنة)', 'Age (years)'),
                               border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(14)),
                             ),
@@ -3213,7 +3154,7 @@ class _ClinicalPharmacistBagScreenState
                             controller: _weightCtrl,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
-                              labelText: 'الوزن (kg)',
+                              labelText: AppPrefs.tr('الوزن (kg)', 'Weight (kg)'),
                               border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(14)),
                             ),
@@ -3232,8 +3173,8 @@ class _ClinicalPharmacistBagScreenState
                           const SizedBox(height: 10),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
-                            title: const Text('أنثى (Female x 0.85)',
-                                style: TextStyle(fontWeight: FontWeight.bold)),
+                            title: Text(AppPrefs.tr('أنثى (Female x 0.85)', 'Female (x 0.85)'),
+                                style: const TextStyle(fontWeight: FontWeight.bold)),
                             value: _isFemale,
                             activeColor: primary,
                             onChanged: (v) => setState(() => _isFemale = v),
@@ -3263,8 +3204,8 @@ class _ClinicalPharmacistBagScreenState
                                   setState(() => _crclResult = val);
                                 }
                               },
-                              child: const Text('حساب تصفية الكرياتينين',
-                                  style: TextStyle(
+                              child: Text(AppPrefs.tr('حساب تصفية الكرياتينين', 'Calculate CrCl'),
+                                  style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15)),
                             ),
@@ -3280,7 +3221,7 @@ class _ClinicalPharmacistBagScreenState
                               child: Text(
                                 'CrCl = ${_crclResult!.toStringAsFixed(2)} mL/min',
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
                                     color: primary),
@@ -3294,7 +3235,6 @@ class _ClinicalPharmacistBagScreenState
                 ],
               ),
 
-              // 2. حاسبة جرعات الأطفال حسب الوزن
               ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -3307,8 +3247,8 @@ class _ClinicalPharmacistBagScreenState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Text(
-                            'حاسبة جرعات الأطفال حسب الوزن',
+                          Text(
+                            AppPrefs.tr('حاسبة جرعات الأطفال حسب الوزن', 'Pediatric Weight-Based Dosing'),
                             style: TextStyle(
                                 color: primary,
                                 fontWeight: FontWeight.bold,
@@ -3320,7 +3260,7 @@ class _ClinicalPharmacistBagScreenState
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             decoration: InputDecoration(
-                              labelText: 'وزن الطفل (kg)',
+                              labelText: AppPrefs.tr('وزن الطفل (kg)', 'Child Weight (kg)'),
                               border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(14)),
                             ),
@@ -3331,7 +3271,7 @@ class _ClinicalPharmacistBagScreenState
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             decoration: InputDecoration(
-                              labelText: 'الجرعة اليومية (mg/kg/day)',
+                              labelText: AppPrefs.tr('الجرعة اليومية (mg/kg/day)', 'Daily Dose (mg/kg/day)'),
                               border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(14)),
                             ),
@@ -3341,7 +3281,7 @@ class _ClinicalPharmacistBagScreenState
                             controller: _freqCtrl,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
-                              labelText: 'عدد الجرعات في اليوم (مثلاً: 3)',
+                              labelText: AppPrefs.tr('عدد الجرعات في اليوم (مثلاً: 3)', 'Doses per day (e.g. 3)'),
                               border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(14)),
                             ),
@@ -3372,8 +3312,8 @@ class _ClinicalPharmacistBagScreenState
                                   });
                                 }
                               },
-                              child: const Text('حساب الجرعة',
-                                  style: TextStyle(
+                              child: Text(AppPrefs.tr('حساب الجرعة', 'Calculate Dose'),
+                                  style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15)),
                             ),
@@ -3389,15 +3329,15 @@ class _ClinicalPharmacistBagScreenState
                               child: Column(
                                 children: [
                                   Text(
-                                    'الجرعة اليومية الكلية: ${_totalDailyDose!.toStringAsFixed(1)} mg/day',
-                                    style: const TextStyle(
+                                    '${AppPrefs.tr('الجرعة اليومية الكلية:', 'Total Daily Dose:')} ${_totalDailyDose!.toStringAsFixed(1)} mg/day',
+                                    style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         color: primary,
                                         fontSize: 15),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'الجرعة الواحدة: ${_singleDose!.toStringAsFixed(1)} mg لكل مرة',
+                                    '${AppPrefs.tr('الجرعة الواحدة:', 'Single Dose:')} ${_singleDose!.toStringAsFixed(1)} mg',
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 14),
@@ -3413,7 +3353,6 @@ class _ClinicalPharmacistBagScreenState
                 ],
               ),
 
-              // 3. القيم المخبرية
               ListView.builder(
                 padding: const EdgeInsets.all(16),
                 itemCount: _labValues.length,
@@ -3435,7 +3374,7 @@ class _ClinicalPharmacistBagScreenState
                               textDirection: TextDirection.ltr,
                               child: Text(
                                 lab['range']!,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: primary,
                                     fontWeight: FontWeight.bold,
                                     fontSize: 12.5),
@@ -3465,9 +3404,6 @@ class _ClinicalPharmacistBagScreenState
   }
 }
 
-/// ============================================================================
-/// 6. حقيبة المراجعة ليلة الامتحان (3 تبويبات: مرجع المواد، أسئلة مفضلة، ملفات مفضلة)
-/// ============================================================================
 class ExamNightReviewBagScreen extends StatefulWidget {
   final List<Map<String, dynamic>> subjects;
   final List<Map<String, dynamic>> referenceCards;
@@ -3551,34 +3487,30 @@ class _ExamNightReviewBagScreenState extends State<ExamNightReviewBagScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
+    final primary = AppPrefs.primaryColor;
 
     return DefaultTabController(
       length: 3,
       child: Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: AppPrefs.textDirection,
         child: Scaffold(
-          backgroundColor:
-              isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+          backgroundColor: AppPrefs.activeScaffoldBg,
           appBar: AppBar(
-            title: const Text('حقيبة المراجعة ليلة الامتحان',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            title: Text(AppPrefs.tr('حقيبة المراجعة ليلة الامتحان', 'Exam Night Review Bag'),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
             bottom: TabBar(
               indicatorColor: primary,
               labelColor: primary,
-              labelStyle:
-                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
               tabs: [
-                const Tab(text: 'مرجع المواد'),
-                Tab(text: 'أسئلة مفضلة (${_favQuestions.length})'),
-                Tab(text: 'ملفات مفضلة (${_favMaterials.length})'),
+                Tab(text: AppPrefs.tr('مرجع المواد', 'Subject Refs')),
+                Tab(text: '${AppPrefs.tr('أسئلة مفضلة', 'Fav Questions')} (${_favQuestions.length})'),
+                Tab(text: '${AppPrefs.tr('ملفات مفضلة', 'Fav Files')} (${_favMaterials.length})'),
               ],
             ),
           ),
           body: TabBarView(
             children: [
-              // 1. مرجع المواد
               ListView.builder(
                 padding: const EdgeInsets.all(16),
                 itemCount: widget.subjects.length,
@@ -3600,19 +3532,16 @@ class _ExamNightReviewBagScreenState extends State<ExamNightReviewBagScreen> {
                       leading: Container(
                         width: 40,
                         height: 40,
-                        decoration: BoxDecoration(
-                          color: vis.color.withOpacity(0.14),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(vis.icon, color: vis.color),
+                        decoration: AppPrefs.iconBoxDecoration(vis.color, radius: 12),
+                        child: Icon(vis.icon, color: AppPrefs.iconForegroundColor(vis.color)),
                       ),
                       title: Text(sName,
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 15)),
                       subtitle: Text(
                         matchingRefs.isEmpty
-                            ? 'لا توجد بطاقات مرجعية مضافة بعد'
-                            : '${matchingRefs.length} بطاقة مرجعية',
+                            ? AppPrefs.tr('لا توجد بطاقات مرجعية مضافة بعد', 'No reference cards added yet')
+                            : '${matchingRefs.length} ${AppPrefs.tr('بطاقة مرجعية', 'reference cards')}',
                         style:
                             const TextStyle(fontSize: 11.5, color: Colors.grey),
                       ),
@@ -3630,11 +3559,10 @@ class _ExamNightReviewBagScreenState extends State<ExamNightReviewBagScreen> {
                 },
               ),
 
-              // 2. أسئلة مفضلة
               _favQuestions.isEmpty
-                  ? const Center(
-                      child: Text('لا توجد أسئلة مفضلة محفوظة بعد',
-                          style: TextStyle(color: Colors.grey)))
+                  ? Center(
+                      child: Text(AppPrefs.tr('لا توجد أسئلة مفضلة محفوظة بعد', 'No bookmarked questions yet'),
+                          style: const TextStyle(color: Colors.grey)))
                   : ListView.builder(
                       padding: const EdgeInsets.all(16),
                       itemCount: _favQuestions.length,
@@ -3668,11 +3596,10 @@ class _ExamNightReviewBagScreenState extends State<ExamNightReviewBagScreen> {
                       },
                     ),
 
-              // 3. ملفات مفضلة (تُفتح في العارض العام الموحد WpsStyleDocumentViewerScreen)
               _favMaterials.isEmpty
-                  ? const Center(
-                      child: Text('لا توجد ملفات مفضلة محفوظة بعد',
-                          style: TextStyle(color: Colors.grey)))
+                  ? Center(
+                      child: Text(AppPrefs.tr('لا توجد ملفات مفضلة محفوظة بعد', 'No bookmarked files yet'),
+                          style: const TextStyle(color: Colors.grey)))
                   : ListView.builder(
                       padding: const EdgeInsets.all(16),
                       itemCount: _favMaterials.length,
@@ -3697,7 +3624,7 @@ class _ExamNightReviewBagScreenState extends State<ExamNightReviewBagScreen> {
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold)),
                             subtitle: Text(fType.toUpperCase()),
-                            trailing: const Icon(Icons.auto_stories_rounded,
+                            trailing: Icon(Icons.auto_stories_rounded,
                                 color: primary),
                             onTap: () {
                               WpsStyleDocumentViewerScreen.openAnyFile(

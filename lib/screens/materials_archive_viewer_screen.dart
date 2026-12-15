@@ -255,15 +255,15 @@ class _LevelsArchiveScreenState extends State<LevelsArchiveScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final primary = AppPrefs.primaryColor;
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
-          title: const Text(
-            'أرشيف المستويات والمواد',
+          title: Text(
+            AppPrefs.tr('أرشيف المستويات والمواد', 'Levels & Materials Archive'),
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
           ),
           actions: [
@@ -326,8 +326,8 @@ class _LevelsArchiveScreenState extends State<LevelsArchiveScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.archive_rounded),
-                      label: const Text(
-                        'حفظ وأرشفة المستوى الحالي الآن',
+                      label: Text(
+                        AppPrefs.tr('حفظ وأرشفة المستوى الحالي الآن', 'Archive Current Level Now'),
                         style: TextStyle(fontWeight: FontWeight.bold),
                       ),
                       onPressed: _archivingNow ? null : _archiveCurrentLevel,
@@ -338,8 +338,8 @@ class _LevelsArchiveScreenState extends State<LevelsArchiveScreen> {
             ),
 
             const SizedBox(height: 20),
-            const Text(
-              'المستويات المحفوظة في الأرشيف',
+            Text(
+              AppPrefs.tr('المستويات المحفوظة في الأرشيف', 'Saved Level Archives'),
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             const SizedBox(height: 10),
@@ -444,9 +444,9 @@ class _ArchivedLevelDetailScreen extends StatelessWidget {
     final offlinePaths = Map<String, dynamic>.from((archiveData['offline_paths'] as Map?) ?? {});
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor: isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(title: Text(label)),
         body: subjects.isEmpty
             ? const Center(child: Text('لا توجد مواد في هذا الأرشيف'))

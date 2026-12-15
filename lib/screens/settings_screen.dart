@@ -28,6 +28,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _studentGender = 'male';
   String _uniEmail = '';
   String _practicalGroup = 'A';
+  String _collegeName = 'كلية الصيدلة';
+  String _departmentName = 'صيدلة عامة';
+  int _levelNumber = 1;
   String _roleLabel = '';
   String _avatarPath = '';
   String _lastSync = 'الآن';
@@ -54,11 +57,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final isVip = prefs.getBool('is_vip_admin') ?? false;
     if (!mounted) return;
     setState(() {
-      _studentName = prefs.getString('student_name') ?? 'طالب صناع الدواء';
+      _studentName = prefs.getString('student_name') ?? 'طالب جامعي';
       _studentId = prefs.getString('student_id') ?? '---';
       _studentGender = prefs.getString('student_gender') ?? 'male';
       _uniEmail = prefs.getString('university_email') ?? '';
       _practicalGroup = prefs.getString('practical_group') ?? 'A';
+      _collegeName = prefs.getString('college_name') ?? 'كلية الصيدلة';
+      _departmentName = prefs.getString('department_name') ?? 'صيدلة عامة';
+      _levelNumber = prefs.getInt('level_number') ?? 1;
       _avatarPath = prefs.getString('student_avatar_path') ?? '';
       _lastSync = prefs.getString('last_sync_label') ?? 'متزامن';
       if (isVip) {
@@ -68,8 +74,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _roleLabel =
             AppPrefs.tr('مشرف / مندوب الدفعة', 'Batch Admin / Representative');
       } else {
-        _roleLabel =
-            AppPrefs.tr('طالب / طالبة — دفعة 39', 'Student — Batch 39');
+        _roleLabel = AppPrefs.tr('طالب جامعي', 'University Student');
       }
     });
   }
@@ -80,7 +85,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        color: isDark ? AppPrefs.activeCardBg : Colors.white,
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
@@ -117,16 +122,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required VoidCallback onTap,
     Widget? trailingBadge,
   }) {
+    final boxSize = AppPrefs.scaledIconSize(40);
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       leading: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: iconBg,
-          borderRadius: BorderRadius.circular(13),
+        width: boxSize,
+        height: boxSize,
+        decoration: AppPrefs.iconBoxDecoration(iconBg, radius: 13),
+        child: Icon(
+          icon,
+          color: AppPrefs.iconForegroundColor(iconBg),
+          size: AppPrefs.scaledIconSize(22),
         ),
-        child: Icon(icon, color: Colors.white, size: 22),
       ),
       title: Text(
         title,
@@ -144,6 +151,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ? Icons.chevron_right_rounded
                 : Icons.chevron_left_rounded,
             color: Colors.grey,
+            size: AppPrefs.scaledIconSize(22),
           ),
       onTap: onTap,
     );
@@ -166,6 +174,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
+        final currentThemeName = AppPrefs.isEnglish
+            ? AppPrefs.currentTheme.nameEn
+            : AppPrefs.currentTheme.nameAr;
+
         final List<Widget> notificationsGroup = [
           if (_matchesSearch(
             'الإشعارات',
@@ -191,23 +203,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         final List<Widget> appearanceSecurityGroup = [
           if (_matchesSearch(
-            'المظهر والخطوط',
-            'Appearance and fonts',
-            'الوضع الفاتح والداكن، الخلفيات، ونوع الخط',
-            'Theme, wallpapers, font & size',
+            'الخلفيات والسمات',
+            'Wallpapers and themes',
+            'سمات الكليات والتخصصات (14 سمة فاتحة وداكنة)، وتغيير أشكال الأيقونات والخلفيات',
+            '14 College Light & Dark Themes, Icon Styles & Wallpapers',
           ))
             _samsungNavTile(
               icon: Icons.palette_rounded,
-              iconBg: const Color(0xFF26A69A),
-              title: AppPrefs.tr('المظهر والخطوط', 'Appearance and fonts'),
-              subtitle: AppPrefs.tr(
-                'الوضع الفاتح والداكن، الخلفيات، ونوع الخط',
-                'Theme, wallpapers, font & size',
-              ),
+              iconBg: AppPrefs.primaryColor,
+              title: AppPrefs.tr('الخلفيات والسمات', 'Wallpapers and themes'),
+              subtitle:
+                  '${AppPrefs.tr('السمة النشطة:', 'Active theme:')} $currentThemeName',
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                    builder: (_) => const _AppearanceAndFontsSubPage()),
+                    builder: (_) => const _WallpapersAndThemesSubPage()),
               ),
             ),
           if (_matchesSearch(
@@ -262,21 +272,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           if (_matchesSearch(
-            'الإدارة العامة واللغة',
-            'General management and language',
-            'اللغة، مجموعة العملي، وعرض المواد',
-            'Language, practical group & layout',
+            'الإدارة العامة',
+            'General management',
+            'اللغة، نوع الخط وحجمه، مجموعة العملي، وعرض المواد',
+            'Language, font style & size, practical group & layout',
           ))
             _samsungNavTile(
               icon: Icons.tune_rounded,
               iconBg: const Color(0xFF5C6BC0),
-              title: AppPrefs.tr(
-                'الإدارة العامة واللغة',
-                'General management and language',
-              ),
+              title: AppPrefs.tr('الإدارة العامة', 'General management'),
               subtitle: AppPrefs.tr(
-                'اللغة، مجموعة العملي، وعرض المواد',
-                'Language, practical group & layout',
+                'اللغة، نوع الخط وحجمه، مجموعة العملي، وعرض المواد',
+                'Language, font style & size, practical group & layout',
               ),
               onTap: () async {
                 await Navigator.push(
@@ -301,8 +308,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               iconBg: const Color(0xFF1E88E5),
               title: AppPrefs.tr('تحديث التطبيق', 'Software update'),
               subtitle: AppPrefs.tr(
-                'التحقق من وجود تحديثات وتثبيتها مباشرة (v2.6.0)',
-                'Check for updates and install directly (v2.6.0)',
+                'التحقق من وجود تحديثات وتثبيتها مباشرة (v3.2.0)',
+                'Check for updates and install directly (v3.2.0)',
               ),
               onTap: () => Navigator.push(
                 context,
@@ -337,8 +344,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               backgroundColor: AppPrefs.hasActiveWallpaper
                   ? Colors.transparent
                   : (isDark
-                      ? AppPrefs.darkScaffoldBg
-                      : AppPrefs.pharmaScaffoldBg),
+                      ? AppPrefs.activeScaffoldBg
+                      : AppPrefs.activeScaffoldBg),
               appBar: AppBar(
                 backgroundColor: Colors.transparent,
                 elevation: 0,
@@ -366,7 +373,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     tooltip: AppPrefs.tr('بحث في الإعدادات', 'Search settings'),
                     icon: Icon(
                       _isSearching ? Icons.close_rounded : Icons.search_rounded,
-                      size: 22,
+                      size: AppPrefs.scaledIconSize(22),
                     ),
                     onPressed: () {
                       setState(() {
@@ -393,7 +400,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: CircleAvatar(
                           radius: 26,
                           backgroundColor:
-                              AppPrefs.pharmaPrimary.withOpacity(0.15),
+                              AppPrefs.primaryColor.withOpacity(0.15),
                           backgroundImage:
                               hasAvatar ? FileImage(File(_avatarPath)) : null,
                           child: hasAvatar
@@ -402,8 +409,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   _studentGender == 'female'
                                       ? Icons.face_3_rounded
                                       : Icons.face_rounded,
-                                  color: AppPrefs.pharmaPrimary,
-                                  size: 30,
+                                  color: AppPrefs.primaryColor,
+                                  size: AppPrefs.scaledIconSize(30),
                                 ),
                         ),
                         title: Text(
@@ -412,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               fontWeight: FontWeight.bold, fontSize: 15.5),
                         ),
                         subtitle: Text(
-                          '${AppPrefs.tr('رقم القيد:', 'ID:')} $_studentId • ${_studentGender == 'female' ? AppPrefs.tr('شطر الطالبات', 'Female Section') : AppPrefs.tr('شطر الطلاب', 'Male Section')}',
+                          '${AppPrefs.tr('رقم القيد:', 'ID:')} $_studentId • $_collegeName — $_departmentName',
                           style:
                               const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
@@ -432,6 +439,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 gender: _studentGender,
                                 uniEmail: _uniEmail,
                                 practicalGroup: _practicalGroup,
+                                collegeName: _collegeName,
+                                departmentName: _departmentName,
+                                levelNumber: _levelNumber,
                                 roleLabel: _roleLabel,
                                 initialAvatarPath: _avatarPath,
                               ),
@@ -483,6 +493,9 @@ class _AccountInfoSubPage extends StatefulWidget {
   final String gender;
   final String uniEmail;
   final String practicalGroup;
+  final String collegeName;
+  final String departmentName;
+  final int levelNumber;
   final String roleLabel;
   final String initialAvatarPath;
 
@@ -492,6 +505,9 @@ class _AccountInfoSubPage extends StatefulWidget {
     required this.gender,
     required this.uniEmail,
     required this.practicalGroup,
+    required this.collegeName,
+    required this.departmentName,
+    required this.levelNumber,
     required this.roleLabel,
     required this.initialAvatarPath,
   });
@@ -523,29 +539,34 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
   }
 
   Future<void> _pickAndSaveProfilePhoto() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image);
-    if (res != null && res.files.single.path != null) {
-      final src = File(res.files.single.path!);
-      final dir = await getApplicationDocumentsDirectory();
-      final dest = File(
-          '${dir.path}/student_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await src.copy(dest.path);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('student_avatar_path', dest.path);
-      if (mounted) {
-        setState(() => _avatarPath = dest.path);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppPrefs.tr(
-                '✅ تم تحديث صورتك الشخصية وحفظها بنجاح.',
-                '✅ Profile photo updated and saved.',
+    AppLockGuard.isPickingExternalFile = true;
+    try {
+      final res = await FilePicker.platform.pickFiles(type: FileType.image);
+      if (res != null && res.files.single.path != null) {
+        final src = File(res.files.single.path!);
+        final dir = await getApplicationDocumentsDirectory();
+        final dest = File(
+            '${dir.path}/student_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
+        await src.copy(dest.path);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('student_avatar_path', dest.path);
+        if (mounted) {
+          setState(() => _avatarPath = dest.path);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                AppPrefs.tr(
+                  '✅ تم تحديث صورتك الشخصية وحفظها بنجاح.',
+                  '✅ Profile photo updated and saved.',
+                ),
               ),
+              backgroundColor: Colors.green,
             ),
-            backgroundColor: Colors.green,
-          ),
-        );
+          );
+        }
       }
+    } finally {
+      AppLockGuard.isPickingExternalFile = false;
     }
   }
 
@@ -585,16 +606,35 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
     }
   }
 
+  String _levelArabicLabel(int lvl) {
+    switch (lvl) {
+      case 1:
+        return AppPrefs.tr('المستوى الأول', 'Level 1');
+      case 2:
+        return AppPrefs.tr('المستوى الثاني', 'Level 2');
+      case 3:
+        return AppPrefs.tr('المستوى الثالث', 'Level 3');
+      case 4:
+        return AppPrefs.tr('المستوى الرابع', 'Level 4');
+      case 5:
+        return AppPrefs.tr('المستوى الخامس', 'Level 5');
+      case 6:
+        return AppPrefs.tr('المستوى السادس', 'Level 6');
+      default:
+        return AppPrefs.tr('المستوى $lvl', 'Level $lvl');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasAvatar = _avatarPath.isNotEmpty && File(_avatarPath).existsSync();
+    final primary = AppPrefs.primaryColor;
 
     return Directionality(
       textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
           title: Text(
             AppPrefs.tr('معلومات الحساب الجامعي', 'University Account Info'),
@@ -615,8 +655,7 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                       children: [
                         CircleAvatar(
                           radius: 44,
-                          backgroundColor:
-                              AppPrefs.pharmaPrimary.withOpacity(0.15),
+                          backgroundColor: primary.withOpacity(0.15),
                           backgroundImage:
                               hasAvatar ? FileImage(File(_avatarPath)) : null,
                           child: hasAvatar
@@ -626,7 +665,7 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                                       ? Icons.face_3_rounded
                                       : Icons.face_rounded,
                                   size: 48,
-                                  color: AppPrefs.pharmaPrimary,
+                                  color: primary,
                                 ),
                         ),
                         InkWell(
@@ -635,7 +674,7 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                           child: Container(
                             padding: const EdgeInsets.all(7),
                             decoration: BoxDecoration(
-                              color: AppPrefs.pharmaPrimary,
+                              color: primary,
                               shape: BoxShape.circle,
                               border: Border.all(color: Colors.white, width: 2),
                             ),
@@ -655,12 +694,12 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                     const SizedBox(height: 4),
                     Text(
                       AppPrefs.tr(
-                        'دفعة 39 صيدلة (صناع الدواء) — جامعة صنعاء',
-                        'Batch 39 Pharmacy (Sonaa Al-Dawa) — Sanaa University',
+                        '${widget.collegeName} (${widget.departmentName}) — جامعة صنعاء',
+                        '${widget.collegeName} (${widget.departmentName}) — Sana\'a University',
                       ),
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          color: AppPrefs.pharmaPrimary,
+                      style: TextStyle(
+                          color: primary,
                           fontWeight: FontWeight.w600,
                           fontSize: 13),
                     ),
@@ -670,11 +709,11 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: isDark
-                            ? const Color(0xFF0F2926)
-                            : const Color(0xFFE0F2F1).withOpacity(0.55),
+                            ? primary.withOpacity(0.12)
+                            : primary.withOpacity(0.06),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: const Color(0xFF80CBC4),
+                          color: primary.withOpacity(0.45),
                           width: 1.4,
                         ),
                       ),
@@ -688,6 +727,21 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                           _infoRow(
                             AppPrefs.tr('رقم القيد الجامعي', 'Student ID'),
                             widget.studentId,
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            AppPrefs.tr('الكلية', 'College'),
+                            widget.collegeName,
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            AppPrefs.tr('التخصص', 'Major / Department'),
+                            widget.departmentName,
+                          ),
+                          const Divider(height: 14),
+                          _infoRow(
+                            AppPrefs.tr('المستوى الدراسي', 'Academic Level'),
+                            _levelArabicLabel(widget.levelNumber),
                           ),
                           const Divider(height: 14),
                           _infoRow(
@@ -730,8 +784,8 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                                     ),
                                   ),
                                   const SizedBox(width: 5),
-                                  const Icon(Icons.verified_rounded,
-                                      color: Colors.teal, size: 17),
+                                  Icon(Icons.verified_rounded,
+                                      color: primary, size: 17),
                                 ],
                               ),
                             ],
@@ -775,7 +829,7 @@ class _AccountInfoSubPageState extends State<_AccountInfoSubPage> {
                           height: 48,
                           child: ElevatedButton(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppPrefs.pharmaPrimary,
+                              backgroundColor: primary,
                               foregroundColor: Colors.white,
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12)),
@@ -831,15 +885,14 @@ class _NotificationsSubPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppPrefs.primaryColor;
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
           textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor:
-                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            backgroundColor: AppPrefs.activeScaffoldBg,
             appBar:
                 AppBar(title: Text(AppPrefs.tr('الإشعارات', 'Notifications'))),
             body: ListView(
@@ -857,14 +910,13 @@ class _NotificationsSubPage extends StatelessWidget {
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         value: AppPrefs.notifyAll,
-                        activeColor: AppPrefs.pharmaPrimary,
+                        activeColor: primary,
                         onChanged: (v) =>
                             AppPrefs.setTogglePref('notify_all', v),
                       ),
                       const Divider(height: 1),
                       ListTile(
-                        leading: const Icon(Icons.music_note_rounded,
-                            color: AppPrefs.pharmaPrimary),
+                        leading: Icon(Icons.music_note_rounded, color: primary),
                         title: Text(
                           AppPrefs.tr('نغمة الإشعارات الموحدة (تلقائية)',
                               'Unified App Notification Tone (Auto)'),
@@ -880,8 +932,7 @@ class _NotificationsSubPage extends StatelessWidget {
                         ),
                         trailing: IconButton(
                           tooltip: AppPrefs.tr('تجربة النغمة', 'Test Tone'),
-                          icon: const Icon(Icons.volume_up_rounded,
-                              color: AppPrefs.pharmaPrimary),
+                          icon: Icon(Icons.volume_up_rounded, color: primary),
                           onPressed: () {
                             NotificationService.instance
                                 .playSelectedTonePreview('unified_default');
@@ -895,7 +946,7 @@ class _NotificationsSubPage extends StatelessWidget {
                               'Vibration with notifications & check-in'),
                         ),
                         value: AppPrefs.vibrationEnabled,
-                        activeColor: AppPrefs.pharmaPrimary,
+                        activeColor: primary,
                         onChanged: (v) =>
                             AppPrefs.setTogglePref('vibration_enabled', v),
                       ),
@@ -907,7 +958,7 @@ class _NotificationsSubPage extends StatelessWidget {
                               'Batch, assignments, schedule & attendance alerts'),
                         ),
                         value: AppPrefs.notifyAcademic,
-                        activeColor: AppPrefs.pharmaPrimary,
+                        activeColor: primary,
                         onChanged: AppPrefs.notifyAll
                             ? (v) =>
                                 AppPrefs.setTogglePref('notify_academic', v)
@@ -920,7 +971,7 @@ class _NotificationsSubPage extends StatelessWidget {
                               'Private messages & support replies'),
                         ),
                         value: AppPrefs.notifyPrivate,
-                        activeColor: AppPrefs.pharmaPrimary,
+                        activeColor: primary,
                         onChanged: AppPrefs.notifyAll
                             ? (v) => AppPrefs.setTogglePref('notify_private', v)
                             : null,
@@ -932,7 +983,7 @@ class _NotificationsSubPage extends StatelessWidget {
                               'Mute public batch chat notifications'),
                         ),
                         value: AppPrefs.muteBatchChat,
-                        activeColor: AppPrefs.pharmaPrimary,
+                        activeColor: primary,
                         onChanged: AppPrefs.notifyAll
                             ? (v) =>
                                 AppPrefs.setTogglePref('mute_batch_chat', v)
@@ -992,7 +1043,7 @@ class _NotificationsSubPage extends StatelessWidget {
               color: selected ? Colors.white : null,
               fontWeight: FontWeight.bold)),
       selected: selected,
-      selectedColor: AppPrefs.pharmaPrimary,
+      selectedColor: AppPrefs.primaryColor,
       onSelected: (_) async {
         await AppPrefs.setDhikrInterval(mins);
         if (mins > 0) {
@@ -1006,114 +1057,187 @@ class _NotificationsSubPage extends StatelessWidget {
   }
 }
 
-class _AppearanceAndFontsSubPage extends StatelessWidget {
-  const _AppearanceAndFontsSubPage();
+/// ============================================================================
+/// قسم «الخلفيات والسمات»: يضم 14 سمة (7 فاتحة + 7 داكنة) بأسلوب سمات سامسونج + الخلفيات
+/// ============================================================================
+class _WallpapersAndThemesSubPage extends StatelessWidget {
+  const _WallpapersAndThemesSubPage();
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final lightThemes =
+        AppPrefs.availableThemes.where((t) => !t.isDark).toList();
+    final darkThemes =
+        AppPrefs.availableThemes.where((t) => t.isDark).toList();
+
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
           textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor:
-                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            backgroundColor: AppPrefs.activeScaffoldBg,
             appBar: AppBar(
-                title: Text(
-                    AppPrefs.tr('المظهر والخطوط', 'Appearance and fonts'))),
+              title: Text(
+                  AppPrefs.tr('الخلفيات والسمات', 'Wallpapers and themes')),
+            ),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                // بطاقة الخلفيات ودرجة التعتيم كعنصر قابل للفتح
                 Card(
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(22)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
+                    leading: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: AppPrefs.iconBoxDecoration(
+                          AppPrefs.primaryColor,
+                          radius: 13),
+                      child: Icon(Icons.wallpaper_rounded,
+                          color: AppPrefs.iconForegroundColor(
+                              AppPrefs.primaryColor)),
+                    ),
+                    title: Text(
+                      AppPrefs.tr('الخلفيات المخصصة ودرجة التعتيم',
+                          'Custom Wallpapers & Dimming'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      AppPrefs.hasActiveWallpaper
+                          ? AppPrefs.tr('خلفية مخصصة مفعّلة', 'Custom wallpaper active')
+                          : AppPrefs.tr('اختيار خلفية من المعرض وضبط التعتيم',
+                              'Choose gallery wallpaper & dim level'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: Icon(AppPrefs.isEnglish
+                        ? Icons.chevron_right_rounded
+                        : Icons.chevron_left_rounded),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const _WallpapersSubPage()),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 18),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    AppPrefs.tr('السمات الفاتحة للكليات والتخصصات (7 سمات)',
+                        'Light College & Specialty Themes (7)'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 15),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _buildThemeGrid(lightThemes),
+
+                const SizedBox(height: 20),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    AppPrefs.tr('السمات الداكنة الليلية (7 سمات)',
+                        'Dark Night Themes (7)'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 15),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _buildThemeGrid(darkThemes),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildThemeGrid(List<AppThemeSpec> themes) {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: themes.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 1.15,
+      ),
+      itemBuilder: (_, idx) {
+        final t = themes[idx];
+        final selected = AppPrefs.currentTheme.id == t.id;
+        return GestureDetector(
+          onTap: () => AppPrefs.setThemePreset(t.id),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: t.cardBg,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected ? t.primary : Colors.grey.withOpacity(0.3),
+                width: selected ? 2.5 : 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // معاينة مصغرة للخلفية وأشكال الأيقونات في السمة
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: t.scaffoldBg,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        Expanded(
-                          child: _themeModeCard(
-                            title: AppPrefs.tr('فاتح (صيدلاني)', 'Light'),
-                            selected: !AppPrefs.isDark,
-                            previewBg: const Color(0xFFF4F8F7),
-                            previewCard: Colors.white,
-                            onTap: () => AppPrefs.setThemePreset('light'),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: _themeModeCard(
-                            title: AppPrefs.tr('داكن (ليلي)', 'Dark'),
-                            selected: AppPrefs.isDark,
-                            previewBg: const Color(0xFF0F172A),
-                            previewCard: const Color(0xFF1E293B),
-                            onTap: () => AppPrefs.setThemePreset('dark'),
-                          ),
-                        ),
+                        _previewThemeIcon(
+                            t, Icons.menu_book_rounded, t.primary),
+                        _previewThemeIcon(
+                            t, Icons.radar_rounded, t.secondary),
+                        _previewThemeIcon(
+                            t, Icons.school_rounded, t.primary),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Card(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(22)),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 6),
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFFE0F2F1),
-                          child: Icon(Icons.wallpaper_rounded,
-                              color: AppPrefs.pharmaPrimary),
-                        ),
-                        title: Text(
-                            AppPrefs.tr('الخلفيات ودرجة التعتيم',
-                                'Wallpapers & Dimming'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(AppPrefs.tr(
-                            'اختيار خلفية الدفعة أو من المعرض وضبط التعتيم',
-                            'Choose batch or gallery wallpaper & dim level')),
-                        trailing: Icon(AppPrefs.isEnglish
-                            ? Icons.chevron_right_rounded
-                            : Icons.chevron_left_rounded),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => const _WallpapersSubPage()),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(
+                      selected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: selected ? t.primary : Colors.grey,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        AppPrefs.isEnglish ? t.nameEn : t.nameAr,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: t.isDark ? Colors.white : Colors.black87,
                         ),
                       ),
-                      const Divider(height: 1, indent: 64),
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 6),
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFFE0F2F1),
-                          child: Icon(Icons.font_download_rounded,
-                              color: AppPrefs.pharmaPrimary),
-                        ),
-                        title: Text(
-                            AppPrefs.tr('نوع الخط وحجم النص',
-                                'Font Style & Text Size'),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(
-                            '${AppPrefs.tr('الخط الحالي:', 'Current font:')} ${AppPrefs.fontFamily}'),
-                        trailing: Icon(AppPrefs.isEnglish
-                            ? Icons.chevron_right_rounded
-                            : Icons.chevron_left_rounded),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => const _FontAndSizeSubPage()),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1123,69 +1247,46 @@ class _AppearanceAndFontsSubPage extends StatelessWidget {
     );
   }
 
-  Widget _themeModeCard({
-    required String title,
-    required bool selected,
-    required Color previewBg,
-    required Color previewCard,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        children: [
-          Container(
-            height: 105,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: previewBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: selected
-                    ? AppPrefs.pharmaPrimary
-                    : Colors.grey.withOpacity(0.35),
-                width: selected ? 2.5 : 1,
-              ),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  height: 22,
-                  decoration: BoxDecoration(
-                      color: previewCard,
-                      borderRadius: BorderRadius.circular(6)),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  height: 22,
-                  decoration: BoxDecoration(
-                      color: previewCard,
-                      borderRadius: BorderRadius.circular(6)),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                selected
-                    ? Icons.radio_button_checked_rounded
-                    : Icons.radio_button_off_rounded,
-                color: selected ? AppPrefs.pharmaPrimary : Colors.grey,
-                size: 20,
-              ),
-              const SizedBox(width: 6),
-              Text(title,
-                  style: TextStyle(
-                      fontWeight:
-                          selected ? FontWeight.bold : FontWeight.normal)),
-            ],
-          ),
-        ],
-      ),
+  Widget _previewThemeIcon(AppThemeSpec t, IconData icon, Color c) {
+    BoxDecoration dec;
+    Color fg = c;
+    switch (t.iconStyle) {
+      case 'outlined':
+        dec = BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c, width: 1.5),
+        );
+        break;
+      case 'sharp':
+        dec = BoxDecoration(
+          color: c.withOpacity(0.18),
+          borderRadius: BorderRadius.circular(3),
+        );
+        break;
+      case 'duotone':
+        dec = BoxDecoration(
+          color: c.withOpacity(0.2),
+          shape: BoxShape.circle,
+        );
+        break;
+      case 'classic':
+        dec = BoxDecoration(
+          color: c,
+          borderRadius: BorderRadius.circular(10),
+        );
+        fg = Colors.white;
+        break;
+      default:
+        dec = BoxDecoration(
+          color: c.withOpacity(0.18),
+          borderRadius: BorderRadius.circular(12),
+        );
+    }
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: dec,
+      child: Icon(icon, color: fg, size: 17),
     );
   }
 }
@@ -1194,20 +1295,25 @@ class _WallpapersSubPage extends StatelessWidget {
   const _WallpapersSubPage();
 
   Future<void> _pickGalleryWallpaper(BuildContext context) async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image);
-    if (res != null && res.files.single.path != null) {
-      final src = File(res.files.single.path!);
-      final dir = await getApplicationDocumentsDirectory();
-      final dest = File(
-          '${dir.path}/user_custom_wallpaper_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await src.copy(dest.path);
-      await AppPrefs.setWallpaper('gallery', dest.path);
+    AppLockGuard.isPickingExternalFile = true;
+    try {
+      final res = await FilePicker.platform.pickFiles(type: FileType.image);
+      if (res != null && res.files.single.path != null) {
+        final src = File(res.files.single.path!);
+        final dir = await getApplicationDocumentsDirectory();
+        final dest = File(
+            '${dir.path}/user_custom_wallpaper_${DateTime.now().millisecondsSinceEpoch}.jpg');
+        await src.copy(dest.path);
+        await AppPrefs.setWallpaper('gallery', dest.path);
+      }
+    } finally {
+      AppLockGuard.isPickingExternalFile = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppPrefs.primaryColor;
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
@@ -1217,9 +1323,7 @@ class _WallpapersSubPage extends StatelessWidget {
             child: Scaffold(
               backgroundColor: AppPrefs.hasActiveWallpaper
                   ? Colors.transparent
-                  : (isDark
-                      ? AppPrefs.darkScaffoldBg
-                      : AppPrefs.pharmaScaffoldBg),
+                  : AppPrefs.activeScaffoldBg,
               appBar: AppBar(
                   title: Text(AppPrefs.tr(
                       'الخلفيات ودرجة التعتيم', 'Wallpapers & Dimming'))),
@@ -1243,7 +1347,7 @@ class _WallpapersSubPage extends StatelessWidget {
                             value: AppPrefs.wallpaperDim,
                             min: 0.0,
                             max: 0.92,
-                            activeColor: AppPrefs.pharmaPrimary,
+                            activeColor: primary,
                             onChanged: (v) => AppPrefs.setWallpaperDim(v),
                           ),
                         ],
@@ -1261,7 +1365,7 @@ class _WallpapersSubPage extends StatelessWidget {
                         children: [
                           ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppPrefs.pharmaPrimary,
+                              backgroundColor: primary,
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
@@ -1275,8 +1379,8 @@ class _WallpapersSubPage extends StatelessWidget {
                           OutlinedButton.icon(
                             icon: const Icon(Icons.restore_rounded),
                             label: Text(AppPrefs.tr(
-                                'العودة للخلفية الصيدلانية الافتراضية',
-                                'Reset to Default Background')),
+                                'العودة للخلفية الافتراضية للسمة',
+                                'Reset to Default Theme Background')),
                             onPressed: () => AppPrefs.setWallpaper('none', ''),
                           ),
                         ],
@@ -1293,12 +1397,16 @@ class _WallpapersSubPage extends StatelessWidget {
   }
 }
 
+/// ============================================================================
+/// شاشة «نوع الخط وحجم النص» مع شريط تمرير متصل (Slider) من 80% إلى 140%
+/// ============================================================================
 class _FontAndSizeSubPage extends StatelessWidget {
   const _FontAndSizeSubPage();
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppPrefs.primaryColor;
     final builtInFonts = [
       {'key': 'system', 'label': AppPrefs.tr('تلقائي', 'System')},
       {'key': 'cairo', 'label': AppPrefs.tr('القاهرة', 'Cairo')},
@@ -1306,13 +1414,6 @@ class _FontAndSizeSubPage extends StatelessWidget {
       {'key': 'amiri', 'label': AppPrefs.tr('النسخ (أميري)', 'Amiri')},
       {'key': 'ruqaa', 'label': AppPrefs.tr('الرقعة', 'Ruqaa')},
       {'key': 'almarai', 'label': AppPrefs.tr('المراعي', 'Almarai')},
-    ];
-
-    final sizes = [
-      {'scale': 0.88, 'label': AppPrefs.tr('صغير', 'Small')},
-      {'scale': 1.0, 'label': AppPrefs.tr('متوسط', 'Medium')},
-      {'scale': 1.14, 'label': AppPrefs.tr('كبير', 'Large')},
-      {'scale': 1.28, 'label': AppPrefs.tr('ضخم', 'XL')},
     ];
 
     return ValueListenableBuilder<int>(
@@ -1330,8 +1431,7 @@ class _FontAndSizeSubPage extends StatelessWidget {
         return Directionality(
           textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor:
-                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            backgroundColor: AppPrefs.activeScaffoldBg,
             appBar: AppBar(
                 title: Text(
                     AppPrefs.tr('نوع الخط وحجم النص', 'Font & Text Size'))),
@@ -1341,55 +1441,35 @@ class _FontAndSizeSubPage extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: AppPrefs.pharmaPrimary.withOpacity(0.12),
+                    color: primary.withOpacity(0.12),
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                        color: AppPrefs.pharmaPrimary.withOpacity(0.35)),
+                    border: Border.all(color: primary.withOpacity(0.35)),
                   ),
-                  child: Text(
-                    AppPrefs.tr(
-                      'معاينة النص: دفعة 39 صيدلة (صناع الدواء) - جامعة صنعاء',
-                      'Preview: Batch 39 Pharmacy (Sonaa Al-Dawa) - Sanaa University',
-                    ),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: activeFont,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.bold,
-                      color: isDark
-                          ? Colors.tealAccent
-                          : const Color(0xFF004D40),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Card(
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      alignment: WrapAlignment.center,
-                      children: allFonts.map((f) {
-                        final key = f['key']!;
-                        final selected = AppPrefs.fontFamily == key;
-                        return ChoiceChip(
-                          label: Text(
-                            f['label']!,
-                            style: TextStyle(
-                              fontFamily: key == 'system' ? null : key,
-                              fontWeight: FontWeight.bold,
-                              color: selected ? Colors.white : null,
-                            ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.auto_stories_rounded,
+                        color: primary,
+                        size: AppPrefs.scaledIconSize(24),
+                      ),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          AppPrefs.tr(
+                            'معاينة النص: رفيق الطالب الجامعي — جامعة صنعاء',
+                            'Preview: University Student Companion — Sana\'a University',
                           ),
-                          selected: selected,
-                          selectedColor: AppPrefs.pharmaPrimary,
-                          onSelected: (_) => AppPrefs.setFontFamily(key),
-                        );
-                      }).toList(),
-                    ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: activeFont,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.tealAccent : primary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -1401,46 +1481,78 @@ class _FontAndSizeSubPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(AppPrefs.tr('حجم الخط:', 'Font Size:'),
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 14)),
+                        Text(
+                          AppPrefs.tr('اختر نوع الخط:', 'Select Font Family:'),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 14.5),
+                        ),
                         const SizedBox(height: 12),
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(25),
-                            border: Border.all(
-                                color: Colors.grey.withOpacity(0.4)),
-                          ),
-                          child: Row(
-                            children: sizes.map((sz) {
-                              final sc = sz['scale'] as double;
-                              final selected =
-                                  (AppPrefs.fontScale - sc).abs() < 0.04;
-                              return Expanded(
-                                child: GestureDetector(
-                                  onTap: () => AppPrefs.setFontScale(sc),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? AppPrefs.pharmaPrimary
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(24),
-                                    ),
-                                    child: Text(
-                                      sz['label'] as String,
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: selected ? Colors.white : null,
-                                      ),
-                                    ),
-                                  ),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          alignment: WrapAlignment.center,
+                          children: allFonts.map((f) {
+                            final key = f['key']!;
+                            final selected = AppPrefs.fontFamily == key;
+                            return ChoiceChip(
+                              label: Text(
+                                f['label']!,
+                                style: TextStyle(
+                                  fontFamily: key == 'system' ? null : key,
+                                  fontWeight: FontWeight.bold,
+                                  color: selected ? Colors.white : null,
                                 ),
-                              );
-                            }).toList(),
-                          ),
+                              ),
+                              selected: selected,
+                              selectedColor: primary,
+                              onSelected: (_) => AppPrefs.setFontFamily(key),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Card(
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        Text(
+                          '${AppPrefs.tr('حجم الخط والأيقونات:', 'Font & Icon Scale:')} ${(AppPrefs.fontScale * 100).round()}%',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Text('A',
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.bold)),
+                            Expanded(
+                              child: Slider(
+                                value: AppPrefs.fontScale.clamp(0.80, 1.40),
+                                min: 0.80,
+                                max: 1.40,
+                                divisions: 12,
+                                activeColor: primary,
+                                onChanged: (v) => AppPrefs.setFontScale(v),
+                              ),
+                            ),
+                            const Text('A',
+                                style: TextStyle(
+                                    fontSize: 22, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: Text(AppPrefs.tr(
+                              'إعادة الحجم الافتراضي (100%)',
+                              'Reset to Default (100%)')),
+                          onPressed: () => AppPrefs.setFontScale(1.0),
                         ),
                       ],
                     ),
@@ -1514,7 +1626,7 @@ class _SecurityLockSubPage extends StatelessWidget {
               const SizedBox(height: 12),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppPrefs.pharmaPrimary,
+                  backgroundColor: AppPrefs.primaryColor,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
@@ -1568,7 +1680,7 @@ class _SecurityLockSubPage extends StatelessWidget {
               const SizedBox(height: 14),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppPrefs.pharmaPrimary,
+                  backgroundColor: AppPrefs.primaryColor,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
@@ -1616,7 +1728,7 @@ class _SecurityLockSubPage extends StatelessWidget {
                       ),
                   style: TextStyle(
                     fontSize: 13,
-                    color: errMsg != null ? Colors.red : AppPrefs.pharmaPrimary,
+                    color: errMsg != null ? Colors.red : AppPrefs.primaryColor,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1733,8 +1845,8 @@ class _SecurityLockSubPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
+    final cardBg = AppPrefs.activeCardBg;
+    final primary = AppPrefs.primaryColor;
 
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
@@ -1742,8 +1854,7 @@ class _SecurityLockSubPage extends StatelessWidget {
         return Directionality(
           textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor:
-                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            backgroundColor: AppPrefs.activeScaffoldBg,
             appBar: AppBar(
                 title:
                     Text(AppPrefs.tr('القفل والحماية', 'Lock and security'))),
@@ -1769,13 +1880,12 @@ class _SecurityLockSubPage extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12.5,
                             color: AppPrefs.appLockType == 'pin'
-                                ? AppPrefs.pharmaPrimary
+                                ? primary
                                 : Colors.grey,
                           ),
                         ),
                         trailing: AppPrefs.appLockType == 'pin'
-                            ? const Icon(Icons.check_circle_rounded,
-                                color: AppPrefs.pharmaPrimary)
+                            ? Icon(Icons.check_circle_rounded, color: primary)
                             : null,
                         onTap: () => _configurePin(context),
                       ),
@@ -1791,13 +1901,12 @@ class _SecurityLockSubPage extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12.5,
                             color: AppPrefs.appLockType == 'password'
-                                ? AppPrefs.pharmaPrimary
+                                ? primary
                                 : Colors.grey,
                           ),
                         ),
                         trailing: AppPrefs.appLockType == 'password'
-                            ? const Icon(Icons.check_circle_rounded,
-                                color: AppPrefs.pharmaPrimary)
+                            ? Icon(Icons.check_circle_rounded, color: primary)
                             : null,
                         onTap: () => _configurePassword(context),
                       ),
@@ -1813,13 +1922,12 @@ class _SecurityLockSubPage extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12.5,
                             color: AppPrefs.appLockType == 'pattern'
-                                ? AppPrefs.pharmaPrimary
+                                ? primary
                                 : Colors.grey,
                           ),
                         ),
                         trailing: AppPrefs.appLockType == 'pattern'
-                            ? const Icon(Icons.check_circle_rounded,
-                                color: AppPrefs.pharmaPrimary)
+                            ? Icon(Icons.check_circle_rounded, color: primary)
                             : null,
                         onTap: () => _configurePattern(context),
                       ),
@@ -1835,13 +1943,12 @@ class _SecurityLockSubPage extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12.5,
                             color: AppPrefs.appLockType == 'none'
-                                ? AppPrefs.pharmaPrimary
+                                ? primary
                                 : Colors.grey,
                           ),
                         ),
                         trailing: AppPrefs.appLockType == 'none'
-                            ? const Icon(Icons.check_circle_rounded,
-                                color: AppPrefs.pharmaPrimary)
+                            ? Icon(Icons.check_circle_rounded, color: primary)
                             : null,
                         onTap: () =>
                             AppPrefs.setAppLockConfig(lockType: 'none'),
@@ -1874,8 +1981,8 @@ class _SecurityLockSubPage extends StatelessWidget {
                       SwitchListTile(
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 18, vertical: 4),
-                        secondary: const Icon(Icons.face_unlock_rounded,
-                            color: AppPrefs.pharmaPrimary),
+                        secondary:
+                            Icon(Icons.face_unlock_rounded, color: primary),
                         title: Text(
                           AppPrefs.tr('بصمة الوجه (Face)', 'Face'),
                           style: const TextStyle(
@@ -1889,7 +1996,7 @@ class _SecurityLockSubPage extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12,
                             color: AppPrefs.faceUnlockEnabled
-                                ? AppPrefs.pharmaPrimary
+                                ? primary
                                 : Colors.grey,
                             fontWeight: AppPrefs.faceUnlockEnabled
                                 ? FontWeight.bold
@@ -1897,7 +2004,7 @@ class _SecurityLockSubPage extends StatelessWidget {
                           ),
                         ),
                         value: AppPrefs.faceUnlockEnabled,
-                        activeColor: AppPrefs.pharmaPrimary,
+                        activeColor: primary,
                         onChanged: (v) =>
                             _toggleBiometric(context, isFace: true, enable: v),
                       ),
@@ -1905,8 +2012,8 @@ class _SecurityLockSubPage extends StatelessWidget {
                       SwitchListTile(
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 18, vertical: 4),
-                        secondary: const Icon(Icons.fingerprint_rounded,
-                            color: AppPrefs.pharmaPrimary),
+                        secondary:
+                            Icon(Icons.fingerprint_rounded, color: primary),
                         title: Text(
                           AppPrefs.tr(
                               'بصمة الإصبع (Fingerprints)', 'Fingerprints'),
@@ -1921,7 +2028,7 @@ class _SecurityLockSubPage extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12,
                             color: AppPrefs.fingerprintEnabled
-                                ? AppPrefs.pharmaPrimary
+                                ? primary
                                 : Colors.grey,
                             fontWeight: AppPrefs.fingerprintEnabled
                                 ? FontWeight.bold
@@ -1929,7 +2036,7 @@ class _SecurityLockSubPage extends StatelessWidget {
                           ),
                         ),
                         value: AppPrefs.fingerprintEnabled,
-                        activeColor: AppPrefs.pharmaPrimary,
+                        activeColor: primary,
                         onChanged: (v) =>
                             _toggleBiometric(context, isFace: false, enable: v),
                       ),
@@ -1985,8 +2092,8 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
                       fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
               Text(AppPrefs.tr(
-                  'هل تريد إعادة جميع إعدادات المظهر والخطوط والإشعارات إلى وضعها الافتراضي؟ لن يتم حذف ملفاتك أو تسجيل خروجك.',
-                  'Reset appearance, fonts and notification settings to defaults? Your files and login will remain intact.')),
+                  'هل تريد إعادة جميع إعدادات السمات والخطوط والإشعارات إلى وضعها الافتراضي؟ لن يتم حذف ملفاتك أو تسجيل خروجك.',
+                  'Reset themes, fonts and notification settings to defaults? Your files and login will remain intact.')),
               const SizedBox(height: 18),
               Row(
                 children: [
@@ -1999,7 +2106,7 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
                   Expanded(
                     child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                            backgroundColor: AppPrefs.pharmaPrimary,
+                            backgroundColor: AppPrefs.primaryColor,
                             foregroundColor: Colors.white),
                         onPressed: () => Navigator.pop(ctx, true),
                         child: Text(AppPrefs.tr('موافق', 'Confirm'))),
@@ -2139,12 +2246,11 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppPrefs.primaryColor;
     return Directionality(
       textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
             title: Text(AppPrefs.tr('المزامنة والنسخ الاحتياطي وإعادة الضبط',
                 'Sync, backup and reset'))),
@@ -2157,8 +2263,7 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.sync_rounded,
-                        color: AppPrefs.pharmaPrimary),
+                    leading: Icon(Icons.sync_rounded, color: primary),
                     title: Text(
                         AppPrefs.tr('مزامنة وتحديث البيانات الآن',
                             'Sync & Refresh Data Now'),
@@ -2167,7 +2272,7 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
                         '${AppPrefs.tr('المستوى النشط:', 'Active level:')} ${AppPrefs.activeLevelLabel}'),
                     trailing: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                          backgroundColor: AppPrefs.pharmaPrimary,
+                          backgroundColor: primary,
                           foregroundColor: Colors.white),
                       onPressed: () async {
                         await widget.onSyncNow();
@@ -2213,20 +2318,24 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.upload_file_rounded,
-                        color: AppPrefs.pharmaPrimary),
+                    leading: Icon(Icons.upload_file_rounded, color: primary),
                     title: Text(
                         AppPrefs.tr('تصدير ومشاركة نسخة احتياطية (.json)',
                             'Export & Share Backup (.json)'),
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     onTap: () async {
-                      final dir = await getTemporaryDirectory();
-                      final f = File('${dir.path}/Sonaa_AlDawa_Backup.json');
-                      await f.writeAsString(AppPrefs.exportBackupJson());
-                      await Share.shareXFiles([XFile(f.path)],
-                          text: AppPrefs.tr(
-                              'نسخة احتياطية لإعدادات صناع الدواء',
-                              'Sonaa Al-Dawa Settings Backup'));
+                      AppLockGuard.isPickingExternalFile = true;
+                      try {
+                        final dir = await getTemporaryDirectory();
+                        final f = File('${dir.path}/University_Companion_Backup.json');
+                        await f.writeAsString(AppPrefs.exportBackupJson());
+                        await Share.shareXFiles([XFile(f.path)],
+                            text: AppPrefs.tr(
+                                'نسخة احتياطية لإعدادات رفيق الطالب الجامعي',
+                                'University Student Companion Settings Backup'));
+                      } finally {
+                        AppLockGuard.isPickingExternalFile = false;
+                      }
                     },
                   ),
                   const Divider(height: 1),
@@ -2238,25 +2347,30 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
                             'Import Backup (.json)'),
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     onTap: () async {
-                      final res = await FilePicker.platform.pickFiles(
-                          type: FileType.custom, allowedExtensions: ['json']);
-                      if (res != null && res.files.single.path != null) {
-                        final raw =
-                            await File(res.files.single.path!).readAsString();
-                        final ok = await AppPrefs.importBackupJson(raw);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(ok
-                                  ? AppPrefs.tr('✅ تم استيراد الإعدادات بنجاح',
-                                      '✅ Settings imported successfully')
-                                  : AppPrefs.tr(
-                                      '❌ ملف النسخة الاحتياطية غير صالح',
-                                      '❌ Invalid backup file')),
-                              backgroundColor: ok ? Colors.green : Colors.red,
-                            ),
-                          );
+                      AppLockGuard.isPickingExternalFile = true;
+                      try {
+                        final res = await FilePicker.platform.pickFiles(
+                            type: FileType.custom, allowedExtensions: ['json']);
+                        if (res != null && res.files.single.path != null) {
+                          final raw =
+                              await File(res.files.single.path!).readAsString();
+                          final ok = await AppPrefs.importBackupJson(raw);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(ok
+                                    ? AppPrefs.tr('✅ تم استيراد الإعدادات بنجاح',
+                                        '✅ Settings imported successfully')
+                                    : AppPrefs.tr(
+                                        '❌ ملف النسخة الاحتياطية غير صالح',
+                                        '❌ Invalid backup file')),
+                                backgroundColor: ok ? Colors.green : Colors.red,
+                              ),
+                            );
+                          }
                         }
+                      } finally {
+                        AppLockGuard.isPickingExternalFile = false;
                       }
                     },
                   ),
@@ -2279,8 +2393,8 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
                             fontWeight: FontWeight.bold,
                             color: Colors.orange)),
                     subtitle: Text(AppPrefs.tr(
-                        'إرجاع الألوان والخطوط والتنبيهات للوضع الأصلي',
-                        'Restore colors, fonts and alerts to defaults')),
+                        'إرجاع السمات والخطوط والتنبيهات للوضع الأصلي',
+                        'Restore themes, fonts and alerts to defaults')),
                     onTap: _handleResetDefaults,
                   ),
                   const Divider(height: 1),
@@ -2307,6 +2421,9 @@ class _SyncAndResetSubPageState extends State<_SyncAndResetSubPage> {
   }
 }
 
+/// ============================================================================
+/// قسم «الإدارة العامة»: يضم اللغة + نوع الخط وحجم النص (الشريط) + مجموعة العملي + عرض المواد
+/// ============================================================================
 class _GeneralManagementSubPage extends StatefulWidget {
   const _GeneralManagementSubPage();
 
@@ -2334,21 +2451,21 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppPrefs.primaryColor;
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
         return Directionality(
           textDirection: AppPrefs.textDirection,
           child: Scaffold(
-            backgroundColor:
-                isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+            backgroundColor: AppPrefs.activeScaffoldBg,
             appBar: AppBar(
-                title: Text(AppPrefs.tr('الإدارة العامة واللغة',
-                    'General management and language'))),
+                title: Text(
+                    AppPrefs.tr('الإدارة العامة', 'General management'))),
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                // 1. لغة التطبيق
                 Card(
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20)),
@@ -2367,7 +2484,7 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                               child: ChoiceChip(
                                 label: const Center(child: Text('العربية')),
                                 selected: !AppPrefs.isEnglish,
-                                selectedColor: AppPrefs.pharmaPrimary,
+                                selectedColor: primary,
                                 labelStyle: TextStyle(
                                     color: !AppPrefs.isEnglish
                                         ? Colors.white
@@ -2381,7 +2498,7 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                               child: ChoiceChip(
                                 label: const Center(child: Text('English')),
                                 selected: AppPrefs.isEnglish,
-                                selectedColor: AppPrefs.pharmaPrimary,
+                                selectedColor: primary,
                                 labelStyle: TextStyle(
                                     color: AppPrefs.isEnglish
                                         ? Colors.white
@@ -2396,7 +2513,46 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                     ),
                   ),
                 ),
+
                 const SizedBox(height: 14),
+                // 2. نوع الخط وحجم النص (منقول هنا حسب طلبك)
+                Card(
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
+                    leading: Container(
+                      width: 42,
+                      height: 42,
+                      decoration:
+                          AppPrefs.iconBoxDecoration(primary, radius: 13),
+                      child: Icon(Icons.font_download_rounded,
+                          color: AppPrefs.iconForegroundColor(primary)),
+                    ),
+                    title: Text(
+                      AppPrefs.tr(
+                          'نوع الخط وحجم النص والأيقونات',
+                          'Font Style, Text & Icon Size'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      '${AppPrefs.tr('الخط:', 'Font:')} ${AppPrefs.fontFamily} • ${(AppPrefs.fontScale * 100).round()}%',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: Icon(AppPrefs.isEnglish
+                        ? Icons.chevron_right_rounded
+                        : Icons.chevron_left_rounded),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const _FontAndSizeSubPage()),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+                // 3. مجموعة العملي الخاصة بك
                 Card(
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20)),
@@ -2428,7 +2584,7 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                                               color: sel ? Colors.white : null,
                                               fontWeight: FontWeight.bold))),
                                   selected: sel,
-                                  selectedColor: AppPrefs.pharmaPrimary,
+                                  selectedColor: primary,
                                   onSelected: (_) async {
                                     final prefs =
                                         await SharedPreferences.getInstance();
@@ -2444,7 +2600,9 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                     ),
                   ),
                 ),
+
                 const SizedBox(height: 14),
+                // 4. عرض المواد الدراسية كشبكة
                 Card(
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20)),
@@ -2457,7 +2615,7 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
                         'تبديل عرض المواد في الرئيسية بين القائمة والشبكة',
                         'Switch subjects layout between list and grid')),
                     value: AppPrefs.subjectsGrid,
-                    activeColor: AppPrefs.pharmaPrimary,
+                    activeColor: primary,
                     onChanged: (v) => AppPrefs.setSubjectsGrid(v),
                   ),
                 ),
@@ -2470,10 +2628,6 @@ class _GeneralManagementSubPageState extends State<_GeneralManagementSubPage> {
   }
 }
 
-/// ----------------------------------------------------------------------------
-/// شاشة «تحديث التطبيق»:
-/// تنزّل ملف الـ APK المرفوع في الإدارة داخل التطبيق وتفتحه في مثبّت أندرويد مباشرة
-/// ----------------------------------------------------------------------------
 class _AppUpdateSubPage extends StatefulWidget {
   const _AppUpdateSubPage();
 
@@ -2482,7 +2636,7 @@ class _AppUpdateSubPage extends StatefulWidget {
 }
 
 class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
-  static const String currentAppVersion = '2.6.0';
+  static const String currentAppVersion = '3.2.0';
   String _latestVersion = currentAppVersion;
   String _apkDownloadUrl = '';
   String _releaseNotes = '';
@@ -2494,8 +2648,8 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
   void initState() {
     super.initState();
     _releaseNotes = AppPrefs.tr(
-      'الإصدار المستقر لدفعة 39 صيدلة (صناع الدواء).',
-      'Stable release for Batch 39 Pharmacy (Sonaa Al-Dawa).',
+      'الإصدار الموحد لكليات جامعة صنعاء — رفيق الطالب الجامعي.',
+      'Unified Sana\'a University Edition — University Student Companion.',
     );
     _checkForUpdates();
   }
@@ -2561,7 +2715,8 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
       }
 
       final dir = await getTemporaryDirectory();
-      final apkFile = File('${dir.path}/Sonaa-AlDawa-v$_latestVersion.apk');
+      final apkFile =
+          File('${dir.path}/Sanaa-Uni-Companion-v$_latestVersion.apk');
       final sink = apkFile.openWrite();
       final total = resp.contentLength;
       int received = 0;
@@ -2587,8 +2742,8 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
       await AppInstallerHelper.installApk(
         apkFile.path,
         fallbackTitle: AppPrefs.tr(
-          'تثبيت تحديث صناع الدواء v$_latestVersion',
-          'Install Sonaa Al-Dawa update v$_latestVersion',
+          'تثبيت تحديث رفيق الطالب الجامعي v$_latestVersion',
+          'Install University Companion update v$_latestVersion',
         ),
       );
     } catch (e) {
@@ -2608,7 +2763,7 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppPrefs.primaryColor;
     final hasNewer = (_isRemoteNewer(currentAppVersion, _latestVersion) ||
             _apkDownloadUrl.isNotEmpty) &&
         _apkDownloadUrl.isNotEmpty;
@@ -2616,8 +2771,7 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
     return Directionality(
       textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
           title: Text(AppPrefs.tr('تحديث التطبيق', 'Software update')),
         ),
@@ -2679,15 +2833,15 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
                         child: LinearProgressIndicator(
                           value: _downloadProgress,
                           minHeight: 8,
-                          color: AppPrefs.pharmaPrimary,
+                          color: primary,
                         ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         '${AppPrefs.tr('جاري تحميل التحديث داخل التطبيق:', 'Downloading update:')} ${(_downloadProgress * 100).round()}%',
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: AppPrefs.pharmaPrimary,
+                            color: primary,
                             fontSize: 12.5),
                       ),
                     ],
@@ -2697,7 +2851,7 @@ class _AppUpdateSubPageState extends State<_AppUpdateSubPage> {
                       height: 48,
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppPrefs.pharmaPrimary,
+                          backgroundColor: primary,
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14)),
@@ -2739,13 +2893,12 @@ class _AboutAppSubPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppPrefs.primaryColor;
 
     return Directionality(
       textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar:
             AppBar(title: Text(AppPrefs.tr('حول التطبيق', 'About app'))),
         body: ListView(
@@ -2761,28 +2914,31 @@ class _AboutAppSubPage extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: AppPrefs.pharmaPrimary.withOpacity(0.12),
+                        color: primary.withOpacity(0.12),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.medication_liquid_rounded,
-                          size: 52, color: AppPrefs.pharmaPrimary),
+                      child: Icon(Icons.school_rounded,
+                          size: 52, color: primary),
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      AppPrefs.tr('صناع الدواء', 'Sonaa Al-Dawa'),
+                      AppPrefs.tr('رفيق الطالب الجامعي - جامعة صنعاء',
+                          'University Student Companion - Sana\'a University'),
+                      textAlign: TextAlign.center,
                       style: const TextStyle(
-                          fontSize: 22, fontWeight: FontWeight.bold),
+                          fontSize: 20, fontWeight: FontWeight.bold),
                     ),
+                    const SizedBox(height: 4),
                     Text(
-                      AppPrefs.tr('دفعة 39 صيدلة — جامعة صنعاء',
-                          'Batch 39 Pharmacy — Sanaa University'),
-                      style: const TextStyle(
-                          color: AppPrefs.pharmaPrimary,
-                          fontWeight: FontWeight.w600),
+                      AppPrefs.tr('المنصة الأكاديمية الموحدة لكليات وتخصصات جامعة صنعاء',
+                          'Unified Academic Platform for Sana\'a University Colleges'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          color: primary, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '${AppPrefs.tr('الإصدار الحالي:', 'Version:')} v2.6.0',
+                      '${AppPrefs.tr('الإصدار الحالي:', 'Version:')} v3.2.0',
                       style: const TextStyle(color: Colors.grey, fontSize: 13),
                     ),
                   ],
@@ -2804,8 +2960,8 @@ class _AboutAppSubPage extends StatelessWidget {
                 ),
                 subtitle: Text(
                   AppPrefs.tr(
-                    'شرح شامل لكافة واجهات وأدوات تطبيق صناع الدواء',
-                    'Complete guide to all screens and tools of Sonaa Al-Dawa',
+                    'شرح شامل لكافة واجهات وأدوات التطبيق',
+                    'Complete guide to all screens and tools of the app',
                   ),
                 ),
                 trailing: Icon(AppPrefs.isEnglish
@@ -2838,7 +2994,8 @@ class _AboutAppSubPage extends StatelessWidget {
       }
     } catch (_) {}
 
-    final fallbackFile = File('${dir.path}/Sonaa_AlDawa_User_Guide_v2.6.pdf');
+    final fallbackFile =
+        File('${dir.path}/Sanaa_University_User_Guide_v3.2.pdf');
     if (!fallbackFile.existsSync()) {
       await fallbackFile.writeAsBytes(_buildMinimalValidPdf());
     }
@@ -2850,7 +3007,7 @@ class _AboutAppSubPage extends StatelessWidget {
       extension: 'pdf',
       fileUrl: remoteUrl,
       localFilePath: remoteUrl.isEmpty ? fallbackFile.path : null,
-      accentColor: AppPrefs.pharmaPrimary,
+      accentColor: AppPrefs.primaryColor,
     );
   }
 
@@ -2858,18 +3015,18 @@ class _AboutAppSubPage extends StatelessWidget {
     const contentStream = "BT\n"
         "/F1 18 Tf\n"
         "50 770 Td\n"
-        "(Sonaa Al-Dawa v2.6.0 - Batch 39 Pharmacy User Guide) Tj\n"
+        "(University Student Companion - Sana'a University Guide) Tj\n"
         "/F1 12 Tf\n"
         "0 -30 Td\n"
         "(1. Main Screen & Materials: Browse all subjects, lectures, PDFs, DOCX, PPTX offline.) Tj\n"
         "0 -22 Td\n"
         "(2. Unified Offline Attendance: Use Bluetooth Radar, Dynamic 10s PIN, or QR Badge.) Tj\n"
         "0 -22 Td\n"
-        "(3. Floating Edge Icons: Access Clinical Pharmacist Bag, Exam Night Bag, GPA, Directory & Support.) Tj\n"
+        "(3. Floating Edge Icons: Access Clinical Bag, Exam Night Bag, GPA, Directory & Support.) Tj\n"
         "0 -22 Td\n"
-        "(4. Settings & Software Update: Customize Wallpapers, Fonts, App Lock & Direct Updates.) Tj\n"
+        "(4. Wallpapers & 14 Themes: Customize College Themes, Fonts, App Lock & Direct Updates.) Tj\n"
         "0 -22 Td\n"
-        "(5. Admin Portal: Section-isolated management for Male 3939, Female 3999 & VIP.) Tj\n"
+        "(5. Admin Portal: Section-isolated management for Male, Female & VIP.) Tj\n"
         "ET\n";
 
     final objects = <String>[

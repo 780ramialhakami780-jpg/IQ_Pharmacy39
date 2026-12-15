@@ -35,15 +35,15 @@ class _OnboardingRegistrationScreenState
   String _retrievedGroup = 'A';
   String _retrievedCollegeCode = 'PHAR';
   String _retrievedCollegeName = 'كلية الصيدلة';
-  String _retrievedDepId = '22222222-2222-2222-2222-222222222206';
-  String _retrievedDepName = 'صيدلة سريرية (PharmD)';
+  String _retrievedDepId = '22222222-2222-2222-2222-222222222205';
+  String _retrievedDepName = 'صيدلة عامة';
   int _retrievedLevel = 1;
-  String _retrievedBatchLabel = 'الدفعة 39 — صيدلة (صناع الدواء)';
+  String _retrievedBatchLabel = 'كلية الصيدلة — صيدلة عامة';
   bool _retrievedIsAdmin = false;
   bool _retrievedIsVipAdmin = false;
   String _retrievedRole = 'student';
 
-  String _lockType = 'none'; // 'pin' | 'password' | 'pattern' | 'none'
+  String _lockType = 'none';
   String _lockSecret = '';
   bool _enableFace = false;
   bool _enableFingerprint = false;
@@ -81,44 +81,63 @@ class _OnboardingRegistrationScreenState
                 children: [
                   Container(
                     padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(
-                      color: AppPrefs.pharmaPrimary,
+                    decoration: BoxDecoration(
+                      color: AppPrefs.primaryColor,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.check, color: Colors.white, size: 16),
                   ),
                   const SizedBox(width: 10),
-                  const Text(
-                    'الأذونات المطلوبة للتطبيق',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  Text(
+                    AppPrefs.tr(
+                        'الأذونات المطلوبة للتطبيق', 'Required App Permissions'),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w900),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              const Text(
-                'لضمان عمل جميع ميزات التطبيق بكفاءة (بما في ذلك الإشعارات في الخلفية)، سيطلب التطبيق الأذونات التالية:',
-                style: TextStyle(fontSize: 13.5, height: 1.5),
+              Text(
+                AppPrefs.tr(
+                  'لضمان عمل جميع ميزات التطبيق بكفاءة (بما في ذلك الإشعارات في الخلفية)، سيطلب التطبيق الأذونات التالية:',
+                  'To ensure all features work properly (including background alerts), the app requests these permissions:',
+                ),
+                style: const TextStyle(fontSize: 13.5, height: 1.5),
               ),
               const SizedBox(height: 16),
               _permRow(
                 icon: Icons.folder_rounded,
-                title: 'التخزين والملفات',
-                desc: 'لحفظ المحاضرات، عارض PDF/Word/PPTX، وأرشيف المستويات.',
+                title: AppPrefs.tr('التخزين والملفات', 'Storage & Files'),
+                desc: AppPrefs.tr(
+                  'لحفظ المحاضرات، عارض PDF/Word/PPTX، وأرشيف المستويات.',
+                  'To save lectures, office viewer files & level archives.',
+                ),
               ),
               _permRow(
                 icon: Icons.bluetooth_rounded,
-                title: 'البلوتوث والأجهزة القريبة والموقع',
-                desc: 'لتشغيل رادار التحضير الأوفلاين داخل القاعة.',
+                title: AppPrefs.tr(
+                    'البلوتوث والأجهزة القريبة والموقع', 'Bluetooth & Location'),
+                desc: AppPrefs.tr(
+                  'لتشغيل رادار التحضير الأوفلاين داخل القاعة.',
+                  'To operate the offline classroom attendance radar.',
+                ),
               ),
               _permRow(
                 icon: Icons.notifications_active_rounded,
-                title: 'الإشعارات والتنبيهات في الخلفية',
-                desc: 'لتنبيهك قبل المحاضرات وعند بدء التحضير والأذكار حتى والتطبيق مغلق.',
+                title: AppPrefs.tr(
+                    'الإشعارات والتنبيهات في الخلفية', 'Background Alerts'),
+                desc: AppPrefs.tr(
+                  'لتنبيهك قبل المحاضرات وعند بدء التحضير والأذكار حتى والتطبيق مغلق.',
+                  'To remind you before lectures, attendance & dhikr.',
+                ),
               ),
               _permRow(
                 icon: Icons.qr_code_scanner_rounded,
-                title: 'الكاميرا (عند الحاجة)',
-                desc: 'لمسح باركود التحضير السريع QR.',
+                title: AppPrefs.tr('الكاميرا (عند الحاجة)', 'Camera (On demand)'),
+                desc: AppPrefs.tr(
+                  'لمسح باركود التحضير السريع QR.',
+                  'To scan quick attendance QR codes.',
+                ),
               ),
               const SizedBox(height: 18),
               Row(
@@ -126,7 +145,7 @@ class _OnboardingRegistrationScreenState
                   Expanded(
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppPrefs.pharmaPrimary,
+                        backgroundColor: AppPrefs.primaryColor,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
@@ -134,9 +153,10 @@ class _OnboardingRegistrationScreenState
                         ),
                       ),
                       onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text(
-                        'السماح والمتابعة',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      child: Text(
+                        AppPrefs.tr('السماح والمتابعة', 'Allow & Continue'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15),
                       ),
                     ),
                   ),
@@ -151,9 +171,9 @@ class _OnboardingRegistrationScreenState
                         ),
                       ),
                       onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text(
-                        'إلغاء',
-                        style: TextStyle(
+                      child: Text(
+                        AppPrefs.tr('إلغاء', 'Cancel'),
+                        style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 15,
                             color: Colors.redAccent),
@@ -197,7 +217,7 @@ class _OnboardingRegistrationScreenState
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: AppPrefs.pharmaPrimary, size: 22),
+          Icon(icon, color: AppPrefs.primaryColor, size: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -234,8 +254,10 @@ class _OnboardingRegistrationScreenState
 
     if (inputName.isEmpty || inputId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يرجى إدخال الاسم الكامل ورقم القيد الجامعي'),
+        SnackBar(
+          content: Text(AppPrefs.tr(
+              'يرجى إدخال الاسم الكامل ورقم القيد الجامعي',
+              'Please enter full name and university ID')),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -250,15 +272,16 @@ class _OnboardingRegistrationScreenState
           .select()
           .eq('student_id', inputId)
           .maybeSingle()
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 12));
 
       if (row == null) {
         if (mounted) {
           setState(() => _verifying = false);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                  '❌ رقم القيد غير مسجل في قاعدة بيانات الجامعة. تأكد من الرقم أو راجع شؤون الطلاب.'),
+            SnackBar(
+              content: Text(AppPrefs.tr(
+                  '❌ رقم القيد غير مسجل في قاعدة بيانات الجامعة. تأكد من الرقم أو راجع شؤون الطلاب.',
+                  '❌ Student ID not found in university database.')),
               backgroundColor: Colors.redAccent,
             ),
           );
@@ -282,9 +305,10 @@ class _OnboardingRegistrationScreenState
         if (mounted) {
           setState(() => _verifying = false);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                  '❌ الاسم المدخل لا يطابق الاسم المسجل لرقم القيد في البطاقة الجامعية.'),
+            SnackBar(
+              content: Text(AppPrefs.tr(
+                  '❌ الاسم المدخل لا يطابق الاسم المسجل لرقم القيد في البطاقة الجامعية.',
+                  '❌ Entered name does not match university card record.')),
               backgroundColor: Colors.redAccent,
             ),
           );
@@ -301,9 +325,10 @@ class _OnboardingRegistrationScreenState
         if (mounted) {
           setState(() => _verifying = false);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                  '⛔ هذا الحساب مرتبط بهاتف آخر مسبقاً. يرجى التواصل مع الإدارة لفك الارتباط.'),
+            SnackBar(
+              content: Text(AppPrefs.tr(
+                  '⛔ هذا الحساب مرتبط بهاتف آخر مسبقاً. يرجى التواصل مع الإدارة لفك الارتباط.',
+                  '⛔ This account is already bound to another device.')),
               backgroundColor: Colors.red,
             ),
           );
@@ -314,14 +339,13 @@ class _OnboardingRegistrationScreenState
       final colCode = (row['college_code'] ?? 'PHAR').toString();
       final colName = (row['college_name'] ?? 'كلية الصيدلة').toString();
       final depId =
-          (row['department_id'] ?? '22222222-2222-2222-2222-222222222206')
+          (row['department_id'] ?? '22222222-2222-2222-2222-222222222205')
               .toString();
-      final depName =
-          (row['department_name'] ?? 'صيدلة سريرية (PharmD)').toString();
+      final depName = (row['department_name'] ?? 'صيدلة عامة').toString();
       final lvl = (row['level_number'] as num?)?.toInt() ?? 1;
-      final batchLbl = (row['batch_label'] ??
-              '$colName — $depName (المستوى $lvl)')
-          .toString();
+      final batchLbl =
+          (row['batch_label'] ?? '$colName — $depName (المستوى $lvl)')
+              .toString();
 
       setState(() {
         _retrievedName = dbName;
@@ -346,7 +370,9 @@ class _OnboardingRegistrationScreenState
         setState(() => _verifying = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('تعذر الاتصال بقاعدة بيانات الجامعة للتحقق: $e'),
+            content: Text(AppPrefs.tr(
+                'تعذر الاتصال بقاعدة بيانات الجامعة للتحقق: $e',
+                'Failed to connect to university server: $e')),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -373,22 +399,27 @@ class _OnboardingRegistrationScreenState
                 children: [
                   Container(
                     padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(
-                      color: AppPrefs.pharmaPrimary,
+                    decoration: BoxDecoration(
+                      color: AppPrefs.primaryColor,
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.check, color: Colors.white, size: 16),
                   ),
                   const SizedBox(width: 10),
-                  const Text(
-                    'تأكيد ملكية الحساب',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  Text(
+                    AppPrefs.tr(
+                        'تأكيد ملكية الحساب', 'Confirm Account Ownership'),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w900),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
               Text(
-                'هل أنت متأكد أن هذا الحساب ($_retrievedName) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
+                AppPrefs.tr(
+                  'هل أنت متأكد أن هذا الحساب ($_retrievedName) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
+                  'Are you sure this account ($_retrievedName) belongs to you? It will be permanently bound to this device.',
+                ),
                 style: const TextStyle(fontSize: 14, height: 1.5),
               ),
               const SizedBox(height: 20),
@@ -397,7 +428,7 @@ class _OnboardingRegistrationScreenState
                   Expanded(
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppPrefs.pharmaPrimary,
+                        backgroundColor: AppPrefs.primaryColor,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
@@ -405,9 +436,10 @@ class _OnboardingRegistrationScreenState
                         ),
                       ),
                       onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text(
-                        'متابعة',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      child: Text(
+                        AppPrefs.tr('متابعة', 'Continue'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15),
                       ),
                     ),
                   ),
@@ -422,9 +454,9 @@ class _OnboardingRegistrationScreenState
                         ),
                       ),
                       onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text(
-                        'لست أنا',
-                        style: TextStyle(
+                      child: Text(
+                        AppPrefs.tr('لست أنا', 'Not Me'),
+                        style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 15,
                             color: Colors.redAccent),
@@ -466,9 +498,11 @@ class _OnboardingRegistrationScreenState
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'ارسم نمطاً لفتح التطبيق (4 نقاط على الأقل)',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                Text(
+                  AppPrefs.tr('ارسم نمطاً لفتح التطبيق (4 نقاط على الأقل)',
+                      'Draw an unlock pattern (min 4 dots)'),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 16),
                 SamsungPatternPad(
@@ -495,8 +529,8 @@ class _OnboardingRegistrationScreenState
 
     final secretCtrl = TextEditingController();
     final title = method == 'pin'
-        ? 'تعيين رمز PIN رقمي (4-6 أرقام)'
-        : 'تعيين كلمة مرور للتطبيق';
+        ? AppPrefs.tr('تعيين رمز PIN رقمي (4-6 أرقام)', 'Set PIN (4-6 digits)')
+        : AppPrefs.tr('تعيين كلمة مرور للتطبيق', 'Set App Password');
 
     final res = await showDialog<String>(
       context: context,
@@ -511,19 +545,19 @@ class _OnboardingRegistrationScreenState
             obscureText: true,
             keyboardType:
                 method == 'pin' ? TextInputType.number : TextInputType.text,
-            decoration: const InputDecoration(
-              labelText: 'أدخل الرمز الجديد',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: AppPrefs.tr('أدخل الرمز الجديد', 'Enter new code'),
+              border: const OutlineInputBorder(),
             ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(AppPrefs.tr('إلغاء', 'Cancel')),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppPrefs.pharmaPrimary,
+                backgroundColor: AppPrefs.primaryColor,
                 foregroundColor: Colors.white,
               ),
               onPressed: () {
@@ -531,14 +565,16 @@ class _OnboardingRegistrationScreenState
                   Navigator.pop(ctx, secretCtrl.text.trim());
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('يجب أن يكون الرمز 4 خانات على الأقل'),
+                    SnackBar(
+                      content: Text(AppPrefs.tr(
+                          'يجب أن يكون الرمز 4 خانات على الأقل',
+                          'Must be at least 4 characters')),
                       backgroundColor: Colors.redAccent,
                     ),
                   );
                 }
               },
-              child: const Text('حفظ الرمز'),
+              child: Text(AppPrefs.tr('حفظ الرمز', 'Save')),
             ),
           ],
         ),
@@ -587,7 +623,6 @@ class _OnboardingRegistrationScreenState
     await prefs.setBool('is_vip_admin', _retrievedIsVipAdmin);
     await prefs.setString('user_role', _retrievedRole);
 
-    // حفظ إعدادات القفل والبصمة عبر AppPrefs مباشرة لتتطابق مع شاشة الإعدادات
     await AppPrefs.setAppLockConfig(
       lockType: _lockType,
       pin: _lockType == 'pin' ? _lockSecret : '',
@@ -609,7 +644,7 @@ class _OnboardingRegistrationScreenState
 
   @override
   Widget build(BuildContext context) {
-    const primary = AppPrefs.pharmaPrimary;
+    final primary = AppPrefs.primaryColor;
     const bg = Color(0xFFF3F7F6);
 
     return ValueListenableBuilder<int>(
@@ -647,22 +682,29 @@ class _OnboardingRegistrationScreenState
   Widget _buildIntroAndTermsStep(Color primary) {
     final slides = [
       {
-        'icon': Icons.medical_information_rounded,
-        'title': 'مرحباً بك في تطبيق صناع الدواء',
-        'subtitle':
-            'منصتك الجامعية الشاملة لكليات جامعة صنعاء: المحاضرات، الجداول، التكاليف، وبنك الأسئلة في مكان واحد.',
+        'icon': Icons.school_rounded,
+        'title': AppPrefs.tr(
+            'مرحباً بك في رفيق الطالب الجامعي - جامعة صنعاء',
+            'Welcome to University Student Companion - Sana\'a University'),
+        'subtitle': AppPrefs.tr(
+            'منصتك الجامعية الشاملة لكليات وتخصصات جامعة صنعاء: المحاضرات، الجداول، التكاليف، وبنك الأسئلة في مكان واحد.',
+            'Your unified academic platform across Sana\'a University faculties: lectures, schedules, tasks & question bank.'),
       },
       {
         'icon': Icons.bluetooth_searching_rounded,
-        'title': 'تحضير ذكي بدون إنترنت 100%',
-        'subtitle':
+        'title': AppPrefs.tr('تحضير ذكي بدون إنترنت 100%',
+            'Smart 100% Offline Attendance'),
+        'subtitle': AppPrefs.tr(
             'تحضير فوري داخل القاعة عبر الرادار، الباركود، والكود المتغير مع حفظ كامل للبيانات دون الحاجة للإنترنت.',
+            'Instant classroom check-in via Radar, QR badge & dynamic PIN completely offline.'),
       },
       {
         'icon': Icons.inventory_2_rounded,
-        'title': 'أرشفة المستويات والعمل الأوفلاين',
-        'subtitle':
+        'title': AppPrefs.tr('أرشفة المستويات والعمل الأوفلاين',
+            'Level Archiving & Offline Study'),
+        'subtitle': AppPrefs.tr(
             'حمّل ملفاتك ومراجعك وصدّر أرشيف مستواك الدراسي كاملاً لتبقى موادك متاحة دائماً في كل الأعوام.',
+            'Download files and export full academic level archives to study anytime.'),
       },
     ];
 
@@ -671,7 +713,7 @@ class _OnboardingRegistrationScreenState
       child: Column(
         children: [
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: AlignmentDirectional.centerEnd,
             child: OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 backgroundColor: Colors.white,
@@ -718,7 +760,7 @@ class _OnboardingRegistrationScreenState
                       s['title'] as String,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                          fontSize: 21, fontWeight: FontWeight.w900),
+                          fontSize: 20, fontWeight: FontWeight.w900),
                     ),
                     const SizedBox(height: 8),
                     Padding(
@@ -769,35 +811,45 @@ class _OnboardingRegistrationScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'الشروط والأحكام وسياسة الاستخدام:',
-                      style: TextStyle(
+                    Text(
+                      AppPrefs.tr('الشروط والأحكام وسياسة الاستخدام:',
+                          'Terms & Usage Policy:'),
+                      style: const TextStyle(
                           fontWeight: FontWeight.w900, fontSize: 13.5),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      '1. التطبيق مخصص لطلاب وطالبات جامعة صنعاء بمختلف كلياتها وتخصصاتها.\n'
-                      '2. يُربط الحساب بهاتف واحد فقط لضمان مصداقية التحضير وحماية المحتوى.\n'
-                      '3. يُمنع مشاركة الحسابات أو محاولة التلاعب بسجلات الحضور المحلية.\n'
-                      '4. البيانات الدراسية والمحاضرات محفوظة لدعم مسيرتكم التعليمية.',
-                      style: TextStyle(
+                    Text(
+                      AppPrefs.tr(
+                        '1. التطبيق مخصص لطلاب وطالبات جامعة صنعاء بمختلف كلياتها وتخصصاتها.\n'
+                        '2. يُربط الحساب بهاتف واحد فقط لضمان مصداقية التحضير وحماية المحتوى.\n'
+                        '3. يُمنع مشاركة الحسابات أو محاولة التلاعب بسجلات الحضور المحلية.\n'
+                        '4. البيانات الدراسية والمحاضرات محفوظة لدعم مسيرتكم التعليمية.',
+                        '1. Intended exclusively for Sana\'a University students across all faculties.\n'
+                        '2. Each account is bound to a single device to ensure attendance integrity.\n'
+                        '3. Account sharing or tampering with local logs is prohibited.\n'
+                        '4. Academic materials are preserved to support your studies.',
+                      ),
+                      style: const TextStyle(
                           fontSize: 12.5,
                           color: Colors.black87,
                           height: 1.55),
                     ),
                     const Divider(height: 20),
                     Text(
-                      'كلمة شكر وتقدير:',
+                      AppPrefs.tr('كلمة شكر وتقدير:', 'Acknowledgment:'),
                       style: TextStyle(
                           fontWeight: FontWeight.w900,
                           fontSize: 13.5,
                           color: primary),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'بُني هذا التطبيق بجهود متواصلة وساعات طويلة من العمل والحرص ليكون عوناً حقيقياً لكم في مسيرتكم الدراسية في دفعة 39 صيدلة (صناع الدواء)، ولتسهيل الوصول إلى المحاضرات والجداول والتكاليف والتحضير والمراجعة في كل وقت.\n'
-                      'لا تنسونا من الدعاء بارك الله فيكم.',
-                      style: TextStyle(
+                    Text(
+                      AppPrefs.tr(
+                        'بُني هذا التطبيق بجهود متواصلة وساعات طويلة من العمل والحرص ليكون عوناً حقيقياً لكم في مسيرتكم الدراسية في جامعة صنعاء، ولتسهيل الوصول إلى المحاضرات والجداول والتكاليف والتحضير والمراجعة في كل وقت.\n'
+                        'لا تنسونا من الدعاء بارك الله فيكم.',
+                        'Built with continuous dedication to support Sana\'a University students in accessing lectures, schedules, tasks, attendance, and exam reviews anytime.',
+                      ),
+                      style: const TextStyle(
                           fontSize: 12.5,
                           color: Colors.black87,
                           height: 1.55),
@@ -829,10 +881,11 @@ class _OnboardingRegistrationScreenState
                         : null,
                   ),
                   const SizedBox(width: 10),
-                  const Text(
-                    'أوافق على الشروط والأحكام',
-                    style:
-                        TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                  Text(
+                    AppPrefs.tr('أوافق على الشروط والأحكام',
+                        'I agree to the Terms & Conditions'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14.5),
                   ),
                 ],
               ),
@@ -864,9 +917,10 @@ class _OnboardingRegistrationScreenState
                       }
                     }
                   : null,
-              child: const Text(
-                'التالي',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              child: Text(
+                AppPrefs.tr('التالي', 'Next'),
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
             ),
           ),
@@ -891,22 +945,25 @@ class _OnboardingRegistrationScreenState
           ),
         ),
         const SizedBox(height: 18),
-        const Text(
-          'التحقق من الهوية الجامعية',
+        Text(
+          AppPrefs.tr(
+              'التحقق من الهوية الجامعية', 'University Identity Verification'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'استخدم حسابك الجامعي المسجل في بوابة جامعة صنعاء',
+        Text(
+          AppPrefs.tr('استخدم حسابك الجامعي المسجل في بوابة جامعة صنعاء',
+              'Use your student account registered in Sana\'a University portal'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13.5, color: Colors.grey),
+          style: const TextStyle(fontSize: 13.5, color: Colors.grey),
         ),
         const SizedBox(height: 28),
         TextField(
           controller: _nameCtrl,
           decoration: InputDecoration(
-            labelText: 'الاسم الكامل (بحسب البطاقة الجامعية)',
+            labelText: AppPrefs.tr('الاسم الكامل (بحسب البطاقة الجامعية)',
+                'Full Name (as on University Card)'),
             prefixIcon: const Icon(Icons.badge_outlined),
             filled: true,
             fillColor: Colors.white,
@@ -920,10 +977,10 @@ class _OnboardingRegistrationScreenState
           controller: _idCtrl,
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
-            labelText: 'رقم القيد الجامعي',
+            labelText: AppPrefs.tr('رقم القيد الجامعي', 'University Student ID'),
             prefixIcon: const Icon(Icons.tag_rounded),
             suffixIcon: IconButton(
-              tooltip: 'لصق',
+              tooltip: AppPrefs.tr('لصق', 'Paste'),
               icon: const Icon(Icons.content_paste_rounded),
               onPressed: () async {
                 final data = await Clipboard.getData('text/plain');
@@ -958,9 +1015,10 @@ class _OnboardingRegistrationScreenState
                     child: CircularProgressIndicator(
                         color: Colors.white, strokeWidth: 2.5),
                   )
-                : const Text(
-                    'متابعة',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                : Text(
+                    AppPrefs.tr('متابعة', 'Continue'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16),
                   ),
           ),
         ),
@@ -969,15 +1027,16 @@ class _OnboardingRegistrationScreenState
   }
 
   Widget _buildStudentCardStep(Color primary) {
-    final genderLabel =
-        _retrievedGender == 'female' ? 'شطر الطالبات' : 'شطر الطلاب';
+    final genderLabel = _retrievedGender == 'female'
+        ? AppPrefs.tr('شطر الطالبات', 'Female Section')
+        : AppPrefs.tr('شطر الطلاب', 'Male Section');
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 32, 22, 24),
       children: [
-        const Text(
-          'البطاقة التعريفية للطالب',
+        Text(
+          AppPrefs.tr('البطاقة التعريفية للطالب', 'Student ID Card'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 24),
         Container(
@@ -1019,32 +1078,26 @@ class _OnboardingRegistrationScreenState
               ),
               const SizedBox(height: 6),
               Text(
-                'رقم القيد: $_retrievedId • $genderLabel',
+                '${AppPrefs.tr('رقم القيد:', 'ID:')} $_retrievedId • $genderLabel',
                 style: const TextStyle(fontSize: 13, color: Colors.black54),
               ),
               const SizedBox(height: 4),
               Text(
-                '$_retrievedCollegeName — $_retrievedDepName (المستوى $_retrievedLevel)',
+                '$_retrievedCollegeName — $_retrievedDepName (${AppPrefs.tr('المستوى', 'Level')} $_retrievedLevel)',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.bold,
                     color: primary),
               ),
-              if (_retrievedBatchLabel.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  _retrievedBatchLabel,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12, color: Colors.black54),
-                ),
-              ],
               const Divider(height: 28),
-              const Align(
-                alignment: Alignment.centerRight,
+              Align(
+                alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  'البريد الجامعي (اختياري):',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                  AppPrefs.tr('البريد الجامعي (اختياري):',
+                      'University Email (Optional):'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 13.5),
                 ),
               ),
               const SizedBox(height: 8),
@@ -1093,9 +1146,9 @@ class _OnboardingRegistrationScreenState
               ),
             ),
             onPressed: _confirmOwnershipBottomSheet,
-            child: const Text(
-              'متابعة',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            child: Text(
+              AppPrefs.tr('متابعة', 'Continue'),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
           ),
         ),
@@ -1107,16 +1160,19 @@ class _OnboardingRegistrationScreenState
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 32, 22, 24),
       children: [
-        const Text(
-          'نوع قفل التطبيق والأمان',
+        Text(
+          AppPrefs.tr(
+              'نوع قفل التطبيق والأمان', 'App Lock & Security Method'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'اختر وسيلة قفل التطبيق وفعّل البصمة أو التعرف على الوجه',
+        Text(
+          AppPrefs.tr(
+              'اختر وسيلة قفل التطبيق وفعّل البصمة أو التعرف على الوجه',
+              'Choose app lock method and enable fingerprint or face unlock'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: Colors.grey),
+          style: const TextStyle(fontSize: 13, color: Colors.grey),
         ),
         const SizedBox(height: 22),
         Container(
@@ -1127,32 +1183,34 @@ class _OnboardingRegistrationScreenState
           child: Column(
             children: [
               _lockOptionTile(
-                title: 'رمز PIN رقمي',
-                subtitle: 'أمان متوسط إلى عالٍ',
+                title: AppPrefs.tr('رمز PIN رقمي', 'PIN'),
+                subtitle: AppPrefs.tr(
+                    'أمان متوسط إلى عالٍ', 'Medium-high security'),
                 selected: _lockType == 'pin',
                 primary: primary,
                 onTap: () => _selectLockMethod('pin'),
               ),
               const Divider(height: 1),
               _lockOptionTile(
-                title: 'كلمة مرور',
-                subtitle: 'أمان عالٍ',
+                title: AppPrefs.tr('كلمة مرور', 'Password'),
+                subtitle: AppPrefs.tr('أمان عالٍ', 'High security'),
                 selected: _lockType == 'password',
                 primary: primary,
                 onTap: () => _selectLockMethod('password'),
               ),
               const Divider(height: 1),
               _lockOptionTile(
-                title: 'نقش نمط (Pattern)',
-                subtitle: 'أمان متوسط',
+                title: AppPrefs.tr('نقش نمط (Pattern)', 'Pattern'),
+                subtitle: AppPrefs.tr('أمان متوسط', 'Medium security'),
                 selected: _lockType == 'pattern',
                 primary: primary,
                 onTap: () => _selectLockMethod('pattern'),
               ),
               const Divider(height: 1),
               _lockOptionTile(
-                title: 'بدون قفل',
-                subtitle: 'الدخول المباشر بدون قفل',
+                title: AppPrefs.tr('بدون قفل', 'None'),
+                subtitle: AppPrefs.tr(
+                    'الدخول المباشر بدون قفل', 'Direct entry without lock'),
                 selected: _lockType == 'none',
                 primary: primary,
                 onTap: () => _selectLockMethod('none'),
@@ -1161,9 +1219,9 @@ class _OnboardingRegistrationScreenState
           ),
         ),
         const SizedBox(height: 22),
-        const Text(
-          'المصادقة الحيوية (Biometrics)',
-          style: TextStyle(
+        Text(
+          AppPrefs.tr('المصادقة الحيوية (Biometrics)', 'Biometrics'),
+          style: const TextStyle(
               fontSize: 13.5, fontWeight: FontWeight.bold, color: Colors.grey),
         ),
         const SizedBox(height: 10),
@@ -1177,10 +1235,12 @@ class _OnboardingRegistrationScreenState
               SwitchListTile(
                 secondary: Icon(Icons.face_retouching_natural_rounded,
                     color: primary),
-                title: const Text('بصمة الوجه (Face)',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('فتح القفل بالتعرف على الوجه',
-                    style: TextStyle(fontSize: 12)),
+                title: Text(AppPrefs.tr('بصمة الوجه (Face)', 'Face'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                    AppPrefs.tr('فتح القفل بالتعرف على الوجه',
+                        'Unlock with face recognition'),
+                    style: const TextStyle(fontSize: 12)),
                 value: _enableFace,
                 activeColor: primary,
                 onChanged: (v) async {
@@ -1191,8 +1251,10 @@ class _OnboardingRegistrationScreenState
                       if (!ok) {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('الجهاز لا يدعم البصمة الحيوية')),
+                            SnackBar(
+                                content: Text(AppPrefs.tr(
+                                    'الجهاز لا يدعم البصمة الحيوية',
+                                    'Biometrics not supported on device'))),
                           );
                         }
                         return;
@@ -1205,10 +1267,13 @@ class _OnboardingRegistrationScreenState
               const Divider(height: 1),
               SwitchListTile(
                 secondary: Icon(Icons.fingerprint_rounded, color: primary),
-                title: const Text('بصمة الإصبع (Fingerprints)',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('فتح القفل ببصمة الإصبع',
-                    style: TextStyle(fontSize: 12)),
+                title: Text(
+                    AppPrefs.tr('بصمة الإصبع (Fingerprints)', 'Fingerprints'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                    AppPrefs.tr('فتح القفل ببصمة الإصبع',
+                        'Unlock with fingerprint'),
+                    style: const TextStyle(fontSize: 12)),
                 value: _enableFingerprint,
                 activeColor: primary,
                 onChanged: (v) async {
@@ -1219,8 +1284,10 @@ class _OnboardingRegistrationScreenState
                       if (!ok) {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('الجهاز لا يدعم بصمة الإصبع')),
+                            SnackBar(
+                                content: Text(AppPrefs.tr(
+                                    'الجهاز لا يدعم بصمة الإصبع',
+                                    'Fingerprint not supported'))),
                           );
                         }
                         return;
@@ -1245,9 +1312,11 @@ class _OnboardingRegistrationScreenState
               ),
             ),
             onPressed: () => setState(() => _step = 4),
-            child: const Text(
-              'حفظ ومتابعة للتهيئة السريعة',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
+            child: Text(
+              AppPrefs.tr('حفظ ومتابعة للتهيئة السريعة',
+                  'Save & Continue to Quick Setup'),
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
             ),
           ),
         ),
@@ -1291,10 +1360,11 @@ class _OnboardingRegistrationScreenState
           ),
         ),
         const SizedBox(height: 18),
-        const Text(
-          'التهيئة السريعة قبل الدخول',
+        Text(
+          AppPrefs.tr(
+              'التهيئة السريعة قبل الدخول', 'Quick Setup Before Entering'),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 24),
         Container(
@@ -1306,18 +1376,19 @@ class _OnboardingRegistrationScreenState
             children: [
               SwitchListTile(
                 secondary: const Icon(Icons.dark_mode_rounded),
-                title: const Text('الوضع الداكن (Dark Mode)',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(
+                    AppPrefs.tr('الوضع الداكن (Dark Mode)', 'Dark Mode'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
                 value: AppPrefs.isDark,
                 activeColor: primary,
-                onChanged: (v) =>
-                    AppPrefs.setThemePreset(v ? 'dark' : 'light'),
+                onChanged: (v) => AppPrefs.setThemePreset(
+                    v ? 'dark_midnight_pharma' : 'light_pharmacy'),
               ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.language_rounded),
-                title: const Text('لغة التطبيق',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(AppPrefs.tr('لغة التطبيق', 'App Language'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
                 trailing: DropdownButton<String>(
                   value: AppPrefs.langCode,
                   underline: const SizedBox.shrink(),
@@ -1333,8 +1404,8 @@ class _OnboardingRegistrationScreenState
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.science_rounded),
-                title: const Text('مجموعة العملي',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(AppPrefs.tr('مجموعة العملي', 'Practical Group'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
                 trailing: DropdownButton<String>(
                   value: ['A', 'B', 'C', 'D'].contains(_retrievedGroup)
                       ? _retrievedGroup
@@ -1342,7 +1413,8 @@ class _OnboardingRegistrationScreenState
                   underline: const SizedBox.shrink(),
                   items: ['A', 'B', 'C', 'D']
                       .map((g) => DropdownMenuItem(
-                          value: g, child: Text('مجموعة $g')))
+                          value: g,
+                          child: Text(AppPrefs.tr('مجموعة $g', 'Group $g'))))
                       .toList(),
                   onChanged: (v) {
                     if (v != null) setState(() => _retrievedGroup = v);
@@ -1371,9 +1443,9 @@ class _OnboardingRegistrationScreenState
                         color: Colors.white, strokeWidth: 2),
                   )
                 : const Icon(Icons.rocket_launch_rounded),
-            label: const Text(
-              'دخول التطبيق الآن',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            label: Text(
+              AppPrefs.tr('دخول التطبيق الآن', 'Enter App Now'),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
             onPressed: _verifying ? null : _completeRegistrationAndEnter,
           ),
