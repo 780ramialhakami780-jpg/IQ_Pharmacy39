@@ -842,11 +842,13 @@ class _ForgotLockPasswordOnlineScreenState
         data: {'otp': otp, 'student_id': inputId},
       );
 
-      await NotificationService.instance.showInstantNotification(
-        title: '🔐 رمز استعادة قفل التطبيق',
-        body: 'رمز التحقق الخاص بك هو: $otp',
-        bypassMute: true,
-      );
+      try {
+        await NotificationService.instance.showInstantNotification(
+          title: '🔐 رمز استعادة قفل التطبيق',
+          body: 'رمز التحقق الخاص بك هو: $otp',
+          bypassMute: true,
+        );
+      } catch (_) {}
 
       if (mounted) {
         setState(() {
