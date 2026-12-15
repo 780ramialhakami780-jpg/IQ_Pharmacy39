@@ -93,41 +93,6 @@ jobs:
 
       - name: Configure Gradle Google Maven Mirror (Prevent HTTP 429)
         run: |
-          mkdir -p ~/.gradle
-          cat << 'EOF' > ~/.gradle/init.gradle
-          settingsEvaluated { settings ->
-              settings.pluginManagement {
-                  repositories {
-                      maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
-                      google()
-                      gradlePluginPortal()
-                      mavenCentral()
-                  }
-              }
-              settings.dependencyResolutionManagement {
-                  repositories {
-                      maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
-                      google()
-                      mavenCentral()
-                  }
-              }
-          }
-          allprojects {
-              buildscript {
-                  repositories {
-                      maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
-                      google()
-                      mavenCentral()
-                  }
-              }
-              repositories {
-                  maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
-                  google()
-                  mavenCentral()
-              }
-          }
-          EOF
-
           python3 - << 'EOF'
           import os
           settings_kts = "android/settings.gradle.kts"
