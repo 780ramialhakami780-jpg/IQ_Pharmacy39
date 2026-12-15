@@ -380,7 +380,7 @@ class _LevelsArchiveScreenState extends State<LevelsArchiveScreen> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     leading: CircleAvatar(
                       backgroundColor: primary.withOpacity(0.14),
-                      child: const Icon(Icons.folder_special_rounded, color: primary),
+                      child: Icon(Icons.folder_special_rounded, color: primary),
                     ),
                     title: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                     subtitle: Text('المواد: ${subs.length} • تاريخ الحفظ: $exportedAt'),
@@ -389,7 +389,7 @@ class _LevelsArchiveScreenState extends State<LevelsArchiveScreen> {
                       children: [
                         IconButton(
                           tooltip: 'مشاركة ملف الأرشيف',
-                          icon: const Icon(Icons.share_rounded, color: primary),
+                          icon: Icon(Icons.share_rounded, color: primary),
                           onPressed: () async {
                             final dir = await getApplicationDocumentsDirectory();
                             final file = File('${dir.path}/Sonaa_AlDawa_Level${lvlNum}_Archive.json');

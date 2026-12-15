@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../app_prefs.dart';
 import '../main.dart';
+import 'home_screen.dart';
 import '../subject_screen.dart';
 import '../services/local_storage_manager.dart';
 import '../services/notification_service.dart';
