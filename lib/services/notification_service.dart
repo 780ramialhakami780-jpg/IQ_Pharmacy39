@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:timezone/data/latest.dart' as tz;
+import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../app_prefs.dart';
 import 'university_cloud_router.dart';
@@ -19,304 +19,301 @@ class NotificationService {
 
   bool _initialized = false;
   Timer? _dhikrTimer;
-  Timer? _onlineSyncTimer;
-  RealtimeChannel? _notifChannel;
   void Function(Map<String, dynamic> payload)? onDeepLinkTriggered;
+
+  // قنوات إشعارات جديدة بصوت النظام الافتراضي (System Notification Sound)
+  static const String _generalChannelId = 'sanaa_uni_general_sys_v1';
+  static const String _generalChannelName = 'إشعارات رفيق الطالب الجامعي';
+  static const String _scheduleChannelId = 'sanaa_uni_schedule_sys_v1';
+  static const String _scheduleChannelName = 'تنبيهات المحاضرات والجدول';
+  static const String _securityChannelId = 'sanaa_uni_security_sys_v1';
+  static const String _securityChannelName = 'تنبيهات الأمان والتحضير';
 
   static List<String> customDhikrList = [
     'سبحان الله وبحمده، سبحان الله العظيم 🌿',
+    'اللهم انفعني بما علمتني، وعلمني ما ينفعني، وزدني علماً 🤲',
     'اللهم صلِّ وسلم على نبينا محمد ﷺ',
-    'اللهم علمنا ما ينفعنا وانفعنا بما علمتنا 🤲',
-    'أستغفر الله العظيم وأتوب إليه ✨',
-    'لا إله إلا الله وحده لا شريك له، له الملك وله الحمد 💚',
+    'لا إله إلا أنت سبحانك إني كنت من الظالمين ✨',
+    'ربِّ اشرح لي صدري ويسّر لي أمري واحلل عقدة من لساني يفقهوا قولي 📖',
+    'أستغفر الله العظيم الذي لا إله إلا هو الحي القيوم وأتوب إليه 🤍',
   ];
-
-  static const String _academicChannelId = 'sonaa_academic_channel_v2';
-  static const String _alarmChannelId = 'sonaa_schedule_alarms_v2';
-  static const String _dhikrChannelId = 'sonaa_dhikr_channel_v2';
 
   Future<void> initialize() async {
     if (_initialized) return;
 
-    tz.initializeTimeZones();
     try {
+      tz.initializeTimeZones();
       tz.setLocalLocation(tz.getLocation('Asia/Aden'));
     } catch (_) {}
 
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const initSettings = InitializationSettings(android: androidInit);
+    const darwinInit = DarwinInitializationSettings(
+      requestAlertPermission: true,
+      requestBadgePermission: true,
+      requestSoundPermission: true,
+    );
+
+    const initSettings = InitializationSettings(
+      android: androidInit,
+      iOS: darwinInit,
+      macOS: darwinInit,
+    );
 
     await _plugin.initialize(
       initSettings,
-      onDidReceiveNotificationResponse: (details) {
-        final raw = details.payload ?? '';
-        if (raw.isNotEmpty) {
+      onDidReceiveNotificationResponse: (NotificationResponse response) {
+        final raw = response.payload;
+        if (raw != null && raw.isNotEmpty) {
           try {
-            final map = jsonDecode(raw) as Map<String, dynamic>;
+            final map = Map<String, dynamic>.from(jsonDecode(raw) as Map);
             onDeepLinkTriggered?.call(map);
           } catch (_) {}
         }
       },
     );
 
-    final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final androidPlugin =
+        _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
     if (androidPlugin != null) {
       await androidPlugin.requestNotificationsPermission();
-      await androidPlugin.requestExactAlarmsPermission();
-
       await androidPlugin.createNotificationChannel(
         const AndroidNotificationChannel(
-          _academicChannelId,
-          'إشعارات الجامعة والدفعة',
-          description: 'إشعارات المحاضرات، التحضير، وأكواد استعادة الحساب',
-          importance: Importance.max,
-          playSound: true,
-          sound: RawResourceAndroidNotificationSound('sonaa_chime'),
-          enableVibration: true,
-        ),
-      );
-
-      await androidPlugin.createNotificationChannel(
-        const AndroidNotificationChannel(
-          _alarmChannelId,
-          'منبهات الجدول الدراسي (تعمل بدون نت)',
-          description: 'تنبيهات مجدولة تلقائياً قبل المحاضرات حتى والتطبيق مغلق',
-          importance: Importance.max,
-          playSound: true,
-          sound: RawResourceAndroidNotificationSound('sonaa_chime'),
-          enableVibration: true,
-        ),
-      );
-
-      await androidPlugin.createNotificationChannel(
-        const AndroidNotificationChannel(
-          _dhikrChannelId,
-          'التذكير بالأذكار',
-          description: 'تنبيهات الأذكار الدورية في الخلفية',
+          _generalChannelId,
+          _generalChannelName,
+          description: 'الإشعارات العامة والأذكار بصوت نظام الهاتف',
           importance: Importance.high,
           playSound: true,
-          sound: RawResourceAndroidNotificationSound('sonaa_chime'),
+        ),
+      );
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _scheduleChannelId,
+          _scheduleChannelName,
+          description: 'تذكير مواعيد المحاضرات والقاعات بصوت نظام الهاتف',
+          importance: Importance.max,
+          playSound: true,
+        ),
+      );
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _securityChannelId,
+          _securityChannelName,
+          description: 'رموز التحقق وتأكيد التحضير بصوت نظام الهاتف',
+          importance: Importance.max,
+          playSound: true,
         ),
       );
     }
 
     _initialized = true;
-
-    await restoreOfflineSchedulesFromCache();
-    await scheduleBackgroundDhikrAlarms();
-    startOnlineNotificationListener();
   }
 
-  Future<void> playSelectedTonePreview(String toneId) async {
-    await showInstantNotification(
-      title: '🔔 تجربة نغمة الإشعارات',
-      body: 'هكذا ستصلك تنبيهات المحاضرات والإشعارات العامة',
-      channelId: _academicChannelId,
-      bypassMute: true,
+  NotificationDetails _buildSystemSoundDetails({
+    required String channelId,
+    required String channelName,
+    Importance importance = Importance.high,
+    Priority priority = Priority.high,
+  }) {
+    final androidDetails = AndroidNotificationDetails(
+      channelId,
+      channelName,
+      importance: importance,
+      priority: priority,
+      playSound: true, // صوت نظام التطبيق الافتراضي
+      enableVibration: AppPrefs.vibrationEnabled,
+      icon: '@mipmap/ic_launcher',
+    );
+
+    const darwinDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true, // صوت نظام iOS الافتراضي
+    );
+
+    return NotificationDetails(
+      android: androidDetails,
+      iOS: darwinDetails,
+      macOS: darwinDetails,
     );
   }
 
   Future<void> showInstantNotification({
     required String title,
     required String body,
-    String channelId = _academicChannelId,
-    Map<String, dynamic>? payload,
     bool bypassMute = false,
+    String channelType = 'general',
+    Map<String, dynamic>? payload,
   }) async {
     if (!bypassMute && !AppPrefs.notifyAll) return;
-    if (!_initialized) await initialize();
+    if (!_initialized) {
+      await initialize();
+    }
 
-    final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        channelId,
-        channelId == _alarmChannelId
-            ? 'منبهات الجدول الدراسي'
-            : 'إشعارات الجامعة والدفعة',
-        importance: Importance.max,
-        priority: Priority.high,
-        playSound: true,
-        sound: const RawResourceAndroidNotificationSound('sonaa_chime'),
-        enableVibration: AppPrefs.vibrationEnabled,
-        styleInformation: BigTextStyleInformation(body),
-      ),
-    );
+    String chId = _generalChannelId;
+    String chName = _generalChannelName;
+    if (channelType == 'schedule') {
+      chId = _scheduleChannelId;
+      chName = _scheduleChannelName;
+    } else if (channelType == 'security') {
+      chId = _securityChannelId;
+      chName = _securityChannelName;
+    }
 
-    final id = DateTime.now().millisecondsSinceEpoch.remainder(100000);
+    final id = DateTime.now().millisecondsSinceEpoch.remainder(1000000);
     await _plugin.show(
       id,
       title,
       body,
-      details,
+      _buildSystemSoundDetails(
+        channelId: chId,
+        channelName: chName,
+        importance: bypassMute ? Importance.max : Importance.high,
+        priority: bypassMute ? Priority.max : Priority.high,
+      ),
       payload: payload != null ? jsonEncode(payload) : null,
     );
   }
 
-  Future<void> syncScheduleOfflineAlarms(
-      List<Map<String, dynamic>> schedules) async {
-    if (!_initialized) await initialize();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('offline_saved_schedules_alarms', jsonEncode(schedules));
-
-    for (int i = 1000; i < 1200; i++) {
-      await _plugin.cancel(i);
+  Future<void> playSelectedTonePreview(String _) async {
+    await SystemSound.play(SystemSoundType.alert);
+    if (AppPrefs.vibrationEnabled) {
+      await HapticFeedback.mediumImpact();
     }
-
-    if (!AppPrefs.notifyAll || !AppPrefs.notifyAcademic) return;
-
-    final dayMap = {
-      'الإثنين': DateTime.monday,
-      'الاثنين': DateTime.monday,
-      'الثلاثاء': DateTime.tuesday,
-      'الأربعاء': DateTime.wednesday,
-      'الخميس': DateTime.thursday,
-      'الجمعة': DateTime.friday,
-      'السبت': DateTime.saturday,
-      'الأحد': DateTime.sunday,
-    };
-
-    int alarmId = 1001;
-    final now = tz.TZDateTime.now(tz.local);
-
-    for (final lec in schedules) {
-      final dayStr = (lec['day_name'] ?? lec['day'] ?? '').toString().trim();
-      final targetWeekday = dayMap[dayStr];
-      if (targetWeekday == null) continue;
-
-      final timeRange = (lec['time_range'] ?? '').toString();
-      final match = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(timeRange);
-      int hour = 8;
-      int minute = 0;
-      if (match != null) {
-        hour = int.tryParse(match.group(1) ?? '8') ?? 8;
-        minute = int.tryParse(match.group(2) ?? '0') ?? 0;
-      }
-
-      int daysUntil = (targetWeekday - now.weekday + 7) % 7;
-      var scheduled = tz.TZDateTime(
-        tz.local,
-        now.year,
-        now.month,
-        now.day,
-        hour,
-        minute,
-      ).add(Duration(days: daysUntil)).subtract(const Duration(minutes: 15));
-
-      if (scheduled.isBefore(now)) {
-        scheduled = scheduled.add(const Duration(days: 7));
-      }
-
-      final subName = (lec['subject_name'] ?? 'محاضرة دراسية').toString();
-      final hall = (lec['hall'] ?? '').toString();
-
-      try {
-        await _plugin.zonedSchedule(
-          alarmId++,
-          '⏰ تذكير محاضرة: $subName',
-          'تبدأ المحاضرة بعد 15 دقيقة${hall.isNotEmpty ? ' • القاعة: $hall' : ''}',
-          scheduled,
-          NotificationDetails(
-            android: AndroidNotificationDetails(
-              _alarmChannelId,
-              'منبهات الجدول الدراسي (تعمل بدون نت)',
-              importance: Importance.max,
-              priority: Priority.high,
-              playSound: true,
-              sound: const RawResourceAndroidNotificationSound('sonaa_chime'),
-              enableVibration: AppPrefs.vibrationEnabled,
-            ),
-          ),
-          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-        );
-      } catch (_) {}
-    }
+    await showInstantNotification(
+      title: AppPrefs.tr(
+        '🔔 تجربة صوت إشعارات النظام',
+        '🔔 System Notification Sound Test',
+      ),
+      body: AppPrefs.tr(
+        'تم ضبط جميع إشعارات التطبيق على صوت النظام الافتراضي بنجاح.',
+        'All app notifications are set to the default system sound.',
+      ),
+      bypassMute: true,
+    );
   }
 
-  Future<void> restoreOfflineSchedulesFromCache() async {
+  static Future<void> sendPushNotification({
+    required String title,
+    required String body,
+    String? targetGender,
+    String? targetStudentId,
+    String category = 'general',
+    Map<String, dynamic>? data,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('offline_saved_schedules_alarms');
-      if (raw != null && raw.isNotEmpty) {
-        final list = (jsonDecode(raw) as List)
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
-        if (list.isNotEmpty) {
-          await syncScheduleOfflineAlarms(list);
-        }
-      }
+      await UniversityCloudRouter.activeClient.from('announcements').insert({
+        'title': title,
+        'description': body,
+        'target_gender': targetGender ?? 'all',
+        'college_code': prefs.getString('college_code') ?? 'PHAR',
+        'department_id': prefs.getString('department_id') ?? 'all',
+        'level_number': prefs.getInt('level_number') ?? 0,
+      });
     } catch (_) {}
-  }
-
-  Future<void> scheduleBackgroundDhikrAlarms() async {
-    if (!_initialized) await initialize();
-    for (int i = 2000; i < 2010; i++) {
-      await _plugin.cancel(i);
-    }
-    if (!AppPrefs.notifyAll ||
-        AppPrefs.dhikrIntervalMinutes <= 0 ||
-        customDhikrList.isEmpty) {
-      return;
-    }
-
-    final now = tz.TZDateTime.now(tz.local);
-    final hours = [9, 13, 17, 21];
-    for (int i = 0; i < hours.length; i++) {
-      var target = tz.TZDateTime(
-          tz.local, now.year, now.month, now.day, hours[i], 0);
-      if (target.isBefore(now)) {
-        target = target.add(const Duration(days: 1));
-      }
-      final text = customDhikrList[i % customDhikrList.length];
-      try {
-        await _plugin.zonedSchedule(
-          2001 + i,
-          '🌿 ذكر وتذكير',
-          text,
-          target,
-          const NotificationDetails(
-            android: AndroidNotificationDetails(
-              _dhikrChannelId,
-              'التذكير بالأذكار',
-              importance: Importance.high,
-              priority: Priority.high,
-              playSound: true,
-              sound: RawResourceAndroidNotificationSound('sonaa_chime'),
-            ),
-          ),
-          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          matchDateTimeComponents: DateTimeComponents.time,
-        );
-      } catch (_) {}
-    }
   }
 
   void startPeriodicDhikrReminder({BuildContext? context}) {
     _dhikrTimer?.cancel();
     final mins = AppPrefs.dhikrIntervalMinutes;
-    if (!AppPrefs.notifyAll || mins <= 0) return;
+    if (mins <= 0 || customDhikrList.isEmpty) return;
 
     _dhikrTimer = Timer.periodic(Duration(minutes: mins), (_) async {
-      if (!AppPrefs.notifyAll ||
-          AppPrefs.dhikrIntervalMinutes <= 0 ||
-          customDhikrList.isEmpty) {
-        return;
-      }
-      final msg = customDhikrList[Random().nextInt(customDhikrList.length)];
-      await showInstantNotification(
-        title: '🌿 ذكر وتذكير',
-        body: msg,
-        channelId: _dhikrChannelId,
-      );
+      if (!AppPrefs.notifyAll || customDhikrList.isEmpty) return;
+      final idx = Random().nextInt(customDhikrList.length);
+      final dhikr = customDhikrList[idx];
+      try {
+        await showInstantNotification(
+          title: AppPrefs.tr('🌿 ذكر وتذكير', '🌿 Daily Reminder'),
+          body: dhikr,
+          channelType: 'general',
+        );
+      } catch (_) {}
     });
   }
 
   void stopPeriodicDhikrReminder() {
     _dhikrTimer?.cancel();
+    _dhikrTimer = null;
+  }
+
+  Future<void> syncScheduleOfflineAlarms(
+      List<Map<String, dynamic>> schedules) async {
+    if (!AppPrefs.notifyAll || !AppPrefs.notifyAcademic) return;
+    if (!_initialized) {
+      await initialize();
+    }
+
+    const dayMap = {
+      'الاثنين': DateTime.monday,
+      'الإثنين': DateTime.monday,
+      'Monday': DateTime.monday,
+      'الثلاثاء': DateTime.tuesday,
+      'Tuesday': DateTime.tuesday,
+      'الأربعاء': DateTime.wednesday,
+      'Wednesday': DateTime.wednesday,
+      'الخميس': DateTime.thursday,
+      'Thursday': DateTime.thursday,
+      'الجمعة': DateTime.friday,
+      'Friday': DateTime.friday,
+      'السبت': DateTime.saturday,
+      'Saturday': DateTime.saturday,
+      'الأحد': DateTime.sunday,
+      'Sunday': DateTime.sunday,
+    };
+
+    try {
+      await _plugin.cancelAll();
+      int alarmId = 100;
+      final now = tz.TZDateTime.now(tz.local);
+
+      for (final lec in schedules) {
+        final dayStr = (lec['day_name'] ?? lec['day'] ?? '').toString().trim();
+        final targetWeekday = dayMap[dayStr];
+        if (targetWeekday == null) continue;
+
+        final timeRange = (lec['time_range'] ?? '').toString();
+        final startMatch = RegExp(r'(\d{1,2}):(\d{2})').firstMatch(timeRange);
+        if (startMatch == null) continue;
+
+        final hour = int.tryParse(startMatch.group(1)!) ?? 8;
+        final minute = int.tryParse(startMatch.group(2)!) ?? 0;
+
+        var scheduled = tz.TZDateTime(
+          tz.local,
+          now.year,
+          now.month,
+          now.day,
+          hour,
+          minute,
+        ).subtract(const Duration(minutes: 15));
+
+        while (scheduled.weekday != targetWeekday || scheduled.isBefore(now)) {
+          scheduled = scheduled.add(const Duration(days: 1));
+        }
+
+        final subj = (lec['subject_name'] ?? 'محاضرة').toString();
+        final hall = (lec['hall'] ?? '---').toString();
+
+        await _plugin.zonedSchedule(
+          alarmId++,
+          '⏰ تذكير محاضرة: $subj',
+          'تبدأ المحاضرة بعد 15 دقيقة • القاعة: $hall',
+          scheduled,
+          _buildSystemSoundDetails(
+            channelId: _scheduleChannelId,
+            channelName: _scheduleChannelName,
+            importance: Importance.max,
+            priority: Priority.max,
+          ),
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+        );
+      }
+    } catch (_) {}
   }
 
   Future<void> triggerStudentCheckedInNotification({
@@ -324,113 +321,42 @@ class NotificationService {
     required String subjectName,
     required String supervisorName,
   }) async {
-    await showInstantNotification(
-      title: '✅ تم تأكيد حضورك',
-      body: 'المقرر: $subjectName • بواسطة: $supervisorName',
-      payload: {'session_id': sessionId},
-    );
+    try {
+      await showInstantNotification(
+        title: AppPrefs.tr('✅ تم تأكيد حضورك', '✅ Attendance Confirmed'),
+        body: AppPrefs.tr(
+          'تم تسجيل حضورك في ($subjectName) بواسطة $supervisorName',
+          'Checked in for ($subjectName) by $supervisorName',
+        ),
+        bypassMute: true,
+        channelType: 'security',
+        payload: {
+          'resolved_target': 'student_fast_attendance_sheet',
+          'session_id': sessionId,
+        },
+      );
+    } catch (_) {}
   }
 
-  static Future<void> sendPushNotification({
-    required String title,
-    required String body,
+  Future<void> triggerRadarStartedNotification({
+    required String sessionId,
+    required String subjectName,
     String targetGender = 'all',
-    String targetStudentId = '',
-    String category = 'academic',
-    Map<String, dynamic>? data,
   }) async {
     try {
-      await UniversityCloudRouter.activeClient
-          .from('push_notifications')
-          .insert({
-        'title': title,
-        'body': body,
-        'target_gender': targetGender,
-        'target_student_id': targetStudentId,
-        'category': category,
-        'payload_json': jsonEncode(data ?? {}),
-      });
-    } catch (_) {}
-  }
-
-  void startOnlineNotificationListener() {
-    _onlineSyncTimer?.cancel();
-    _checkNewOnlineNotifications();
-    _onlineSyncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      _checkNewOnlineNotifications();
-    });
-
-    try {
-      _notifChannel?.unsubscribe();
-      _notifChannel = UniversityCloudRouter.activeClient
-          .channel('public:push_notifications')
-          .onPostgresChanges(
-            event: PostgresChangeEvent.insert,
-            schema: 'public',
-            table: 'push_notifications',
-            callback: (_) => _checkNewOnlineNotifications(),
-          )
-          .subscribe();
-    } catch (_) {}
-  }
-
-  Future<void> _checkNewOnlineNotifications() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final myId = prefs.getString('student_id') ?? '';
-      final myGender = prefs.getString('student_gender') ?? 'male';
-      final lastSeenId = prefs.getInt('last_seen_push_notif_id') ?? 0;
-
-      final rows = await UniversityCloudRouter.activeClient
-          .from('push_notifications')
-          .select()
-          .gt('id', lastSeenId)
-          .order('id', ascending: true)
-          .limit(20)
-          .timeout(const Duration(seconds: 7));
-
-      if (rows.isEmpty) return;
-
-      int maxId = lastSeenId;
-      for (final r in rows) {
-        final id = (r['id'] as num?)?.toInt() ?? 0;
-        if (id > maxId) maxId = id;
-
-        final targetSid = (r['target_student_id'] ?? '').toString().trim();
-        final targetGen = (r['target_gender'] ?? 'all').toString().trim();
-        final category = (r['category'] ?? 'academic').toString().trim();
-
-        final isSecurityOtp = targetSid.isNotEmpty && category == 'security';
-
-        if (targetSid.isNotEmpty) {
-          if (myId.isEmpty || targetSid != myId) continue;
-        } else if (targetGen != 'all' && targetGen != myGender) {
-          continue;
-        }
-
-        if (!isSecurityOtp &&
-            category == 'academic' &&
-            !AppPrefs.notifyAcademic) {
-          continue;
-        }
-
-        final title = (r['title'] ?? 'إشعار جديد').toString();
-        final body = (r['body'] ?? '').toString();
-        Map<String, dynamic> payload = {};
-        try {
-          payload = jsonDecode((r['payload_json'] ?? '{}').toString())
-              as Map<String, dynamic>;
-        } catch (_) {}
-
-        await showInstantNotification(
-          title: title,
-          body: body,
-          payload: payload,
-          bypassMute: isSecurityOtp,
-        );
-      }
-
-      await prefs.setInt('last_seen_push_notif_id', maxId);
+      await showInstantNotification(
+        title: AppPrefs.tr('📡 جلسة تحضير نشطة', '📡 Active Attendance Radar'),
+        body: AppPrefs.tr(
+          'بدأت جلسة التحضير لمادة ($subjectName) — افتح أداة التحضير الآن',
+          'Attendance started for ($subjectName) — open attendance tool now',
+        ),
+        bypassMute: true,
+        channelType: 'security',
+        payload: {
+          'resolved_target': 'student_fast_attendance_sheet',
+          'session_id': sessionId,
+        },
+      );
     } catch (_) {}
   }
 }
