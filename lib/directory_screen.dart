@@ -105,9 +105,12 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
   @override
   Widget build(BuildContext context) {
     final cardBg = Theme.of(context).cardColor;
-    final accent = Theme.of(context).colorScheme.primary;
+    final accent = AppPrefs.primaryColor;
 
-    return Scaffold(
+    return Directionality(
+      textDirection: AppPrefs.textDirection,
+      child: Scaffold(
+        backgroundColor: AppPrefs.activeScaffoldBg,
       appBar: AppBar(
         title: Text(AppPrefs.tr('دليل الطلاب والروابط المهمة', 'Batch Directory & Important Links')),
         actions: [
@@ -189,7 +192,7 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
                               ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: accent,
-                                  foregroundColor: Colors.black,
+                                  foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                                 ),
@@ -209,6 +212,7 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
                     },
                   ),
                 ),
+      ),
     );
   }
 }

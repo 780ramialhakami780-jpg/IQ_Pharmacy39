@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_prefs.dart';
 
 class CourseItem {
   final TextEditingController name;
@@ -19,10 +20,10 @@ class GpaScreen extends StatefulWidget {
 
 class _GpaScreenState extends State<GpaScreen> {
   final List<CourseItem> _courses = [
-    CourseItem('كيمياء صيدلانية', 3.0),
-    CourseItem('صيدلانيات', 3.0),
-    CourseItem('علم الأدوية', 3.0),
-    CourseItem('عقاقير', 2.0),
+    CourseItem('', 3.0),
+    CourseItem('', 3.0),
+    CourseItem('', 3.0),
+    CourseItem('', 2.0),
   ];
 
   final _prevGpaCtrl = TextEditingController();
@@ -62,24 +63,28 @@ class _GpaScreenState extends State<GpaScreen> {
 
   String _getEstimate(double avg) {
     if (avg == 0) return '-';
-    if (avg >= 90) return 'ممتاز';
-    if (avg >= 80) return 'جيد جداً';
-    if (avg >= 65) return 'جيد';
-    if (avg >= 50) return 'مقبول';
-    return 'راسب';
+    if (avg >= 90) return AppPrefs.tr('ممتاز', 'Excellent');
+    if (avg >= 80) return AppPrefs.tr('جيد جداً', 'Very Good');
+    if (avg >= 65) return AppPrefs.tr('جيد', 'Good');
+    if (avg >= 50) return AppPrefs.tr('مقبول', 'Pass');
+    return AppPrefs.tr('راسب', 'Fail');
   }
 
   @override
   Widget build(BuildContext context) {
+    final primary = AppPrefs.primaryColor;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
+        backgroundColor: AppPrefs.activeScaffoldBg,
         appBar: AppBar(
-          title: const Text('حاسبة المعدل الفصلي والتراكمي'),
+          title: Text(AppPrefs.tr('حاسبة المعدل الفصلي والتراكمي', 'Semester & Cumulative GPA')),
           actions: [
             IconButton(
               icon: const Icon(Icons.add_circle_outline),
-              tooltip: 'إضافة مادة',
+              tooltip: AppPrefs.tr('إضافة مادة', 'Add Course'),
               onPressed: () {
                 setState(() {
                   _courses.add(CourseItem('', 2.0));
@@ -94,34 +99,44 @@ class _GpaScreenState extends State<GpaScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: const Color(0xFF1E293B),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF4FD1C5).withOpacity(0.4)),
+                color: isDark ? AppPrefs.activeCardBg : const Color(0xFF0F2926),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: primary.withOpacity(0.5)),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
                   Column(
                     children: [
-                      const Text('المعدل الفصلي', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                      Text(AppPrefs.tr('المعدل الفصلي', 'Semester GPA'),
+                          style: const TextStyle(color: Colors.white70, fontSize: 12)),
                       const SizedBox(height: 4),
                       Text(
                         '${_semesterGpa.toStringAsFixed(2)}%',
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF4FD1C5)),
+                        style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.tealAccent),
                       ),
-                      Text(_getEstimate(_semesterGpa), style: const TextStyle(fontSize: 12)),
+                      Text(_getEstimate(_semesterGpa),
+                          style: const TextStyle(fontSize: 12, color: Colors.white)),
                     ],
                   ),
                   Container(width: 1, height: 45, color: Colors.white24),
                   Column(
                     children: [
-                      const Text('المعدل التراكمي', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                      Text(AppPrefs.tr('المعدل التراكمي', 'Cumulative GPA'),
+                          style: const TextStyle(color: Colors.white70, fontSize: 12)),
                       const SizedBox(height: 4),
                       Text(
                         '${_cumulativeGpa.toStringAsFixed(2)}%',
-                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.amberAccent),
+                        style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.amberAccent),
                       ),
-                      Text('الساعات: ${_totalSemesterHours.toInt()}', style: const TextStyle(fontSize: 12)),
+                      Text('${AppPrefs.tr('الساعات:', 'Hours:')} ${_totalSemesterHours.toInt()}',
+                          style: const TextStyle(fontSize: 12, color: Colors.white)),
                     ],
                   ),
                 ],
@@ -129,7 +144,10 @@ class _GpaScreenState extends State<GpaScreen> {
             ),
             const SizedBox(height: 16),
             ExpansionTile(
-              title: const Text('إضافة المعدل التراكمي السابق (اختياري)', style: TextStyle(fontSize: 14)),
+              title: Text(
+                  AppPrefs.tr('إضافة المعدل التراكمي السابق (اختياري)',
+                      'Add Previous Cumulative GPA (Optional)'),
+                  style: const TextStyle(fontSize: 14)),
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -140,9 +158,9 @@ class _GpaScreenState extends State<GpaScreen> {
                           controller: _prevGpaCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           onChanged: (_) => _calculate(),
-                          decoration: const InputDecoration(
-                            labelText: 'المعدل السابق (%)',
-                            border: OutlineInputBorder(),
+                          decoration: InputDecoration(
+                            labelText: AppPrefs.tr('المعدل السابق (%)', 'Previous GPA (%)'),
+                            border: const OutlineInputBorder(),
                           ),
                         ),
                       ),
@@ -152,9 +170,9 @@ class _GpaScreenState extends State<GpaScreen> {
                           controller: _prevHoursCtrl,
                           keyboardType: TextInputType.number,
                           onChanged: (_) => _calculate(),
-                          decoration: const InputDecoration(
-                            labelText: 'الساعات المنجزة سابقاً',
-                            border: OutlineInputBorder(),
+                          decoration: InputDecoration(
+                            labelText: AppPrefs.tr('الساعات المنجزة سابقاً', 'Completed Hours'),
+                            border: const OutlineInputBorder(),
                           ),
                         ),
                       ),
@@ -167,6 +185,7 @@ class _GpaScreenState extends State<GpaScreen> {
             ...List.generate(_courses.length, (index) {
               final item = _courses[index];
               return Card(
+                color: AppPrefs.activeCardBg,
                 margin: const EdgeInsets.only(bottom: 10),
                 child: Padding(
                   padding: const EdgeInsets.all(10),
@@ -177,7 +196,7 @@ class _GpaScreenState extends State<GpaScreen> {
                         child: TextField(
                           controller: item.name,
                           decoration: InputDecoration(
-                            labelText: 'المادة ${index + 1}',
+                            labelText: '${AppPrefs.tr('المادة', 'Course')} ${index + 1}',
                             border: const OutlineInputBorder(),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                           ),
@@ -186,11 +205,11 @@ class _GpaScreenState extends State<GpaScreen> {
                       const SizedBox(width: 8),
                       DropdownButton<double>(
                         value: item.hours,
-                        items: const [
-                          DropdownMenuItem(value: 1.0, child: Text('1 س')),
-                          DropdownMenuItem(value: 2.0, child: Text('2 س')),
-                          DropdownMenuItem(value: 3.0, child: Text('3 س')),
-                          DropdownMenuItem(value: 4.0, child: Text('4 س')),
+                        items: [
+                          DropdownMenuItem(value: 1.0, child: Text(AppPrefs.tr('1 س', '1 hr'))),
+                          DropdownMenuItem(value: 2.0, child: Text(AppPrefs.tr('2 س', '2 hrs'))),
+                          DropdownMenuItem(value: 3.0, child: Text(AppPrefs.tr('3 س', '3 hrs'))),
+                          DropdownMenuItem(value: 4.0, child: Text(AppPrefs.tr('4 س', '4 hrs'))),
                         ],
                         onChanged: (val) {
                           if (val != null) {
@@ -206,9 +225,9 @@ class _GpaScreenState extends State<GpaScreen> {
                           controller: item.grade,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           onChanged: (_) => _calculate(),
-                          decoration: const InputDecoration(
-                            labelText: 'الدرجة',
-                            border: OutlineInputBorder(),
+                          decoration: InputDecoration(
+                            labelText: AppPrefs.tr('الدرجة', 'Grade'),
+                            border: const OutlineInputBorder(),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                           ),
                         ),

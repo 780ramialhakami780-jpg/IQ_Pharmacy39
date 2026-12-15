@@ -480,9 +480,11 @@ class _SubjectScreenState extends State<SubjectScreen> {
     final cardBg = Theme.of(context).cardColor;
     final accent = widget.defaultColor;
 
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
+    return Directionality(
+      textDirection: AppPrefs.textDirection,
+      child: DefaultTabController(
+        length: 3,
+        child: Scaffold(
         appBar: AppBar(
           title: Text(_subjectName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
           actions: [
@@ -539,6 +541,7 @@ class _SubjectScreenState extends State<SubjectScreen> {
                   _buildWeaknessAndStatsTab(cardBg, accent),
                 ],
               ),
+        ),
       ),
     );
   }
@@ -920,7 +923,16 @@ class _SubjectScreenState extends State<SubjectScreen> {
   }
 
   Widget _buildMaterialsTab(Color cardBg, Color accent) {
-    final filters = ['الكل', 'PDF', 'WORD', 'EXCEL', 'PPT', 'AUDIO', 'VIDEO', 'صور'];
+    final filters = [
+      {'key': 'الكل', 'label': AppPrefs.tr('الكل', 'All')},
+      {'key': 'PDF', 'label': 'PDF'},
+      {'key': 'WORD', 'label': 'WORD'},
+      {'key': 'EXCEL', 'label': 'EXCEL'},
+      {'key': 'PPT', 'label': 'PPT'},
+      {'key': 'AUDIO', 'label': 'AUDIO'},
+      {'key': 'VIDEO', 'label': 'VIDEO'},
+      {'key': 'صور', 'label': AppPrefs.tr('صور', 'Images')},
+    ];
 
     final filtered = _materials.where((item) {
       final m = Map<String, dynamic>.from(item);
@@ -971,12 +983,13 @@ class _SubjectScreenState extends State<SubjectScreen> {
               separatorBuilder: (_, __) => const SizedBox(width: 6),
               itemBuilder: (_, i) {
                 final f = filters[i];
-                final sel = _selectedMatFilter == f;
+                final key = f['key']!;
+                final sel = _selectedMatFilter == key;
                 return ChoiceChip(
-                  label: Text(f, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: sel ? Colors.white : null)),
+                  label: Text(f['label']!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: sel ? Colors.white : null)),
                   selected: sel,
                   selectedColor: accent,
-                  onSelected: (_) => setState(() => _selectedMatFilter = f),
+                  onSelected: (_) => setState(() => _selectedMatFilter = key),
                 );
               },
             ),
@@ -1052,7 +1065,7 @@ class _SubjectScreenState extends State<SubjectScreen> {
                                           borderRadius: BorderRadius.circular(6),
                                         ),
                                         child: Text(
-                                          'محاضرة $lecNum',
+                                          '${AppPrefs.tr('محاضرة', 'Lecture')} $lecNum',
                                           style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: accent),
                                         ),
                                       ),
@@ -1074,8 +1087,8 @@ class _SubjectScreenState extends State<SubjectScreen> {
                                             color: Colors.green.withOpacity(0.16),
                                             borderRadius: BorderRadius.circular(6),
                                           ),
-                                          child: const Text(
-                                            'محفوظ أوفلاين ✓',
+                                          child: Text(
+                                            AppPrefs.tr('محفوظ أوفلاين ✓', 'Saved Offline ✓'),
                                             style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green),
                                           ),
                                         ),
@@ -2298,9 +2311,9 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
                     icon: Icon(Icons.text_increase_rounded, color: _readingMode == 'night' ? Colors.white : Colors.black87),
                     onPressed: () => setState(() => _fontSize = (_fontSize + 1.5).clamp(11.0, 28.0)),
                   ),
-                  _modeDotBtn('paper', Colors.white, 'ورقي'),
-                  _modeDotBtn('sepia', const Color(0xFFF6EEDB), 'مريح'),
-                  _modeDotBtn('night', const Color(0xFF12151C), 'ليلي'),
+                  _modeDotBtn('paper', Colors.white, AppPrefs.tr('ورقي', 'Paper')),
+                  _modeDotBtn('sepia', const Color(0xFFF6EEDB), AppPrefs.tr('مريح', 'Sepia')),
+                  _modeDotBtn('night', const Color(0xFF12151C), AppPrefs.tr('ليلي', 'Night')),
                   IconButton(
                     tooltip: 'فتح في عارض PDF/WPS بالهاتف',
                     icon: Icon(Icons.ios_share_rounded, color: headerBg),

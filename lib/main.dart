@@ -23,13 +23,16 @@ class AppInstallerHelper {
     } catch (_) {
       await Share.shareXFiles(
         [XFile(filePath)],
-        text: fallbackTitle ?? 'تحديث التطبيق',
+        text: fallbackTitle ??
+            AppPrefs.tr(
+              'تحديث تطبيق رفيق الطالب الجامعي',
+              'University Student Companion Update',
+            ),
       );
     }
   }
 }
 
-/// بوابة التحقق الأمني المستدعاة من شاشة الإعدادات (AppLockSecurityGate.verify)
 class AppLockSecurityGate {
   static String get _activeSecret {
     switch (AppPrefs.appLockType) {
@@ -85,7 +88,8 @@ class AppLockSecurityGate {
                 ? TextInputType.text
                 : TextInputType.number,
             decoration: InputDecoration(
-              labelText: AppPrefs.tr('أدخل رمز القفل الحالي', 'Enter current lock code'),
+              labelText: AppPrefs.tr(
+                  'أدخل رمز القفل الحالي', 'Enter current lock code'),
               border: const OutlineInputBorder(),
             ),
           ),
@@ -96,7 +100,7 @@ class AppLockSecurityGate {
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppPrefs.pharmaPrimary,
+                backgroundColor: AppPrefs.primaryColor,
                 foregroundColor: Colors.white,
               ),
               onPressed: () {
@@ -105,7 +109,8 @@ class AppLockSecurityGate {
                 } else {
                   ScaffoldMessenger.of(ctx).showSnackBar(
                     SnackBar(
-                      content: Text(AppPrefs.tr('❌ رمز القفل غير صحيح', '❌ Incorrect lock code')),
+                      content: Text(AppPrefs.tr(
+                          '❌ رمز القفل غير صحيح', '❌ Incorrect lock code')),
                       backgroundColor: Colors.redAccent,
                     ),
                   );
@@ -121,8 +126,6 @@ class AppLockSecurityGate {
   }
 }
 
-/// لوحة نقش النمط التفاعلية 3×3 المستدعاة في شاشة الإعدادات (SamsungPatternPad)
-/// تُرجع النمط بصيغة '1-2-5-8' كما تتوقعها شاشة الإعدادات (code.split('-').length >= 4)
 class SamsungPatternPad extends StatefulWidget {
   final ValueChanged<String> onPatternCompleted;
   final Color? activeColor;
@@ -176,7 +179,7 @@ class _SamsungPatternPadState extends State<SamsungPatternPad> {
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.activeColor ?? AppPrefs.pharmaPrimary;
+    final color = widget.activeColor ?? AppPrefs.primaryColor;
     return LayoutBuilder(
       builder: (context, constraints) {
         final side = widget.size ?? constraints.maxWidth.clamp(180.0, 260.0);
@@ -259,8 +262,15 @@ class _PatternGridPainter extends CustomPainter {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // تحميل التفضيلات المحلية السريعة فقط قبل رسم الواجهة
   await AppPrefs.load();
+
+  SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness:
+        AppPrefs.isDark ? Brightness.light : Brightness.dark,
+    statusBarBrightness:
+        AppPrefs.isDark ? Brightness.dark : Brightness.light,
+  ));
 
   final prefs = await SharedPreferences.getInstance();
   final bool isLoggedIn = prefs.getBool('is_logged_in') ?? false;
@@ -268,7 +278,6 @@ Future<void> main() async {
   final String studentName = prefs.getString('student_name') ?? 'مستخدم';
   final String studentGender = prefs.getString('student_gender') ?? 'male';
 
-  // تشغيل الواجهة فوراً دون انتظار الشبكة أو أذونات النظام
   runApp(
     SonaaAlDawaApp(
       isLoggedIn: isLoggedIn,
@@ -278,11 +287,10 @@ Future<void> main() async {
     ),
   );
 
-  // تشغيل تهيئة السحابة والصوت والإشعارات في الخلفية بعد فتح الشاشة
   Future.microtask(() async {
     try {
       await UniversityCloudRouter.initialize()
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 8));
     } catch (_) {}
     try {
       await AppSoundEffects.init();
@@ -290,7 +298,7 @@ Future<void> main() async {
     try {
       await NotificationService.instance
           .initialize()
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 8));
     } catch (_) {}
   });
 }
@@ -313,15 +321,45 @@ class SonaaAlDawaApp extends StatefulWidget {
   State<SonaaAlDawaApp> createState() => _SonaaAlDawaAppState();
 }
 
-class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
+class _SonaaAlDawaAppState extends State<SonaaAlDawaApp>
+    with WidgetsBindingObserver {
   late bool _loggedIn;
   bool _isLocked = false;
+  DateTime? _backgroundedAt;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loggedIn = widget.isLoggedIn;
     _isLocked = _loggedIn && AppPrefs.hasAnySecurityLock;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (!AppLockGuard.isPickingExternalFile) {
+        _backgroundedAt ??= DateTime.now();
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      if (_backgroundedAt != null &&
+          !AppLockGuard.isPickingExternalFile &&
+          _loggedIn &&
+          AppPrefs.hasAnySecurityLock) {
+        final elapsed = DateTime.now().difference(_backgroundedAt!);
+        if (elapsed >= const Duration(minutes: 5)) {
+          setState(() => _isLocked = true);
+        }
+      }
+      _backgroundedAt = null;
+    }
   }
 
   @override
@@ -329,23 +367,64 @@ class _SonaaAlDawaAppState extends State<SonaaAlDawaApp> {
     return ValueListenableBuilder<int>(
       valueListenable: AppPrefs.settingsNotifier,
       builder: (context, _, __) {
+        final themeSpec = AppPrefs.currentTheme;
+        final fontFam = AppPrefs.resolvedFontFamily;
+        final overlayStyle = themeSpec.isDark
+            ? SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent)
+            : SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent);
+
+        SystemChrome.setSystemUIOverlayStyle(overlayStyle);
+
+        ThemeData buildTheme(Brightness brightness) {
+          final base = ThemeData(
+            useMaterial3: true,
+            colorSchemeSeed: themeSpec.primary,
+            brightness: brightness,
+            fontFamily: fontFam,
+            scaffoldBackgroundColor: themeSpec.scaffoldBg,
+            cardColor: themeSpec.cardBg,
+            appBarTheme: AppBarTheme(
+              systemOverlayStyle: overlayStyle,
+              titleTextStyle: TextStyle(
+                fontFamily: fontFam,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: brightness == Brightness.dark
+                    ? Colors.white
+                    : Colors.black87,
+              ),
+            ),
+            tabBarTheme: TabBarThemeData(
+              labelStyle: TextStyle(
+                fontFamily: fontFam,
+                fontWeight: FontWeight.bold,
+                fontSize: 12.5,
+              ),
+              unselectedLabelStyle: TextStyle(
+                fontFamily: fontFam,
+                fontWeight: FontWeight.w500,
+                fontSize: 12.5,
+              ),
+            ),
+            iconTheme: IconThemeData(
+              size: AppPrefs.scaledIconSize(22),
+            ),
+          );
+          return base.copyWith(
+            textTheme: AppPrefs.applyFontToTextTheme(base.textTheme),
+          );
+        }
+
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          title: 'صناع الدواء',
-          themeMode: AppPrefs.isDark ? ThemeMode.dark : ThemeMode.light,
+          title: AppPrefs.tr(
+            'رفيق الطالب الجامعي - جامعة صنعاء',
+            'University Student Companion - Sana\'a University',
+          ),
+          themeMode: themeSpec.isDark ? ThemeMode.dark : ThemeMode.light,
           locale: AppPrefs.localeNotifier.value,
-          theme: ThemeData(
-            useMaterial3: true,
-            colorSchemeSeed: AppPrefs.pharmaPrimary,
-            brightness: Brightness.light,
-            fontFamily: AppPrefs.resolvedFontFamily,
-          ),
-          darkTheme: ThemeData(
-            useMaterial3: true,
-            colorSchemeSeed: AppPrefs.pharmaPrimary,
-            brightness: Brightness.dark,
-            fontFamily: AppPrefs.resolvedFontFamily,
-          ),
+          theme: buildTheme(Brightness.light),
+          darkTheme: buildTheme(Brightness.dark),
           builder: (context, child) {
             return MediaQuery(
               data: MediaQuery.of(context).copyWith(
@@ -491,13 +570,18 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primary = AppPrefs.pharmaPrimary;
+    final primary = AppPrefs.primaryColor;
     final lockType = AppPrefs.appLockType;
 
     return Directionality(
       textDirection: AppPrefs.textDirection,
       child: Scaffold(
         backgroundColor: const Color(0xFFF3F7F6),
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          systemOverlayStyle: SystemUiOverlayStyle.dark,
+        ),
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -525,8 +609,7 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
                         color: primary.withOpacity(0.14),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.lock_rounded,
-                          color: primary, size: 38),
+                      child: Icon(Icons.lock_rounded, color: primary, size: 38),
                     ),
                     const SizedBox(height: 18),
                     Text(
@@ -554,9 +637,10 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
                       ),
                       if (_error) ...[
                         const SizedBox(height: 8),
-                        const Text(
-                          'النمط غير صحيح، حاول مجدداً',
-                          style: TextStyle(
+                        Text(
+                          AppPrefs.tr('النمط غير صحيح، حاول مجدداً',
+                              'Incorrect pattern, try again'),
+                          style: const TextStyle(
                               color: Colors.redAccent,
                               fontWeight: FontWeight.bold,
                               fontSize: 12.5),
@@ -583,7 +667,9 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
                           filled: true,
                           fillColor: const Color(0xFFDDE5E3),
                           errorText: _error
-                              ? 'رمز المرور غير صحيح، حاول مجدداً'
+                              ? AppPrefs.tr(
+                                  'رمز المرور غير صحيح، حاول مجدداً',
+                                  'Incorrect passcode, try again')
                               : null,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
@@ -619,16 +705,15 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
                         height: 50,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: primary, width: 1.5),
+                            side: BorderSide(color: primary, width: 1.5),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(25),
                             ),
                           ),
-                          icon: const Icon(Icons.fingerprint_rounded,
-                              color: primary),
+                          icon: Icon(Icons.fingerprint_rounded, color: primary),
                           label: Text(
                             AppPrefs.tr('فتح بالبصمة', 'Unlock with Biometrics'),
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: primary,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15),
@@ -651,7 +736,7 @@ class _AppLockGateScreenState extends State<AppLockGateScreen> {
                       },
                       child: Text(
                         AppPrefs.tr('نسيت رمز المرور؟', 'Forgot Passcode?'),
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: primary,
                             fontWeight: FontWeight.bold,
                             fontSize: 13.5),
@@ -704,8 +789,9 @@ class _ForgotLockPasswordOnlineScreenState
     final inputId = _studentIdCtrl.text.trim();
     if (inputId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يرجى إدخال رقم قيدك الجامعي'),
+        SnackBar(
+          content: Text(AppPrefs.tr(
+              'يرجى إدخال رقم قيدك الجامعي', 'Please enter your student ID')),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -715,6 +801,9 @@ class _ForgotLockPasswordOnlineScreenState
     setState(() => _busy = true);
 
     try {
+      await UniversityCloudRouter.initialize()
+          .timeout(const Duration(seconds: 12));
+
       final prefs = await SharedPreferences.getInstance();
       final savedId = prefs.getString('student_id') ?? '';
 
@@ -723,15 +812,16 @@ class _ForgotLockPasswordOnlineScreenState
           .select('student_id, full_name')
           .eq('student_id', inputId)
           .maybeSingle()
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 15));
 
       if (row == null || (savedId.isNotEmpty && savedId != inputId)) {
         if (mounted) {
           setState(() => _busy = false);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                  '❌ رقم القيد المدخل لا يطابق صاحب هذا الحساب المسجل على الهاتف.'),
+            SnackBar(
+              content: Text(AppPrefs.tr(
+                  '❌ رقم القيد المدخل لا يطابق صاحب هذا الحساب المسجل على الهاتف.',
+                  '❌ Student ID does not match the account registered on this device.')),
               backgroundColor: Colors.redAccent,
             ),
           );
@@ -755,6 +845,7 @@ class _ForgotLockPasswordOnlineScreenState
       await NotificationService.instance.showInstantNotification(
         title: '🔐 رمز استعادة قفل التطبيق',
         body: 'رمز التحقق الخاص بك هو: $otp',
+        bypassMute: true,
       );
 
       if (mounted) {
@@ -763,13 +854,14 @@ class _ForgotLockPasswordOnlineScreenState
           _phase = 1;
         });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() => _busy = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-                '⚠️ تتطلب عملية استعادة الرمز اتصالاً نشطاً بالإنترنت.'),
+          SnackBar(
+            content: Text(AppPrefs.tr(
+                '⚠️ تعذر الاتصال بالخادم حالياً: $e',
+                '⚠️ Could not reach server: $e')),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -782,8 +874,10 @@ class _ForgotLockPasswordOnlineScreenState
       setState(() => _phase = 2);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('❌ كود التأكيد غير صحيح، راجع إشعارات التطبيق'),
+        SnackBar(
+          content: Text(AppPrefs.tr(
+              '❌ كود التأكيد غير صحيح، راجع إشعارات التطبيق',
+              '❌ Incorrect OTP code, check your notifications')),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -794,8 +888,10 @@ class _ForgotLockPasswordOnlineScreenState
     final newSec = _newSecretCtrl.text.trim();
     if (_newLockType != 'none' && newSec.length < 4) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يرجى إدخال رمز جديد مكون من 4 خانات على الأقل'),
+        SnackBar(
+          content: Text(AppPrefs.tr(
+              'يرجى إدخال رمز جديد مكون من 4 خانات على الأقل',
+              'Please enter at least 4 characters')),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -819,18 +915,23 @@ class _ForgotLockPasswordOnlineScreenState
 
   @override
   Widget build(BuildContext context) {
-    const primary = AppPrefs.pharmaPrimary;
+    final primary = AppPrefs.primaryColor;
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
         backgroundColor: const Color(0xFFF3F7F6),
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          title: const Text(
-            'استعادة رمز القفل (أونلاين)',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+          systemOverlayStyle: SystemUiOverlayStyle.dark,
+          title: Text(
+            AppPrefs.tr('استعادة رمز القفل (أونلاين)',
+                'Online Passcode Recovery'),
+            style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 17,
+                color: Colors.black87),
           ),
         ),
         body: ListView(
@@ -846,22 +947,27 @@ class _ForgotLockPasswordOnlineScreenState
                     color: primary.withOpacity(0.14),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.verified_user_rounded,
+                  child: Icon(Icons.verified_user_rounded,
                       color: primary, size: 42),
                 ),
               ),
               const SizedBox(height: 18),
-              const Text(
-                'أدخل رقم قيدك الجامعي',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'سيرسل التطبيق كود تأكيد عبر الإشعارات العامة للتحقق من ملكيتك لهذا الحساب.',
+              Text(
+                AppPrefs.tr(
+                    'أدخل رقم قيدك الجامعي', 'Enter Your University ID'),
                 textAlign: TextAlign.center,
                 style:
-                    TextStyle(fontSize: 13.5, color: Colors.grey, height: 1.5),
+                    const TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                AppPrefs.tr(
+                  'سيرسل التطبيق كود تأكيد عبر الإشعارات العامة للتحقق من ملكيتك لهذا الحساب.',
+                  'The app will send a verification code via push notifications to verify ownership.',
+                ),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 13.5, color: Colors.grey, height: 1.5),
               ),
               const SizedBox(height: 26),
               Container(
@@ -881,8 +987,8 @@ class _ForgotLockPasswordOnlineScreenState
                         color: primary.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Text(
-                        'SU • رقم القيد',
+                      child: Text(
+                        AppPrefs.tr('SU • رقم القيد', 'SU • ID'),
                         style: TextStyle(
                             color: primary,
                             fontWeight: FontWeight.bold,
@@ -921,29 +1027,34 @@ class _ForgotLockPasswordOnlineScreenState
                   onPressed: _busy ? null : _sendVerificationOtpOnline,
                   child: _busy
                       ? const CircularProgressIndicator(color: Colors.white)
-                      : const Text(
-                          'إرسال كود التأكيد',
-                          style: TextStyle(
+                      : Text(
+                          AppPrefs.tr(
+                              'إرسال كود التأكيد', 'Send Verification Code'),
+                          style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                 ),
               ),
             ] else if (_phase == 1) ...[
               const SizedBox(height: 20),
-              const Icon(Icons.notifications_active_rounded,
+              Icon(Icons.notifications_active_rounded,
                   color: primary, size: 54),
               const SizedBox(height: 16),
               Text(
-                'تم إرسال كود التأكيد لحساب $_verifiedStudentId',
+                AppPrefs.tr(
+                    'تم إرسال كود التأكيد لحساب $_verifiedStudentId',
+                    'Code sent to account $_verifiedStudentId'),
                 textAlign: TextAlign.center,
                 style:
                     const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'افتح إشعارات التطبيق في أعلى الشاشة وأدخل الكود المكون من 6 أرقام',
+              Text(
+                AppPrefs.tr(
+                    'افتح إشعارات التطبيق في أعلى الشاشة وأدخل الكود المكون من 6 أرقام',
+                    'Open top notification shade and enter the 6-digit code'),
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: Colors.grey),
+                style: const TextStyle(fontSize: 13, color: Colors.grey),
               ),
               const SizedBox(height: 24),
               TextField(
@@ -974,36 +1085,45 @@ class _ForgotLockPasswordOnlineScreenState
                         borderRadius: BorderRadius.circular(26)),
                   ),
                   onPressed: _verifyOtpCode,
-                  child: const Text(
-                    'تأكيد الكود والمتابعة',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  child: Text(
+                    AppPrefs.tr('تأكيد الكود والمتابعة', 'Verify & Continue'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                 ),
               ),
             ] else ...[
               const SizedBox(height: 16),
-              const Text(
-                'إعدادات القفل والحماية — تعيين رمز جديد',
+              Text(
+                AppPrefs.tr('إعدادات القفل والحماية — تعيين رمز جديد',
+                    'Lock & Security — Set New Passcode'),
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+                style:
+                    const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 18),
               DropdownButtonFormField<String>(
                 value: _newLockType,
                 decoration: InputDecoration(
-                  labelText: 'وسيلة القفل الجديدة',
+                  labelText: AppPrefs.tr('وسيلة القفل الجديدة', 'New Lock Type'),
                   filled: true,
                   fillColor: Colors.white,
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14)),
                 ),
-                items: const [
-                  DropdownMenuItem(value: 'pin', child: Text('رمز PIN رقمي')),
-                  DropdownMenuItem(value: 'password', child: Text('كلمة مرور')),
+                items: [
                   DropdownMenuItem(
-                      value: 'pattern', child: Text('نقش نمط (Pattern)')),
+                      value: 'pin',
+                      child: Text(AppPrefs.tr('رمز PIN رقمي', 'PIN'))),
                   DropdownMenuItem(
-                      value: 'none', child: Text('إلغاء القفل (بدون قفل)')),
+                      value: 'password',
+                      child: Text(AppPrefs.tr('كلمة مرور', 'Password'))),
+                  DropdownMenuItem(
+                      value: 'pattern',
+                      child: Text(AppPrefs.tr('نقش نمط (Pattern)', 'Pattern'))),
+                  DropdownMenuItem(
+                      value: 'none',
+                      child: Text(AppPrefs.tr('إلغاء القفل (بدون قفل)', 'None'))),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _newLockType = v);
@@ -1016,7 +1136,9 @@ class _ForgotLockPasswordOnlineScreenState
                   onPatternCompleted: (code) {
                     setState(() => _newSecretCtrl.text = code);
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('✅ تم التقاط النمط الجديد')),
+                      SnackBar(
+                          content: Text(AppPrefs.tr(
+                              '✅ تم التقاط النمط الجديد', '✅ Pattern captured'))),
                     );
                   },
                 ),
@@ -1029,7 +1151,8 @@ class _ForgotLockPasswordOnlineScreenState
                       ? TextInputType.text
                       : TextInputType.number,
                   decoration: InputDecoration(
-                    labelText: 'أدخل كلمة المرور / الرمز الجديد',
+                    labelText: AppPrefs.tr(
+                        'أدخل كلمة المرور / الرمز الجديد', 'Enter new secret'),
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(
@@ -1048,9 +1171,11 @@ class _ForgotLockPasswordOnlineScreenState
                         borderRadius: BorderRadius.circular(26)),
                   ),
                   onPressed: _saveNewLockAndEnter,
-                  child: const Text(
-                    'حفظ الرمز الجديد والدخول للتطبيق',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  child: Text(
+                    AppPrefs.tr('حفظ الرمز الجديد والدخول للتطبيق',
+                        'Save & Enter App'),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                 ),
               ),
