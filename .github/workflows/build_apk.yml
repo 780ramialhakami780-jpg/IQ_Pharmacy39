@@ -1,13 +1,22 @@
-name: Build Sonaa Al-Dawa Release APK
+name: Build Sanaa University Companion (Android APK & iOS Web PWA)
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-and-release"
+  cancel-in-progress: false
+
 jobs:
   build:
-    name: Build & Publish Auto-Versioned APK
+    name: Build & Publish Auto-Versioned Android APK
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -21,6 +30,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -77,6 +89,56 @@ jobs:
                   frames.extend(struct.pack("<h", pcm))
               w.writeframes(frames)
           print("Generated sonaa_chime.wav successfully")
+          EOF
+
+      - name: Configure Gradle Google Maven Mirror (Prevent HTTP 429)
+        run: |
+          mkdir -p ~/.gradle
+          cat << 'EOF' > ~/.gradle/init.gradle
+          settingsEvaluated { settings ->
+              settings.pluginManagement {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
+                      google()
+                      gradlePluginPortal()
+                      mavenCentral()
+                  }
+              }
+              settings.dependencyResolutionManagement {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
+                      google()
+                      mavenCentral()
+                  }
+              }
+          }
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
+                      google()
+                      mavenCentral()
+                  }
+              }
+              repositories {
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2" }
+                  google()
+                  mavenCentral()
+              }
+          }
+          EOF
+
+          python3 - << 'EOF'
+          import os
+          settings_kts = "android/settings.gradle.kts"
+          if os.path.exists(settings_kts):
+              with open(settings_kts, "r", encoding="utf-8") as f:
+                  s = f.read()
+              mirror_line = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
+              if "maven-central.storage-download.googleapis.com" not in s:
+                  s = s.replace("mavenCentral()", f"{mirror_line}\n        mavenCentral()")
+                  with open(settings_kts, "w", encoding="utf-8") as f:
+                      f.write(s)
           EOF
 
       - name: Configure Android Native (FlutterFragmentActivity, FileProvider APK Installer, Exact Alarms & Gradle)
@@ -317,3 +379,90 @@ jobs:
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy_ios_web:
+    name: Build & Deploy iOS Web App (GitHub Pages)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.2'
+          channel: 'stable'
+          cache: true
+
+      - name: Download Bundled Arabic Fonts
+        run: |
+          mkdir -p assets/fonts
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o assets/fonts/cairo.ttf || true
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Regular.ttf" -o assets/fonts/tajawal.ttf || true
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf" -o assets/fonts/amiri.ttf || true
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/arefruqaa/ArefRuqaa-Regular.ttf" -o assets/fonts/ruqaa.ttf || true
+          curl -fL "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Regular.ttf" -o assets/fonts/almarai.ttf || true
+
+      - name: Configure Web & iOS Home Screen PWA Manifest
+        run: |
+          if [ ! -d "web" ]; then
+            flutter create --platforms=web --project-name sonaa_aldawa .
+          fi
+          mkdir -p web/icons
+          if [ -f "icon.png" ]; then
+            cp -f icon.png web/favicon.png
+            cp -f icon.png web/icons/Icon-192.png
+            cp -f icon.png web/icons/Icon-512.png
+            cp -f icon.png web/icons/Icon-maskable-192.png
+            cp -f icon.png web/icons/Icon-maskable-512.png
+          fi
+          python3 - << 'EOF'
+          import os, json, re
+
+          index_path = "web/index.html"
+          if os.path.exists(index_path):
+              with open(index_path, "r", encoding="utf-8") as f:
+                  html = f.read()
+              html = re.sub(r'<title>.*?</title>', '<title>رفيق الطالب الجامعي - جامعة صنعاء</title>', html, flags=re.S)
+              html = html.replace('content="sonaa_aldawa"', 'content="رفيق الطالب الجامعي"')
+              with open(index_path, "w", encoding="utf-8") as f:
+                  f.write(html)
+
+          manifest_path = "web/manifest.json"
+          if os.path.exists(manifest_path):
+              with open(manifest_path, "r", encoding="utf-8") as f:
+                  mf = json.load(f)
+              mf["name"] = "رفيق الطالب الجامعي - جامعة صنعاء"
+              mf["short_name"] = "رفيق الطالب"
+              mf["theme_color"] = "#00897B"
+              mf["background_color"] = "#0A2E2A"
+              with open(manifest_path, "w", encoding="utf-8") as f:
+                  json.dump(mf, f, ensure_ascii=False, indent=2)
+          EOF
+
+      - name: Get Flutter Dependencies
+        run: flutter pub get
+
+      - name: Build Flutter Web Release
+        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Web Artifact to Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
