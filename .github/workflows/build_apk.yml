@@ -386,6 +386,8 @@ jobs:
                   html = f.read()
               html = re.sub(r'<title>.*?</title>', '<title>رفيق الطالب الجامعي - جامعة صنعاء</title>', html, flags=re.S)
               html = html.replace('content="sonaa_aldawa"', 'content="رفيق الطالب الجامعي"')
+              hide_bar = '<style>#netlify-drawer,[id*="netlify"],[class*="netlify"],iframe[src*="netlify"],netlify-drawer{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;}</style><script>new MutationObserver(function(){document.querySelectorAll(\'iframe[src*="netlify"],[id*="netlify"],netlify-drawer\').forEach(function(e){e.remove();});}).observe(document.documentElement,{childList:true,subtree:true});</script></head>'
+              html = html.replace('</head>', hide_bar)
               with open(index_path, "w", encoding="utf-8") as f:
                   f.write(html)
 
