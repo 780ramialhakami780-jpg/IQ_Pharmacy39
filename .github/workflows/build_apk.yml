@@ -386,8 +386,22 @@ jobs:
                   html = f.read()
               html = re.sub(r'<title>.*?</title>', '<title>رفيق الطالب الجامعي - جامعة صنعاء</title>', html, flags=re.S)
               html = html.replace('content="sonaa_aldawa"', 'content="رفيق الطالب الجامعي"')
-              hide_bar = '<style>#netlify-drawer,[id*="netlify"],[class*="netlify"],iframe[src*="netlify"],netlify-drawer{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;}</style><script>new MutationObserver(function(){document.querySelectorAll(\'iframe[src*="netlify"],[id*="netlify"],netlify-drawer\').forEach(function(e){e.remove();});}).observe(document.documentElement,{childList:true,subtree:true});</script></head>'
-              html = html.replace('</head>', hide_bar)
+              killer = (
+                  '<script>'
+                  'function purgeNf(){'
+                  'document.querySelectorAll("body > *, html > *").forEach(function(el){'
+                  'var t=(el.tagName||"").toUpperCase();'
+                  'if(t==="HEAD"||t==="BODY"||t==="SCRIPT"||t==="STYLE"||t==="LINK"||t==="META"||t==="TITLE"||t==="FLUTTER-VIEW"||t==="FLT-GLASS-PANE")return;'
+                  'var s=window.getComputedStyle(el);'
+                  'var z=parseInt(s.zIndex||"0",10);'
+                  'if(el.shadowRoot||t.indexOf("-")!==-1||(s.position==="fixed"&&z>1000)||(el.outerHTML||"").toLowerCase().indexOf("netlify")!==-1){el.remove();}'
+                  '});'
+                  '}'
+                  'setInterval(purgeNf,250);'
+                  'new MutationObserver(purgeNf).observe(document.documentElement,{childList:true,subtree:true});'
+                  '</script></head>'
+              )
+              html = html.replace('</head>', killer)
               with open(index_path, "w", encoding="utf-8") as f:
                   f.write(html)
 
