@@ -1,7 +1,7 @@
 name: sonaa_aldawa
 description: رفيق الطالب الجامعي - جامعة صنعاء
 publish_to: 'none'
-version: 2.9.2+32
+version: 2.9.2+31
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
