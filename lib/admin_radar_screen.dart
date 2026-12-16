@@ -57,7 +57,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
   String _departmentName = 'صيدلة عامة';
   int _levelNumber = 1;
 
-  List> _batchRoster = [];
+  List<Map<String, dynamic>> _batchRoster = [];
   final Map<String, String> _attendanceStatus = {};
   final Map<String, Map<String, dynamic>> _attendeeDetails = {};
 
@@ -520,7 +520,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     buffer.writeln(
         'م,رقم القيد الجامعي,اسم الطالب الكامل,حالة الحضور,المقرر,المحاضرة,نوع الجلسة,التخصص,المستوى,المشرف');
 
-    final List> exportRows = [];
+    final List<Map<String, dynamic>> exportRows = [];
     final seenIds = <String>{};
 
     for (final st in _batchRoster) {
@@ -573,7 +573,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     }
 
     final prefs = await SharedPreferences.getInstance();
-    List> savedReports = [];
+    List<Map<String, dynamic>> savedReports = [];
     try {
       final raw = prefs.getString('saved_attendance_excel_reports') ?? '[]';
       savedReports = (jsonDecode(raw) as List)
@@ -1394,7 +1394,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
   }
 
   Widget _buildThreeColumnFinalReviewScreen(Color cardBg, Color primary) {
-    final allStudents = >[];
+    final allStudents = <Map<String, String>>[];
     final seen = <String>{};
 
     for (final st in _batchRoster) {
@@ -1594,7 +1594,7 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
     required String title,
     required Color headerColor,
     required Color bgColor,
-    required List> items,
+    required List<Map<String, String>> items,
     required String emptyText,
     required Widget Function(Map<String, String>) itemBuilder,
   }) {
