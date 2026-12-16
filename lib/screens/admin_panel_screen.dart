@@ -207,7 +207,7 @@ class _AdminPanelSelectorScreenState extends State<AdminPanelSelectorScreen> {
                       icon: Icons.workspace_premium_rounded,
                       iconBg: Colors.amber.shade700,
                       title: AppPrefs.tr('لوحة إدارة رئاسة الجامعة والدفعة العامة (VIP)', 'University & General VIP Panel'),
-                      subtitle: AppPrefs.tr('إدارة الكليات والتخصصات، النشر العام، التحديثات، والأجهزة', 'Manage colleges, announcements, updates & devices'),
+                      subtitle: AppPrefs.tr('إدارة الكليات والتخصصات، ترقية ونقل الطلاب، النشر العام، والأجهزة', 'Manage colleges, student promotion, announcements & devices'),
                       onTap: () => _promptPinForPanel(
                         panelType: 'vip',
                         panelTitle: AppPrefs.tr('لوحة الإدارة العامة VIP', 'VIP Admin Panel'),
@@ -306,7 +306,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
   late String _targetScope;
 
   String _collegeCode = 'PHAR';
-  String _departmentId = 'default_pharm';
+  String _departmentId = 'PHAR_GEN';
   String _departmentName = 'صيدلة عامة';
   int _levelNumber = 1;
 
@@ -401,7 +401,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
   Future<void> _initScopeAndLoad() async {
     final prefs = await SharedPreferences.getInstance();
     _collegeCode = prefs.getString('college_code') ?? 'PHAR';
-    _departmentId = prefs.getString('department_id') ?? 'default_pharm';
+    _departmentId = prefs.getString('department_id') ?? 'PHAR_GEN';
     _departmentName = prefs.getString('department_name') ?? 'صيدلة عامة';
     _levelNumber = prefs.getInt('level_number') ?? 1;
     await _loadAdminData();
@@ -489,8 +489,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
           for (final r in settings) (r['key'] ?? '').toString(): (r['value'] ?? '').toString()
         };
         _urgentCtrl.text = map['urgent_banner'] ?? '';
-        _latestVerCtrl.text = map['latest_version'] ?? '3.2.0';
-        _minVerCtrl.text = map['min_required_version'] ?? '3.2.0';
+        _latestVerCtrl.text = map['latest_version'] ?? '2.9.2';
+        _minVerCtrl.text = map['min_required_version'] ?? '2.9.0';
         _pracDurCtrl.text = map['practical_duration_minutes'] ?? '15';
         _apkUrlCtrl.text = map['apk_download_url'] ?? '';
         _releaseNotesCtrl.text = map['release_notes'] ?? '';
@@ -791,15 +791,15 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
       if (_isVipPanel &&
           _matchesAdminSearch(
             'التحديث والكليات والدعم والأجهزة (VIP)',
-            'إدارة كليات الجامعة، شعار الترويسة، رفع ملف التحديث APK، النغمات، الخلفيات، وفك الارتباط',
+            'ترقية ونقل الطلاب بين المستويات والتخصصات، إدارة كليات الجامعة، شعار الترويسة، رفع ملف التحديث APK، وفك الارتباط',
           ))
         _samsungNavTile(
           icon: Icons.workspace_premium_rounded,
           iconBg: const Color(0xFFD81B60),
-          title: AppPrefs.tr('التحديث والكليات والدعم والأجهزة (VIP)', 'Updates, Colleges & Devices (VIP)'),
-          subtitle: AppPrefs.tr('إدارة الكليات والتخصصات، شعار الترويسة، رفع APK، النغمات، وفك الارتباط', 'Colleges, branding, APK updates, tones & device unbind'),
+          title: AppPrefs.tr('التحديث والكليات والترقية والأجهزة (VIP)', 'Updates, Colleges, Promotion & Devices (VIP)'),
+          subtitle: AppPrefs.tr('ترقية الدفعات ونقل التخصصات، الكليات، رفع APK، وفك الارتباط', 'Promote batches, transfer majors, colleges & APK updates'),
           onTap: () => _openAdminSubPage(
-            AppPrefs.tr('التحديث والكليات والدعم والأجهزة (VIP)', 'Updates, Colleges & Devices (VIP)'),
+            AppPrefs.tr('إدارة الرئاسة والنظام (VIP)', 'University & VIP Management'),
             _buildVipCategoryMenu,
           ),
         ),
@@ -1009,7 +1009,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
             icon: Icons.radar_rounded,
             iconBg: const Color(0xFF2E7D32),
             title: AppPrefs.tr('تشغيل رادار التحضير السريع', 'Launch Attendance Radar'),
-            subtitle: AppPrefs.tr('تحضير نظري وعملي أوفلاين + كود متغير + مسح QR', 'Offline theory/lab radar, dynamic PIN & QR scan'),
+            subtitle: AppPrefs.tr('تحضير معزول بالتخصص والمستوى + كود متغير + مسح QR', 'Department & level isolated radar, PIN & QR'),
             onTap: () async {
               await Navigator.push(
                 context,
@@ -1072,8 +1072,21 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
       children: [
         _samsungGroupCard(context, [
           _samsungNavTile(
-            icon: Icons.account_balance_rounded,
+            icon: Icons.upgrade_rounded,
             iconBg: const Color(0xFF00897B),
+            title: AppPrefs.tr('ترقية الدفعات ونقل الطلاب بين التخصصات', 'Batch Promotion & Major Transfer'),
+            subtitle: AppPrefs.tr('ترقية مستوى دراسي كامل أو نقل طلاب المستوى الرابع بين العامة والسريرية', 'Promote levels or transfer students across majors'),
+            onTap: () => _openAdminSubPage(
+              AppPrefs.tr('ترقية الدفعات ونقل التخصصات', 'Promotion & Major Transfer'),
+              () => ListView(
+                padding: const EdgeInsets.all(16),
+                children: [_buildStudentPromotionAndTransferCard()],
+              ),
+            ),
+          ),
+          _samsungNavTile(
+            icon: Icons.account_balance_rounded,
+            iconBg: const Color(0xFF00796B),
             title: AppPrefs.tr('إدارة كليات وتخصصات الجامعة', 'Manage University Colleges & Majors'),
             subtitle: AppPrefs.tr('إضافة كليات وتخصصات جديدة إلى بوابة جامعة صنعاء', 'Add new faculties & majors to Sana\'a University portal'),
             onTap: () => _openAdminSubPage(
@@ -1130,6 +1143,393 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
           ),
         ]),
       ],
+    );
+  }
+
+  /// ==========================================================================
+  /// أداة VIP: ترقية الدفعات السنوية ونقل الطلاب بين التخصصات (عامة / سريرية)
+  /// ==========================================================================
+  Widget _buildStudentPromotionAndTransferCard() {
+    String srcCollege = 'PHAR';
+    String srcDeptId = 'PHAR_GEN';
+    int srcLevel = 1;
+    String srcGenderFilter = 'all';
+
+    String dstDeptId = 'PHAR_GEN';
+    int dstLevel = 2;
+
+    bool busy = false;
+    List<Map<String, dynamic>> loadedStudents = [];
+    final Set<String> selectedIds = {};
+    final studentSearchCtrl = TextEditingController();
+
+    final deptNames = <String, String>{
+      'PHAR_GEN': 'صيدلة عامة',
+      'PHAR_CLIN': 'صيدلة سريرية',
+    };
+
+    return StatefulBuilder(
+      builder: (context, setPromoState) {
+        Future<void> fetchCohortStudents() async {
+          setPromoState(() => busy = true);
+          try {
+            var query = UniversityCloudRouter.activeClient
+                .from('students')
+                .select('student_id, full_name, gender, college_code, department_id, department_name, level_number')
+                .eq('college_code', srcCollege)
+                .eq('department_id', srcDeptId)
+                .eq('level_number', srcLevel);
+
+            if (srcGenderFilter != 'all') {
+              query = query.eq('gender', srcGenderFilter);
+            }
+
+            final rows = await query.order('full_name', ascending: true);
+            final list = rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+            setPromoState(() {
+              loadedStudents = list;
+              selectedIds
+                ..clear()
+                ..addAll(list.map((s) => (s['student_id'] ?? '').toString()));
+            });
+          } catch (e) {
+            _snack('⚠️ تعذر جلب قائمة الطلاب: $e', error: true);
+          } finally {
+            setPromoState(() => busy = false);
+          }
+        }
+
+        Future<void> searchSingleStudent() async {
+          final q = studentSearchCtrl.text.trim();
+          if (q.isEmpty) return;
+          setPromoState(() => busy = true);
+          try {
+            final rows = await UniversityCloudRouter.activeClient
+                .from('students')
+                .select('student_id, full_name, gender, college_code, department_id, department_name, level_number')
+                .or('student_id.eq.$q,full_name.ilike.%$q%')
+                .limit(20);
+            final list = rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+            setPromoState(() {
+              loadedStudents = list;
+              selectedIds
+                ..clear()
+                ..addAll(list.map((s) => (s['student_id'] ?? '').toString()));
+            });
+            if (list.isEmpty) {
+              _snack('لم يتم العثور على طلاب مطابقين للبحث', error: true);
+            }
+          } catch (e) {
+            _snack('⚠️ خطأ أثناء البحث: $e', error: true);
+          } finally {
+            setPromoState(() => busy = false);
+          }
+        }
+
+        Future<void> applyPromotionOrTransfer() async {
+          if (selectedIds.isEmpty) {
+            _snack('يرجى تحديد طالب واحد على الأقل أولاً', error: true);
+            return;
+          }
+          final targetDeptName = deptNames[dstDeptId] ?? 'صيدلة عامة';
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => Directionality(
+              textDirection: AppPrefs.textDirection,
+              child: AlertDialog(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                title: const Text('تأكيد ترقية / نقل الطلاب'),
+                content: Text(
+                  'سيتم تحديث بيانات (${selectedIds.length}) طالب/ة إلى:\n'
+                  '• التخصص: $targetDeptName ($dstDeptId)\n'
+                  '• المستوى الدراسي: المستوى $dstLevel\n\n'
+                  'هل تريد المتابعة؟',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('إلغاء'),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppPrefs.primaryColor,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('تأكيد التنفيذ'),
+                  ),
+                ],
+              ),
+            ),
+          );
+
+          if (confirmed != true) return;
+
+          setPromoState(() => busy = true);
+          try {
+            await UniversityCloudRouter.activeClient
+                .from('students')
+                .update({
+                  'department_id': dstDeptId,
+                  'department_name': targetDeptName,
+                  'level_number': dstLevel,
+                })
+                .inFilter('student_id', selectedIds.toList());
+
+            _snack('✅ تم تحديث بيانات (${selectedIds.length}) طالب/ة إلى $targetDeptName - المستوى $dstLevel بنجاح');
+            await fetchCohortStudents();
+          } catch (e) {
+            _snack('❌ تعذر تحديث بيانات الطلاب: $e', error: true);
+          } finally {
+            setPromoState(() => busy = false);
+          }
+        }
+
+        return _sectionCard(
+          title: '🎓 ترقية الدفعات السنوية ونقل الطلاب بين التخصصات',
+          children: [
+            const Text(
+              'استخدم هذه الأداة لترقية دفعة كاملة إلى المستوى الأعلى في بداية العام الدراسي، أو لتوزيع طلاب المستوى الرابع بين «صيدلة عامة» و«صيدلة سريرية».',
+              style: TextStyle(fontSize: 12.5, color: Colors.grey, height: 1.45),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: srcDeptId,
+                    decoration: const InputDecoration(
+                      labelText: 'التخصص الحالي',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'PHAR_GEN', child: Text('صيدلة عامة')),
+                      DropdownMenuItem(value: 'PHAR_CLIN', child: Text('صيدلة سريرية')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setPromoState(() => srcDeptId = v);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    value: srcLevel,
+                    decoration: const InputDecoration(
+                      labelText: 'المستوى الحالي',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [1, 2, 3, 4, 5]
+                        .map((lvl) => DropdownMenuItem(
+                              value: lvl,
+                              child: Text('المستوى $lvl'),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setPromoState(() {
+                          srcLevel = v;
+                          if (dstLevel <= v && v < 5) dstLevel = v + 1;
+                        });
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: srcGenderFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'الشطر',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'all', child: Text('الجميع (طلاب وطالبات)')),
+                      DropdownMenuItem(value: 'male', child: Text('طلاب فقط')),
+                      DropdownMenuItem(value: 'female', child: Text('طالبات فقط')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setPromoState(() => srcGenderFilter = v);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppPrefs.primaryColor,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                  ),
+                  icon: const Icon(Icons.group_rounded, size: 18),
+                  label: const Text('جلب الدفعة'),
+                  onPressed: busy ? null : fetchCohortStudents,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: studentSearchCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'أو ابحث عن طالب بالاسم / الرقم الجامعي',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: busy ? null : searchSingleStudent,
+                  child: const Text('بحث'),
+                ),
+              ],
+            ),
+            if (busy) ...[
+              const SizedBox(height: 14),
+              const Center(child: CircularProgressIndicator()),
+            ],
+            if (loadedStudents.isNotEmpty) ...[
+              const Divider(height: 22),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'المحددون: ${selectedIds.length} من ${loadedStudents.length}',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: () => setPromoState(() {
+                          selectedIds.addAll(
+                            loadedStudents.map((s) => (s['student_id'] ?? '').toString()),
+                          );
+                        }),
+                        child: const Text('تحديد الكل'),
+                      ),
+                      TextButton(
+                        onPressed: () => setPromoState(() => selectedIds.clear()),
+                        child: const Text('إلغاء الكل'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              Container(
+                constraints: const BoxConstraints(maxHeight: 230),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.grey.withOpacity(0.25)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: loadedStudents.length,
+                  itemBuilder: (ctx, i) {
+                    final st = loadedStudents[i];
+                    final sid = (st['student_id'] ?? '').toString();
+                    final sname = (st['full_name'] ?? '').toString();
+                    final sdept = (st['department_name'] ?? 'صيدلة عامة').toString();
+                    final slvl = st['level_number'] ?? 1;
+                    final checked = selectedIds.contains(sid);
+
+                    return CheckboxListTile(
+                      dense: true,
+                      value: checked,
+                      activeColor: AppPrefs.primaryColor,
+                      title: Text(sname, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      subtitle: Text('$sid • $sdept (م$slvl)', style: const TextStyle(fontSize: 11.5)),
+                      onChanged: (val) {
+                        setPromoState(() {
+                          if (val == true) {
+                            selectedIds.add(sid);
+                          } else {
+                            selectedIds.remove(sid);
+                          }
+                        });
+                      },
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'الوجهة الجديدة للطلاب المحددين:',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: dstDeptId,
+                      decoration: const InputDecoration(
+                        labelText: 'التخصص الجديد',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'PHAR_GEN', child: Text('صيدلة عامة')),
+                        DropdownMenuItem(value: 'PHAR_CLIN', child: Text('صيدلة سريرية')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setPromoState(() => dstDeptId = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: dstLevel,
+                      decoration: const InputDecoration(
+                        labelText: 'المستوى الجديد',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [1, 2, 3, 4, 5]
+                          .map((lvl) => DropdownMenuItem(
+                                value: lvl,
+                                child: Text('المستوى $lvl'),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setPromoState(() => dstLevel = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF00897B),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  icon: const Icon(Icons.check_circle_outline_rounded),
+                  label: Text(
+                    'تنفيذ الترقية / النقل (${selectedIds.length} طالب)',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  onPressed: busy ? null : applyPromotionOrTransfer,
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 
