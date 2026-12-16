@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:math';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
@@ -57,11 +59,28 @@ class _OnboardingRegistrationScreenState
     super.dispose();
   }
 
-  String _getStableDeviceId() {
+  /// جلب معرّف الجهاز بشكل آمن على كل من Android/iOS و Web (Netlify)
+  Future<String> _getStableDeviceId() async {
+    if (kIsWeb) {
+      final prefs = await SharedPreferences.getInstance();
+      var webId = prefs.getString('web_browser_device_id') ?? '';
+      if (webId.isEmpty) {
+        final rnd = Random();
+        final suffix = List.generate(8, (_) => rnd.nextInt(36).toRadixString(36)).join();
+        webId = 'web_${DateTime.now().millisecondsSinceEpoch}_$suffix';
+        await prefs.setString('web_browser_device_id', webId);
+      }
+      return webId;
+    }
     return '${Platform.operatingSystem}_${Platform.localHostname}';
   }
 
   Future<void> _requestAppPermissionsAndProceed() async {
+    if (kIsWeb) {
+      if (mounted) setState(() => _step = 1);
+      return;
+    }
+
     final proceed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -316,12 +335,16 @@ class _OnboardingRegistrationScreenState
         return;
       }
 
-      final deviceId = _getStableDeviceId();
+      final deviceId = await _getStableDeviceId();
       final boundDevice = (row['device_id'] ?? '').toString().trim();
       final isAdminUser =
           row['is_admin'] == true || row['is_vip_admin'] == true;
 
-      if (!isAdminUser && boundDevice.isNotEmpty && boundDevice != deviceId) {
+      // السماح للطالب بالدخول المتزامن عبر الويب (Netlify) مع إبقاء قفل جهاز واحد للـ APK
+      if (!kIsWeb &&
+          !isAdminUser &&
+          boundDevice.isNotEmpty &&
+          boundDevice != deviceId) {
         if (mounted) {
           setState(() => _verifying = false);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -416,10 +439,15 @@ class _OnboardingRegistrationScreenState
               ),
               const SizedBox(height: 14),
               Text(
-                AppPrefs.tr(
-                  'هل أنت متأكد أن هذا الحساب ($_retrievedName) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
-                  'Are you sure this account ($_retrievedName) belongs to you? It will be permanently bound to this device.',
-                ),
+                kIsWeb
+                    ? AppPrefs.tr(
+                        'هل أنت متأكد أن هذا الحساب ($_retrievedName) يعود لك؟ سيتم تسجيل دخولك عبر متصفح الويب مع الحفاظ على ارتباط هاتفك الأساسي.',
+                        'Are you sure this account ($_retrievedName) belongs to you? Your primary mobile binding will remain intact.',
+                      )
+                    : AppPrefs.tr(
+                        'هل أنت متأكد أن هذا الحساب ($_retrievedName) يعود لك؟ سيتم ربط الحساب بهذا الجهاز بشكل دائم.',
+                        'Are you sure this account ($_retrievedName) belongs to you? It will be permanently bound to this device.',
+                      ),
                 style: const TextStyle(fontSize: 14, height: 1.5),
               ),
               const SizedBox(height: 20),
@@ -597,14 +625,22 @@ class _OnboardingRegistrationScreenState
         : _emailPrefixCtrl.text.trim();
     final fullEmail =
         prefix.contains('@') ? prefix : '$prefix@su.edu.ye';
-    final deviceId = _getStableDeviceId();
+    final deviceId = await _getStableDeviceId();
 
     try {
-      await UniversityCloudRouter.masterClient.from('students').update({
-        'device_id': deviceId,
+      // في الويب نحافظ على device_id الخاص بهاتف الطالب الأساسي ولا نستبدله بمعرّف المتصفح
+      final updatePayload = <String, dynamic>{
         'university_email': fullEmail,
         'practical_group': _retrievedGroup,
-      }).eq('student_id', _retrievedId);
+      };
+      if (!kIsWeb) {
+        updatePayload['device_id'] = deviceId;
+      }
+
+      await UniversityCloudRouter.masterClient
+          .from('students')
+          .update(updatePayload)
+          .eq('student_id', _retrievedId);
     } catch (_) {}
 
     final prefs = await SharedPreferences.getInstance();
@@ -1218,88 +1254,90 @@ class _OnboardingRegistrationScreenState
             ],
           ),
         ),
-        const SizedBox(height: 22),
-        Text(
-          AppPrefs.tr('المصادقة الحيوية (Biometrics)', 'Biometrics'),
-          style: const TextStyle(
-              fontSize: 13.5, fontWeight: FontWeight.bold, color: Colors.grey),
-        ),
-        const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFFEBF2F0),
-            borderRadius: BorderRadius.circular(22),
+        if (!kIsWeb) ...[
+          const SizedBox(height: 22),
+          Text(
+            AppPrefs.tr('المصادقة الحيوية (Biometrics)', 'Biometrics'),
+            style: const TextStyle(
+                fontSize: 13.5, fontWeight: FontWeight.bold, color: Colors.grey),
           ),
-          child: Column(
-            children: [
-              SwitchListTile(
-                secondary: Icon(Icons.face_retouching_natural_rounded,
-                    color: primary),
-                title: Text(AppPrefs.tr('بصمة الوجه (Face)', 'Face'),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(
-                    AppPrefs.tr('فتح القفل بالتعرف على الوجه',
-                        'Unlock with face recognition'),
-                    style: const TextStyle(fontSize: 12)),
-                value: _enableFace,
-                activeColor: primary,
-                onChanged: (v) async {
-                  if (v) {
-                    try {
-                      final auth = LocalAuthentication();
-                      final ok = await auth.canCheckBiometrics;
-                      if (!ok) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                                content: Text(AppPrefs.tr(
-                                    'الجهاز لا يدعم البصمة الحيوية',
-                                    'Biometrics not supported on device'))),
-                          );
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFEBF2F0),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: Icon(Icons.face_retouching_natural_rounded,
+                      color: primary),
+                  title: Text(AppPrefs.tr('بصمة الوجه (Face)', 'Face'),
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                      AppPrefs.tr('فتح القفل بالتعرف على الوجه',
+                          'Unlock with face recognition'),
+                      style: const TextStyle(fontSize: 12)),
+                  value: _enableFace,
+                  activeColor: primary,
+                  onChanged: (v) async {
+                    if (v) {
+                      try {
+                        final auth = LocalAuthentication();
+                        final ok = await auth.canCheckBiometrics;
+                        if (!ok) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text(AppPrefs.tr(
+                                      'الجهاز لا يدعم البصمة الحيوية',
+                                      'Biometrics not supported on device'))),
+                            );
+                          }
+                          return;
                         }
-                        return;
-                      }
-                    } catch (_) {}
-                  }
-                  setState(() => _enableFace = v);
-                },
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: Icon(Icons.fingerprint_rounded, color: primary),
-                title: Text(
-                    AppPrefs.tr('بصمة الإصبع (Fingerprints)', 'Fingerprints'),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(
-                    AppPrefs.tr('فتح القفل ببصمة الإصبع',
-                        'Unlock with fingerprint'),
-                    style: const TextStyle(fontSize: 12)),
-                value: _enableFingerprint,
-                activeColor: primary,
-                onChanged: (v) async {
-                  if (v) {
-                    try {
-                      final auth = LocalAuthentication();
-                      final ok = await auth.canCheckBiometrics;
-                      if (!ok) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                                content: Text(AppPrefs.tr(
-                                    'الجهاز لا يدعم بصمة الإصبع',
-                                    'Fingerprint not supported'))),
-                          );
+                      } catch (_) {}
+                    }
+                    setState(() => _enableFace = v);
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: Icon(Icons.fingerprint_rounded, color: primary),
+                  title: Text(
+                      AppPrefs.tr('بصمة الإصبع (Fingerprints)', 'Fingerprints'),
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                      AppPrefs.tr('فتح القفل ببصمة الإصبع',
+                          'Unlock with fingerprint'),
+                      style: const TextStyle(fontSize: 12)),
+                  value: _enableFingerprint,
+                  activeColor: primary,
+                  onChanged: (v) async {
+                    if (v) {
+                      try {
+                        final auth = LocalAuthentication();
+                        final ok = await auth.canCheckBiometrics;
+                        if (!ok) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text(AppPrefs.tr(
+                                      'الجهاز لا يدعم بصمة الإصبع',
+                                      'Fingerprint not supported'))),
+                            );
+                          }
+                          return;
                         }
-                        return;
-                      }
-                    } catch (_) {}
-                  }
-                  setState(() => _enableFingerprint = v);
-                },
-              ),
-            ],
+                      } catch (_) {}
+                    }
+                    setState(() => _enableFingerprint = v);
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
         const SizedBox(height: 26),
         SizedBox(
           height: 52,
