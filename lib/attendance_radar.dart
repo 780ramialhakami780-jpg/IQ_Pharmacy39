@@ -1,21 +1,752 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'app_prefs.dart';
-import 'services/offline_attendance_service.dart';
+import 'services/notification_service.dart';
 import 'services/university_cloud_router.dart';
 
+/// ============================================================================
+/// مساعد عزل النطاق الأكاديمي للتحضير (الكلية + التخصص + المستوى + الشطر)
+/// يضمن عدم تداخل جلسات القاعات المتجاورة سواء بالرادار أو QR أو الكود المتغير
+/// ============================================================================
+class AcademicAttendanceScope {
+  final String collegeCode;
+  final String departmentId;
+  final String departmentName;
+  final int levelNumber;
+  final String gender;
+
+  const AcademicAttendanceScope({
+    required this.collegeCode,
+    required this.departmentId,
+    required this.departmentName,
+    required this.levelNumber,
+    required this.gender,
+  });
+
+  static Future<AcademicAttendanceScope> loadFromPrefs({
+    String? fallbackGender,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    return AcademicAttendanceScope(
+      collegeCode:
+          (prefs.getString('college_code') ?? 'PHAR').trim().toUpperCase(),
+      departmentId:
+          (prefs.getString('department_id') ?? 'PHAR_GEN').trim().toUpperCase(),
+      departmentName:
+          (prefs.getString('department_name') ?? 'صيدلة عامة').trim(),
+      levelNumber: prefs.getInt('level_number') ?? 1,
+      gender: (fallbackGender ?? prefs.getString('student_gender') ?? 'male')
+          .trim()
+          .toLowerCase(),
+    );
+  }
+
+  /// رمز البث المعزول للقاعة: SONAA_<DEPT>_L<LEVEL>_<GENDER>_<CODE>
+  String buildRadarTag(String sessionCode) {
+    final cleanDept = departmentId.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+    final gChar = gender == 'female' ? 'F' : (gender == 'male' ? 'M' : 'A');
+    return 'SONAA_${cleanDept}_L${levelNumber}_${gChar}_$sessionCode';
+  }
+
+  /// التحقق مما إذا كان اسم بث الرادار أو صف الجلسة يطابق نطاق الطالب
+  bool matchesSessionRow(Map<String, dynamic> row) {
+    final rowCollege =
+        (row['college_code'] ?? collegeCode).toString().trim().toUpperCase();
+    final rowDept =
+        (row['department_id'] ?? departmentId).toString().trim().toUpperCase();
+    final rowLevel =
+        int.tryParse((row['level_number'] ?? levelNumber).toString()) ??
+            levelNumber;
+    final rowGender =
+        (row['target_gender'] ?? 'all').toString().trim().toLowerCase();
+
+    if (rowCollege.isNotEmpty && rowCollege != collegeCode) return false;
+    if (rowDept.isNotEmpty && rowDept != 'ALL' && rowDept != departmentId) {
+      return false;
+    }
+    if (rowLevel > 0 && rowLevel != levelNumber) return false;
+    if (rowGender != 'all' && rowGender.isNotEmpty && rowGender != gender) {
+      return false;
+    }
+    return true;
+  }
+
+  bool matchesRadarAdvertisedName(String advName) {
+    final upper = advName.trim().toUpperCase();
+    if (!upper.startsWith('SONAA_')) return false;
+    final parts = upper.split('_');
+    if (parts.length >= 5 && parts[2].startsWith('L')) {
+      final cleanDept = departmentId.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+      final advDept = parts[1];
+      final advLevel = int.tryParse(parts[2].substring(1)) ?? -1;
+      final advG = parts[3];
+      final myG = gender == 'female' ? 'F' : 'M';
+      if (advDept != cleanDept) return false;
+      if (advLevel != levelNumber) return false;
+      if (advG != 'A' && advG != myG) return false;
+      return true;
+    }
+    return true;
+  }
+}
+
+/// ============================================================================
+/// 1. شاشة الطالب الموحدة للتحضير الذكي (رادار معزول + ماسح QR + الكود الرباعي)
+/// ============================================================================
+class UnifiedStudentAttendanceScreen extends StatefulWidget {
+  final String studentId;
+  final String studentName;
+  final String studentGender;
+
+  const UnifiedStudentAttendanceScreen({
+    super.key,
+    required this.studentId,
+    required this.studentName,
+    required this.studentGender,
+  });
+
+  @override
+  State<UnifiedStudentAttendanceScreen> createState() =>
+      _UnifiedStudentAttendanceScreenState();
+}
+
+class _UnifiedStudentAttendanceScreenState
+    extends State<UnifiedStudentAttendanceScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  AcademicAttendanceScope? _scope;
+
+  bool _isScanningRadar = false;
+  bool _submitting = false;
+  String? _detectedRadarBanner;
+  Map<String, dynamic>? _activeSession;
+  List<Map<String, dynamic>> _recentHistory = [];
+
+  final TextEditingController _pinCtrl = TextEditingController();
+  MobileScannerController? _qrController;
+  StreamSubscription<List<ScanResult>>? _scanSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this);
+    _initScopeAndLoad();
+  }
+
+  @override
+  void dispose() {
+    _stopRadarScan();
+    _qrController?.dispose();
+    _pinCtrl.dispose();
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initScopeAndLoad() async {
+    final sc = await AcademicAttendanceScope.loadFromPrefs(
+      fallbackGender: widget.studentGender,
+    );
+    if (!mounted) return;
+    setState(() => _scope = sc);
+    await Future.wait([
+      _fetchMatchingActiveSession(),
+      _fetchStudentAttendanceHistory(),
+    ]);
+    if (!kIsWeb) {
+      _startIsolatedRadarScan();
+    }
+  }
+
+  Future<void> _fetchMatchingActiveSession() async {
+    final sc = _scope;
+    if (sc == null) return;
+    try {
+      final rows = await UniversityCloudRouter.activeClient
+          .from('attendance_sessions')
+          .select()
+          .eq('is_active', true)
+          .order('created_at', ascending: false)
+          .limit(15);
+
+      Map<String, dynamic>? matched;
+      for (final raw in rows) {
+        final map = Map<String, dynamic>.from(raw as Map);
+        if (sc.matchesSessionRow(map)) {
+          matched = map;
+          break;
+        }
+      }
+      if (mounted) {
+        setState(() => _activeSession = matched);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _fetchStudentAttendanceHistory() async {
+    try {
+      final rows = await UniversityCloudRouter.activeClient
+          .from('attendance_records')
+          .select()
+          .eq('student_id', widget.studentId)
+          .order('created_at', ascending: false)
+          .limit(20);
+      if (mounted) {
+        setState(() {
+          _recentHistory = rows
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _startIsolatedRadarScan() async {
+    if (kIsWeb || _isScanningRadar) return;
+    final sc = _scope;
+    if (sc == null) return;
+
+    try {
+      await [
+        Permission.bluetoothScan,
+        Permission.bluetoothConnect,
+        Permission.locationWhenInUse,
+      ].request();
+
+      if (mounted) setState(() => _isScanningRadar = true);
+
+      _scanSub?.cancel();
+      _scanSub = FlutterBluePlus.scanResults.listen((results) {
+        for (final r in results) {
+          final advName = r.advertisementData.advName.isNotEmpty
+              ? r.advertisementData.advName
+              : r.device.platformName;
+          if (advName.isEmpty) continue;
+
+          if (!sc.matchesRadarAdvertisedName(advName)) continue;
+
+          final codePart = advName.split('_').last.trim();
+          if (codePart.length >= 4 && mounted) {
+            setState(() {
+              _detectedRadarBanner = advName;
+              if (_pinCtrl.text.isEmpty) {
+                _pinCtrl.text = codePart;
+              }
+            });
+          }
+        }
+      });
+
+      await FlutterBluePlus.startScan(timeout: const Duration(seconds: 25));
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _isScanningRadar = false);
+    }
+  }
+
+  Future<void> _stopRadarScan() async {
+    try {
+      await _scanSub?.cancel();
+      _scanSub = null;
+      if (!kIsWeb) {
+        await FlutterBluePlus.stopScan();
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _isScanningRadar = false);
+  }
+
+  Future<void> _submitCheckIn({
+    required String enteredCode,
+    required String method,
+  }) async {
+    final code = enteredCode.trim().toUpperCase();
+    if (code.isEmpty) {
+      _showSnack(
+        AppPrefs.tr('يرجى إدخال رمز التحضير أولاً', 'Please enter session code'),
+        isError: true,
+      );
+      return;
+    }
+
+    final sc = _scope ??
+        await AcademicAttendanceScope.loadFromPrefs(
+          fallbackGender: widget.studentGender,
+        );
+
+    setState(() => _submitting = true);
+    try {
+      final rows = await UniversityCloudRouter.activeClient
+          .from('attendance_sessions')
+          .select()
+          .eq('session_code', code)
+          .eq('is_active', true)
+          .limit(10);
+
+      Map<String, dynamic>? matchedSession;
+      for (final raw in rows) {
+        final m = Map<String, dynamic>.from(raw as Map);
+        if (sc.matchesSessionRow(m)) {
+          matchedSession = m;
+          break;
+        }
+      }
+
+      if (matchedSession == null) {
+        _showSnack(
+          AppPrefs.tr(
+            '❌ الرمز غير صحيح أو لا يخص تخصصك ومستواك الدراسي الحالي.',
+            '❌ Invalid code or session belongs to another department/level.',
+          ),
+          isError: true,
+        );
+        return;
+      }
+
+      final sessionId = matchedSession['id'].toString();
+      final subjectName =
+          (matchedSession['subject_name'] ?? 'مقرر دراسي').toString();
+      final supervisorName =
+          (matchedSession['supervisor_name'] ?? 'المشرف الأكاديمي').toString();
+
+      final existing = await UniversityCloudRouter.activeClient
+          .from('attendance_records')
+          .select('id')
+          .eq('session_id', sessionId)
+          .eq('student_id', widget.studentId)
+          .maybeSingle();
+
+      if (existing != null) {
+        _showSnack(
+          AppPrefs.tr(
+            '✅ تم تسجيل حضورك مسبقاً في هذه الجلسة ($subjectName)',
+            '✅ Already checked in for ($subjectName)',
+          ),
+        );
+        return;
+      }
+
+      await UniversityCloudRouter.activeClient.from('attendance_records').insert({
+        'session_id': sessionId,
+        'student_id': widget.studentId,
+        'student_name': widget.studentName,
+        'gender': sc.gender,
+        'college_code': sc.collegeCode,
+        'department_id': sc.departmentId,
+        'level_number': sc.levelNumber,
+        'subject_name': subjectName,
+        'check_in_method': method,
+      });
+
+      if (AppPrefs.vibrationEnabled) {
+        await HapticFeedback.mediumImpact();
+      }
+
+      await NotificationService.instance.triggerStudentCheckedInNotification(
+        sessionId: sessionId,
+        subjectName: subjectName,
+        supervisorName: supervisorName,
+      );
+
+      _pinCtrl.clear();
+      await _fetchStudentAttendanceHistory();
+      _showSnack(
+        AppPrefs.tr(
+          '✅ تم تأكيد حضورك بنجاح في ($subjectName)',
+          '✅ Attendance confirmed for ($subjectName)',
+        ),
+      );
+    } catch (e) {
+      _showSnack(
+        AppPrefs.tr('⚠️ تعذر تسجيل الحضور: $e', '⚠️ Check-in failed: $e'),
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  void _handleQrRawValue(String raw) {
+    if (_submitting) return;
+    try {
+      final decoded = jsonDecode(raw.trim());
+      if (decoded is Map<String, dynamic>) {
+        final code = (decoded['code'] ?? '').toString();
+        if (code.isNotEmpty) {
+          _submitCheckIn(enteredCode: code, method: 'qr_isolated');
+          return;
+        }
+      }
+    } catch (_) {}
+    _submitCheckIn(enteredCode: raw, method: 'qr_isolated');
+  }
+
+  void _showSnack(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.redAccent : AppPrefs.primaryColor,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppPrefs.primaryColor;
+    final sc = _scope;
+
+    return Directionality(
+      textDirection: AppPrefs.textDirection,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            AppPrefs.tr('التحضير الذكي المعزول', 'Isolated Smart Attendance'),
+          ),
+          actions: [
+            IconButton(
+              tooltip: AppPrefs.tr('تحديث الجلسات', 'Refresh Sessions'),
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: _fetchMatchingActiveSession,
+            ),
+          ],
+          bottom: TabBar(
+            controller: _tabController,
+            indicatorColor: primary,
+            labelColor: primary,
+            tabs: [
+              Tab(
+                icon: const Icon(Icons.radar_rounded, size: 20),
+                text: AppPrefs.tr('الرادار', 'Radar'),
+              ),
+              Tab(
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
+                text: AppPrefs.tr('ماسح QR', 'QR Scan'),
+              ),
+              Tab(
+                icon: const Icon(Icons.pin_rounded, size: 20),
+                text: AppPrefs.tr('الكود الرقمي', 'PIN Code'),
+              ),
+            ],
+          ),
+        ),
+        body: Column(
+          children: [
+            if (sc != null)
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                color: primary.withOpacity(0.1),
+                child: Row(
+                  children: [
+                    Icon(Icons.verified_user_rounded, color: primary, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${sc.departmentName} • ${AppPrefs.tr('المستوى', 'Level')} ${sc.levelNumber} • ${sc.gender == 'female' ? AppPrefs.tr('طالبات', 'Female') : AppPrefs.tr('طلاب', 'Male')}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (_activeSession != null)
+              Container(
+                margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.green.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.green.shade400),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.podcasts_rounded, color: Colors.green),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppPrefs.tr(
+                              'جلسة نشطة لتخصصك ومستواك الآن:',
+                              'Active session for your scope:',
+                            ),
+                            style: const TextStyle(
+                                fontSize: 11.5, color: Colors.green),
+                          ),
+                          Text(
+                            (_activeSession!['subject_name'] ?? '').toString(),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _submitting
+                          ? null
+                          : () => _submitCheckIn(
+                                enteredCode:
+                                    (_activeSession!['session_code'] ?? '')
+                                        .toString(),
+                                method: 'direct_scope_session',
+                              ),
+                      child: Text(AppPrefs.tr('تحضير', 'Check In')),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  ListView(
+                    padding: const EdgeInsets.all(18),
+                    children: [
+                      const SizedBox(height: 12),
+                      Center(
+                        child: Container(
+                          width: 120,
+                          height: 120,
+                          decoration: BoxDecoration(
+                            color: primary.withOpacity(0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.bluetooth_searching_rounded,
+                            size: 56,
+                            color: primary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        kIsWeb
+                            ? AppPrefs.tr(
+                                'يعمل المسح التلقائي للرادار على تطبيق الأندرويد المثبّت، ويمكنك التحضير فوراً من تبويب «الكود الرقمي» أو الجلسة النشطة أعلاه.',
+                                'Bluetooth radar runs on the installed Android APK; use PIN tab or active session banner above on Web/iOS.',
+                              )
+                            : AppPrefs.tr(
+                                'الرادار مفلتر تلقائياً ليلتقط قاعة تخصصك ومستواك فقط ويتجاهل القاعات المجاورة.',
+                                'Radar is filtered to detect only your department & level classroom.',
+                              ),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 13.5, height: 1.5),
+                      ),
+                      if (_detectedRadarBanner != null) ...[
+                        const SizedBox(height: 16),
+                        Card(
+                          color: primary.withOpacity(0.08),
+                          child: ListTile(
+                            leading:
+                                Icon(Icons.check_circle_rounded, color: primary),
+                            title: Text(AppPrefs.tr(
+                                'تم التقاط إشارة قاعتك!',
+                                'Classroom signal found!')),
+                            subtitle: Text(_detectedRadarBanner!),
+                            trailing: ElevatedButton(
+                              onPressed: _submitting
+                                  ? null
+                                  : () => _submitCheckIn(
+                                        enteredCode: _pinCtrl.text,
+                                        method: 'bluetooth_radar',
+                                      ),
+                              child: Text(AppPrefs.tr('تأكيد', 'Confirm')),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (!kIsWeb) ...[
+                        const SizedBox(height: 18),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: primary,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(double.infinity, 48),
+                          ),
+                          onPressed: _isScanningRadar
+                              ? _stopRadarScan
+                              : _startIsolatedRadarScan,
+                          icon: Icon(_isScanningRadar
+                              ? Icons.stop_rounded
+                              : Icons.radar_rounded),
+                          label: Text(_isScanningRadar
+                              ? AppPrefs.tr('إيقاف المسح', 'Stop Scan')
+                              : AppPrefs.tr('بدء مسح رادار القاعة',
+                                  'Start Classroom Scan')),
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      Text(
+                        AppPrefs.tr('سجل حضورك الأخير', 'Recent Check-ins'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                      const SizedBox(height: 8),
+                      if (_recentHistory.isEmpty)
+                        Text(
+                          AppPrefs.tr('لا توجد سجلات حضور مسجلة بعد.',
+                              'No records yet.'),
+                          style: const TextStyle(color: Colors.grey),
+                        )
+                      else
+                        ..._recentHistory.map(
+                          (item) => Card(
+                            child: ListTile(
+                              leading: Icon(Icons.verified_rounded,
+                                  color: Colors.green.shade600),
+                              title: Text(
+                                  (item['subject_name'] ?? 'مقرر').toString()),
+                              subtitle: Text((item['created_at'] ?? '')
+                                  .toString()
+                                  .split('T')
+                                  .first),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  kIsWeb
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              AppPrefs.tr(
+                                'استخدم الكود الرقمي المتغير في التبويب المجاور للتحضير السريع من متصفح الويب أو الآيفون.',
+                                'Use the PIN Code tab next door for fast check-in on Web/iOS.',
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        )
+                      : Column(
+                          children: [
+                            Expanded(
+                              child: MobileScanner(
+                                controller: _qrController ??=
+                                    MobileScannerController(),
+                                onDetect: (capture) {
+                                  for (final barcode in capture.barcodes) {
+                                    final val = barcode.rawValue;
+                                    if (val != null && val.isNotEmpty) {
+                                      _handleQrRawValue(val);
+                                      break;
+                                    }
+                                  }
+                                },
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Text(
+                                AppPrefs.tr(
+                                  'وجّه الكاميرا نحو رمز QR المعروض لدى مشرف تخصصك',
+                                  'Point camera at your supervisor QR code',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                  Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.password_rounded, size: 54, color: primary),
+                        const SizedBox(height: 12),
+                        Text(
+                          AppPrefs.tr(
+                            'أدخل كود التحضير الظاهر عند مشرف دفعتك',
+                            'Enter the attendance code shown by your supervisor',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 15),
+                        ),
+                        const SizedBox(height: 18),
+                        TextField(
+                          controller: _pinCtrl,
+                          textAlign: TextAlign.center,
+                          textCapitalization: TextCapitalization.characters,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 6,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'A7K9',
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: primary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: _submitting
+                                ? null
+                                : () => _submitCheckIn(
+                                      enteredCode: _pinCtrl.text,
+                                      method: 'pin_isolated',
+                                    ),
+                            child: _submitting
+                                ? const CircularProgressIndicator(
+                                    color: Colors.white)
+                                : Text(
+                                    AppPrefs.tr('تأكيد الحضور الآن',
+                                        'Confirm Attendance'),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 16),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// ============================================================================
+/// 2. شاشة المشرف لفتح جلسة تحضير معزولة بالتخصص والمستوى والشطر
+/// ============================================================================
 class AdminRadarScreen extends StatefulWidget {
   final String adminName;
-  final String targetSection; // 'male' | 'female'
+  final String targetSection;
 
   const AdminRadarScreen({
     super.key,
@@ -27,852 +758,221 @@ class AdminRadarScreen extends StatefulWidget {
   State<AdminRadarScreen> createState() => _AdminRadarScreenState();
 }
 
-class _AdminRadarScreenState extends State<AdminRadarScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  bool _isSessionActive = false;
-  bool _isFinalReviewMode = false;
-  bool _isPaused = false;
-  bool _overrideTimeWindow = false;
-  bool _customCourseMode = false;
-
-  String _selectedCourse = 'PHAR-101 - صيدلة فيزيائية (Physical Pharmacy)';
-  final TextEditingController _customCourseCtrl = TextEditingController();
-  final TextEditingController _lecNumCtrl = TextEditingController(text: '1');
-  final TextEditingController _batchSearchCtrl = TextEditingController();
-
-  String _lectureType = 'نظري'; // 'نظري' | 'عملي'
-  String _selectedGroup = 'A'; // 'A' | 'B' | 'C' | 'D'
-  int _practicalDurationMinutes = 15;
-
-  List<String> _courseOptions = [
-    'PHAR-101 - صيدلة فيزيائية (Physical Pharmacy)',
-  ];
-
-  List<Map<String, dynamic>> _batchRoster = [];
-  final Map<String, String> _attendanceStatus = {};
-  final Map<String, Map<String, dynamic>> _attendeeDetails = {};
-
-  String _activeSessionId = '';
-  String _dynamicPin = '6713';
-  int _pinSecondsLeft = 10;
-  int _sessionSecondsLeft = 3600;
-  Timer? _ticker;
-  StreamSubscription? _bleScanSub;
-  bool _bleRadarRunning = false;
-  String _batchSearchQuery = '';
+class _AdminRadarScreenState extends State<AdminRadarScreen> {
+  AcademicAttendanceScope? _scope;
+  List<Map<String, dynamic>> _subjects = [];
+  String? _selectedSubject;
+  String? _activeSessionId;
+  String _sessionCode = '';
+  bool _isBroadcasting = false;
+  List<Map<String, dynamic>> _attendees = [];
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    _loadOfflineCoursesAndRoster();
+    _initAdminScope();
   }
 
   @override
   void dispose() {
-    _ticker?.cancel();
-    _bleScanSub?.cancel();
-    try {
-      FlutterBluePlus.stopScan();
-    } catch (_) {}
-    _tabController.dispose();
-    _customCourseCtrl.dispose();
-    _lecNumCtrl.dispose();
-    _batchSearchCtrl.dispose();
+    _pollTimer?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadOfflineCoursesAndRoster() async {
-    final prefs = await SharedPreferences.getInstance();
-    final depId = prefs.getString('department_id') ?? 'default_pharm';
-    final lvl = prefs.getInt('level_number') ?? 1;
-    final scopeKey = '${depId}_${lvl}_${widget.targetSection}';
-
-    try {
-      final rawSubs = prefs.getString('cache_subjects_$scopeKey') ??
-          prefs.getString('cache_subjects_${widget.targetSection}') ??
-          '[]';
-      final list = (jsonDecode(rawSubs) as List)
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-      if (list.isNotEmpty) {
-        final names = list
-            .map((s) => (s['name'] ?? s['title'] ?? '').toString().trim())
-            .where((n) => n.isNotEmpty)
-            .toList();
-        if (names.isNotEmpty) {
-          _courseOptions = names;
-          _selectedCourse = names.first;
-        }
-      }
-    } catch (_) {}
-
-    final rosterCacheKey = 'offline_batch_roster_$scopeKey';
-    try {
-      final rawRoster = prefs.getString(rosterCacheKey);
-      if (rawRoster != null && rawRoster.isNotEmpty) {
-        final list = (jsonDecode(rawRoster) as List)
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
-        _batchRoster = list;
-      }
-    } catch (_) {}
-
-    try {
-      var query = UniversityCloudRouter.activeClient
-          .from('students')
-          .select('student_id, full_name, gender, practical_group, department_id, level_number')
-          .eq('gender', widget.targetSection);
-      if (depId != 'default_pharm' && depId.isNotEmpty) {
-        query = query.eq('department_id', depId);
-      }
-      final rows = await query.order('full_name').timeout(const Duration(seconds: 6));
-      if (rows.isNotEmpty) {
-        final fresh = rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-        _batchRoster = fresh;
-        await prefs.setString(rosterCacheKey, jsonEncode(fresh));
-      }
-    } catch (_) {}
-
-    for (final st in _batchRoster) {
-      final sid = (st['student_id'] ?? '').toString();
-      if (sid.isNotEmpty && !_attendanceStatus.containsKey(sid)) {
-        _attendanceStatus[sid] = 'absent';
-      }
-    }
-
-    if (mounted) setState(() {});
-  }
-
-  String get _effectiveCourseName {
-    if (_customCourseMode && _customCourseCtrl.text.trim().isNotEmpty) {
-      return _customCourseCtrl.text.trim();
-    }
-    return _selectedCourse;
-  }
-
-  String get _effectiveLectureNum {
-    final n = _lecNumCtrl.text.trim();
-    return n.isEmpty ? '1' : n;
-  }
-
-  String _generate4DigitPin() {
-    final rnd = Random();
-    return (1000 + rnd.nextInt(9000)).toString();
-  }
-
-  Future<void> _startUnifiedRadarSession() async {
-    final prefs = await SharedPreferences.getInstance();
-    final adminId = prefs.getString('student_id') ?? 'ADMIN';
-    final courseCode = _effectiveCourseName.split(' ').first;
-    final now = DateTime.now();
-    final dateTag =
-        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-    final grpTag = _lectureType == 'عملي' ? '_$_selectedGroup' : '';
-    final sessionId =
-        'SONAA_${courseCode}_L${_effectiveLectureNum}_${widget.targetSection}_$dateTag$grpTag';
-
-    await OfflineAttendanceService.instance.startSupervisorSession(
-      sessionId: sessionId,
-      subjectName: '$_effectiveCourseName | محاضرة $_effectiveLectureNum',
-      lectureType: _lectureType == 'عملي'
-          ? 'عملي (مجموعة $_selectedGroup)'
-          : 'نظري',
-      supervisorId: adminId,
-      supervisorName: widget.adminName,
-      gender: widget.targetSection,
+  Future<void> _initAdminScope() async {
+    final sc = await AcademicAttendanceScope.loadFromPrefs(
+      fallbackGender: widget.targetSection,
     );
-
-    _markStudentStatus(
-      studentId: adminId,
-      studentName: widget.adminName,
-      status: 'present',
-      recordedBy: 'المشرف (بدء الجلسة)',
-    );
-
-    for (final st in _batchRoster) {
-      final sid = (st['student_id'] ?? '').toString();
-      if (sid.isNotEmpty && !_attendanceStatus.containsKey(sid)) {
-        _attendanceStatus[sid] = 'absent';
-      }
-    }
-
-    setState(() {
-      _activeSessionId = sessionId;
-      _isSessionActive = true;
-      _isFinalReviewMode = false;
-      _isPaused = false;
-      _dynamicPin = _generate4DigitPin();
-      _pinSecondsLeft = 10;
-      _sessionSecondsLeft =
-          _lectureType == 'عملي' ? _practicalDurationMinutes * 60 : 3600;
-    });
-
-    _startTimersAndBle();
+    if (!mounted) return;
+    setState(() => _scope = sc);
+    await _loadScopedSubjects();
   }
 
-  void _startTimersAndBle() {
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || !_isSessionActive || _isPaused) return;
-      setState(() {
-        if (_sessionSecondsLeft > 0) {
-          _sessionSecondsLeft--;
-        }
-        if (_pinSecondsLeft > 1) {
-          _pinSecondsLeft--;
-        } else {
-          _pinSecondsLeft = 10;
-          _dynamicPin = _generate4DigitPin();
-        }
-      });
-    });
-
-    _startBleRadarScanner();
-  }
-
-  Future<void> _startBleRadarScanner() async {
+  Future<void> _loadScopedSubjects() async {
+    final sc = _scope;
+    if (sc == null) return;
     try {
-      final state = await FlutterBluePlus.adapterState.first;
-      if (state == BluetoothAdapterState.on) {
-        if (mounted) setState(() => _bleRadarRunning = true);
-        await FlutterBluePlus.startScan(timeout: const Duration(seconds: 30));
-        _bleScanSub?.cancel();
-        _bleScanSub = FlutterBluePlus.scanResults.listen((results) {
-          for (final r in results) {
-            final adv = r.advertisementData.advName;
-            if (adv.startsWith('STU_')) {
-              final parts = adv.split('_');
-              if (parts.length >= 2) {
-                final sid = parts[1];
-                final sname = parts.length >= 3 ? parts[2] : _lookupStudentName(sid);
-                if (_attendanceStatus[sid] != 'present') {
-                  _markStudentStatus(
-                    studentId: sid,
-                    studentName: sname,
-                    status: 'present',
-                    recordedBy: 'رادار البلوتوث (${widget.adminName})',
-                  );
-                }
-              }
-            }
+      final rows = await UniversityCloudRouter.activeClient
+          .from('subjects')
+          .select()
+          .order('id', ascending: true);
+
+      final filtered = <Map<String, dynamic>>[];
+      for (final raw in rows) {
+        final m = Map<String, dynamic>.from(raw as Map);
+        if (sc.matchesSessionRow(m)) {
+          filtered.add(m);
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _subjects = filtered;
+          if (_subjects.isNotEmpty) {
+            _selectedSubject =
+                (_subjects.first['name'] ?? _subjects.first['title'] ?? '')
+                    .toString();
           }
         });
-      } else {
-        if (mounted) setState(() => _bleRadarRunning = false);
       }
-    } catch (_) {
-      if (mounted) setState(() => _bleRadarRunning = false);
-    }
+    } catch (_) {}
   }
 
-  String _lookupStudentName(String sid) {
-    for (final st in _batchRoster) {
-      if ((st['student_id'] ?? '').toString() == sid) {
-        return (st['full_name'] ?? 'طالب').toString();
-      }
-    }
-    return _attendeeDetails[sid]?['student_name']?.toString() ?? 'طالب ($sid)';
+  String _generateCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final rnd = Random();
+    return List.generate(5, (_) => chars[rnd.nextInt(chars.length)]).join();
   }
 
-  void _markStudentStatus({
-    required String studentId,
-    required String studentName,
-    required String status,
-    String? recordedBy,
-  }) {
-    setState(() {
-      _attendanceStatus[studentId] = status;
-      _attendeeDetails[studentId] = {
-        'student_id': studentId,
-        'student_name': studentName,
-        'status': status,
-        'recorded_by': recordedBy ?? widget.adminName,
-        'timestamp': DateTime.now().toIso8601String(),
-      };
-    });
-
-    if (status == 'present' && _activeSessionId.isNotEmpty) {
-      OfflineAttendanceService.instance.registerStudentLocally(
-        sessionId: _activeSessionId,
-        studentId: studentId,
-        studentName: studentName,
-        recordedBy: recordedBy ?? widget.adminName,
-      );
-    }
-  }
-
-  int get _presentCount =>
-      _attendanceStatus.values.where((v) => v == 'present').length;
-  int get _excusedCount =>
-      _attendanceStatus.values.where((v) => v == 'excused').length;
-  int get _absentCount =>
-      _attendanceStatus.values.where((v) => v == 'absent').length;
-
-  Future<void> _openMergeSupervisorsModal() async {
-    final currentPkg = _activeSessionId.isNotEmpty
-        ? await OfflineAttendanceService.instance
-            .exportSessionPackageForMerge(_activeSessionId)
-        : jsonEncode({
-            'session_id': _activeSessionId,
-            'attendees': _attendeeDetails,
-          });
-    final pasteCtrl = TextEditingController();
-
-    if (!mounted) return;
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-              20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                '🔄 مزامنة وتوحيد الكشف الموحد (بدون تكرار)',
-                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'إذا قام أكثر من مشرف بتحضير الطلاب في نفس المحاضرة، انسخ حزمة كشفك وأرسلها للمشرف الآخر، أو الصق حزمة المشرف الآخر هنا لدمج الأسماء تلقائياً دون تكرار.',
-                style: TextStyle(fontSize: 12.5, color: Colors.grey),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.copy_rounded),
-                label: const Text('نسخ حزمة كشفي لمشاركتها مع المشرف الآخر'),
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: currentPkg));
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('✅ تم نسخ حزمة الكشف للمشاركة'),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: pasteCtrl,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'الصق هنا حزمة الكشف المنسوخة من المشرف الآخر',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppPrefs.pharmaPrimary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-                icon: const Icon(Icons.merge_type_rounded),
-                label: const Text('دمج وتوحيد الأسماء الآن',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                onPressed: () async {
-                  final raw = pasteCtrl.text.trim();
-                  if (raw.isEmpty) return;
-                  try {
-                    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-                    final incoming = Map<String, dynamic>.from(
-                        decoded['attendees'] as Map? ?? {});
-                    int addedCount = 0;
-                    incoming.forEach((sid, val) {
-                      final m = Map<String, dynamic>.from(val as Map);
-                      final stName =
-                          (m['student_name'] ?? _lookupStudentName(sid))
-                              .toString();
-                      if (_attendanceStatus[sid] != 'present') {
-                        _markStudentStatus(
-                          studentId: sid,
-                          studentName: stName,
-                          status: 'present',
-                          recordedBy: (m['recorded_by'] ?? 'مشرف مشارك').toString(),
-                        );
-                        addedCount++;
-                      }
-                    });
-                    if (_activeSessionId.isNotEmpty) {
-                      await OfflineAttendanceService.instance
-                          .mergeSupervisorSessionPayload(raw);
-                    }
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                              '✅ تم توحيد الكشف بنجاح (أُضيف $addedCount طالب جديد دون أي تكرار)'),
-                          backgroundColor: Colors.green,
-                        ),
-                      );
-                    }
-                  } catch (_) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('❌ صيغة حزمة الكشف غير صحيحة'),
-                          backgroundColor: Colors.redAccent,
-                        ),
-                      );
-                    }
-                  }
-                },
-              ),
-            ],
-          ),
+  Future<void> _startIsolatedSession() async {
+    final sc = _scope;
+    if (sc == null) return;
+    final subj = (_selectedSubject ?? '').trim();
+    if (subj.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppPrefs.tr(
+              'يرجى اختيار المقرر الدراسي أولاً', 'Please select a subject')),
+          backgroundColor: Colors.redAccent,
         ),
-      ),
-    );
-  }
-
-  void _finishAndOpenThreeColumnReview() {
-    _ticker?.cancel();
-    _bleScanSub?.cancel();
-    try {
-      FlutterBluePlus.stopScan();
-    } catch (_) {}
-
-    setState(() {
-      _isSessionActive = false;
-      _isFinalReviewMode = true;
-    });
-  }
-
-  Future<void> _exportExcelAndSaveToManagement() async {
-    final buffer = StringBuffer();
-    buffer.write('\uFEFF');
-    buffer.writeln('م,رقم القيد الجامعي,اسم الطالب الكامل,حالة الحضور,المقرر,المحاضرة,نوع الجلسة,المشرف');
-
-    final List<Map<String, dynamic>> exportRows = [];
-    final seenIds = <String>{};
-
-    for (final st in _batchRoster) {
-      final sid = (st['student_id'] ?? '').toString();
-      if (sid.isEmpty || seenIds.contains(sid)) continue;
-      seenIds.add(sid);
-      final status = _attendanceStatus[sid] ?? 'absent';
-      if (status == 'present' || status == 'excused') {
-        exportRows.add({
-          'student_id': sid,
-          'student_name': (st['full_name'] ?? '').toString(),
-          'status': status == 'present' ? 'حاضر' : 'غائب بعذر (مستأذن)',
-        });
-      }
-    }
-
-    _attendanceStatus.forEach((sid, status) {
-      if (!seenIds.contains(sid) && (status == 'present' || status == 'excused')) {
-        seenIds.add(sid);
-        exportRows.add({
-          'student_id': sid,
-          'student_name': _lookupStudentName(sid),
-          'status': status == 'present' ? 'حاضر' : 'غائب بعذر (مستأذن)',
-        });
-      }
-    });
-
-    for (int i = 0; i < exportRows.length; i++) {
-      final r = exportRows[i];
-      buffer.writeln(
-        '${i + 1},"${r['student_id']}","${r['student_name']}","${r['status']}","$_effectiveCourseName","محاضرة $_effectiveLectureNum","$_lectureType","${widget.adminName}"',
       );
+      return;
     }
 
-    final csvContent = buffer.toString();
-    final dir = await getApplicationDocumentsDirectory();
-    final safeCourse = _effectiveCourseName
-        .split(' ')
-        .first
-        .replaceAll(RegExp(r'[^\w\-]'), '');
-    final fileName =
-        'كشف_حضور_${safeCourse}_محاضرة_${_effectiveLectureNum}_${DateTime.now().millisecondsSinceEpoch}.csv';
-    final file = File('${dir.path}/$fileName');
-    await file.writeAsString(csvContent, encoding: utf8);
-
-    final prefs = await SharedPreferences.getInstance();
-    List<Map<String, dynamic>> savedReports = [];
+    final code = _generateCode();
     try {
-      final raw = prefs.getString('saved_attendance_excel_reports') ?? '[]';
-      savedReports = (jsonDecode(raw) as List)
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-    } catch (_) {}
+      final inserted = await UniversityCloudRouter.activeClient
+          .from('attendance_sessions')
+          .insert({
+            'subject_name': subj,
+            'supervisor_name': widget.adminName,
+            'session_code': code,
+            'is_active': true,
+            'college_code': sc.collegeCode,
+            'department_id': sc.departmentId,
+            'level_number': sc.levelNumber,
+            'target_gender': sc.gender,
+          })
+          .select()
+          .single();
 
-    savedReports.insert(0, {
-      'id': DateTime.now().millisecondsSinceEpoch.toString(),
-      'title': '$_effectiveCourseName — محاضرة $_effectiveLectureNum ($_lectureType)',
-      'file_path': file.path,
-      'file_name': fileName,
-      'present_count': _presentCount,
-      'excused_count': _excusedCount,
-      'absent_count': _absentCount,
-      'supervisor': widget.adminName,
-      'created_at': DateTime.now().toIso8601String(),
-    });
-    await prefs.setString(
-        'saved_attendance_excel_reports', jsonEncode(savedReports));
+      final sid = inserted['id'].toString();
+      setState(() {
+        _activeSessionId = sid;
+        _sessionCode = code;
+        _isBroadcasting = true;
+        _attendees = [];
+      });
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-            '✅ تم حفظ كشف Excel في إدارة التحضير (${exportRows.length} طالب حاضر ومستأذن)'),
-        backgroundColor: Colors.green,
-      ),
-    );
+      await NotificationService.instance.triggerRadarStartedNotification(
+        sessionId: sid,
+        subjectName: subj,
+        targetGender: sc.gender,
+      );
 
-    await Share.shareXFiles(
-      [XFile(file.path)],
-      text:
-          'كشف الحضور المعتمد — $_effectiveCourseName (محاضرة $_effectiveLectureNum)',
-    );
+      _pollTimer?.cancel();
+      _pollTimer = Timer.periodic(
+        const Duration(seconds: 4),
+        (_) => _refreshAttendees(),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('⚠️ تعذر فتح الجلسة: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
   }
 
-  String _formatTimer(int totalSeconds) {
-    final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
-    final s = (totalSeconds % 60).toString().padLeft(2, '0');
-    return '$m:$s';
+  Future<void> _refreshAttendees() async {
+    final sid = _activeSessionId;
+    if (sid == null) return;
+    try {
+      final rows = await UniversityCloudRouter.activeClient
+          .from('attendance_records')
+          .select()
+          .eq('session_id', sid)
+          .order('created_at', ascending: false);
+      if (mounted) {
+        setState(() {
+          _attendees =
+              rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _closeSession() async {
+    final sid = _activeSessionId;
+    _pollTimer?.cancel();
+    if (sid != null) {
+      try {
+        await UniversityCloudRouter.activeClient
+            .from('attendance_sessions')
+            .update({'is_active': false}).eq('id', sid);
+      } catch (_) {}
+    }
+    if (mounted) {
+      setState(() {
+        _isBroadcasting = false;
+        _activeSessionId = null;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.darkCardBg : Colors.white;
-    const primary = AppPrefs.pharmaPrimary;
+    final primary = AppPrefs.primaryColor;
+    final sc = _scope;
+    final radarTag = (sc != null && _sessionCode.isNotEmpty)
+        ? sc.buildRadarTag(_sessionCode)
+        : '';
 
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: AppPrefs.textDirection,
       child: Scaffold(
-        backgroundColor:
-            isDark ? AppPrefs.darkScaffoldBg : AppPrefs.pharmaScaffoldBg,
         appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          title: const Text(
-            'رادار التحضير الموحد (نظري / عملي)',
-            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
-          ),
-          bottom: _isSessionActive
-              ? TabBar(
-                  controller: _tabController,
-                  indicatorColor: primary,
-                  labelColor: primary,
-                  labelStyle: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 13),
-                  tabs: [
-                    Tab(
-                      icon: const Icon(Icons.radar_rounded, size: 20),
-                      text: 'الرادار ($_presentCount)',
-                    ),
-                    const Tab(
-                      icon: Icon(Icons.qr_code_scanner_rounded, size: 20),
-                      text: 'مسح QR',
-                    ),
-                    Tab(
-                      icon: const Icon(Icons.fact_check_rounded, size: 20),
-                      text: 'كشف الدفعة (${_batchRoster.length})',
-                    ),
-                  ],
-                )
-              : null,
+          title: Text(AppPrefs.tr(
+              'إدارة التحضير المعزول', 'Isolated Session Control')),
         ),
-        body: _isFinalReviewMode
-            ? _buildThreeColumnFinalReviewScreen(cardBg, primary)
-            : (_isSessionActive
-                ? TabBarView(
-                    controller: _tabController,
-                    children: [
-                      _buildActiveRadarTab(cardBg, primary),
-                      _buildQrScannerTab(primary),
-                      _buildBatchRosterTab(cardBg, primary),
-                    ],
-                  )
-                : _buildSessionSetupView(cardBg, primary)),
-      ),
-    );
-  }
-
-  Widget _buildSessionSetupView(Color cardBg, Color primary) {
-    final sectionBadge =
-        widget.targetSection == 'female' ? 'شطر الطالبات' : 'شطر الطلاب';
-    final summaryText = _lectureType == 'عملي'
-        ? 'الكشف الموحد: ${_effectiveCourseName.split(' ').first} | محاضرة $_effectiveLectureNum | عملي (مجموعة $_selectedGroup)'
-        : 'الكشف الموحد: ${_effectiveCourseName.split(' ').first} | محاضرة $_effectiveLectureNum | نظري';
-
-    if (!_courseOptions.contains(_selectedCourse) && _courseOptions.isNotEmpty) {
-      _selectedCourse = _courseOptions.first;
-    }
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Container(
+        body: ListView(
           padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: BorderRadius.circular(22),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'إعداد جلسة التحضير الموحدة',
-                    style:
-                        TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: primary.withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      sectionBadge,
-                      style: TextStyle(
-                          color: primary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12),
+          children: [
+            if (sc != null)
+              Card(
+                color: primary.withOpacity(0.08),
+                child: ListTile(
+                  leading: Icon(Icons.security_rounded, color: primary),
+                  title: Text('${sc.departmentName} — المستوى ${sc.levelNumber}'),
+                  subtitle: Text(
+                    AppPrefs.tr(
+                      'الشطر: ${sc.gender == 'female' ? 'طالبات' : 'طلاب'} (معزول عن بقية التخصصات والمستويات)',
+                      'Section: ${sc.gender} (isolated from other departments/levels)',
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              if (!_customCourseMode)
-                DropdownButtonFormField<String>(
-                  value: _selectedCourse,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'كود واسم المقرر أو أخرى',
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  items: _courseOptions
-                      .map((c) => DropdownMenuItem(
-                            value: c,
-                            child: Text(c,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold)),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedCourse = v);
-                  },
-                )
-              else
-                TextField(
-                  controller: _customCourseCtrl,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: 'اكتب كود واسم المقرر المخصص',
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                ),
-
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  icon: Icon(
-                      _customCourseMode
-                          ? Icons.list_rounded
-                          : Icons.edit_rounded,
-                      size: 18,
-                      color: primary),
-                  label: Text(
-                    _customCourseMode
-                        ? 'العودة لقائمة المقررات'
-                        : 'إدخال كود مقرر مخصص',
-                    style: TextStyle(
-                        color: primary, fontWeight: FontWeight.bold),
-                  ),
-                  onPressed: () =>
-                      setState(() => _customCourseMode = !_customCourseMode),
                 ),
               ),
-              const SizedBox(height: 6),
-
-              TextField(
-                controller: _lecNumCtrl,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => setState(() {}),
+            const SizedBox(height: 12),
+            if (!_isBroadcasting) ...[
+              DropdownButtonFormField<String>(
+                value: _selectedSubject,
                 decoration: InputDecoration(
-                  labelText: 'رقم المحاضرة (مثال: 1، 2، 3...)',
-                  prefixIcon: const Icon(Icons.format_list_numbered_rounded),
+                  labelText:
+                      AppPrefs.tr('اختر المقرر الدراسي', 'Select Subject'),
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14)),
                 ),
+                items: _subjects.map((s) {
+                  final name = (s['name'] ?? s['title'] ?? '').toString();
+                  return DropdownMenuItem(value: name, child: Text(name));
+                }).toList(),
+                onChanged: (v) => setState(() => _selectedSubject = v),
               ),
               const SizedBox(height: 16),
-
-              const Text(
-                'نوع المحاضرة:',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _lectureTypeChip(
-                      label: 'محاضرة نظري (الدفعة)',
-                      selected: _lectureType == 'نظري',
-                      primary: primary,
-                      onTap: () => setState(() => _lectureType = 'نظري'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _lectureTypeChip(
-                      label: 'معمل عملي ($_practicalDurationMinutes دقيقة)',
-                      selected: _lectureType == 'عملي',
-                      primary: primary,
-                      onTap: () => setState(() => _lectureType = 'عملي'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              if (_lectureType == 'نظري')
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.amber.shade600),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.timer_outlined,
-                              size: 18, color: Colors.orange),
-                          SizedBox(width: 6),
-                          Text(
-                            'نافذة التحضير التلقائية للمقرر (تعمل أوفلاين)',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 12.5),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'تبدأ بعد مرور نصف ساعة من بداية المحاضرة وتنتهي قبل نهايتها بنصف ساعة.',
-                        style: TextStyle(fontSize: 11.5, color: Colors.grey),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'تجاوز الوقت (فتح استثنائي للمحاضرة الآن)',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 12.5),
-                          ),
-                          Switch(
-                            value: _overrideTimeWindow,
-                            activeColor: primary,
-                            onChanged: (v) =>
-                                setState(() => _overrideTimeWindow = v),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                )
-              else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'تحديد مجموعة العملي (بدء اختياري لمدة $_practicalDurationMinutes دقيقة):',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: ['A', 'B', 'C', 'D'].map((g) {
-                        final sel = _selectedGroup == g;
-                        return Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => setState(() => _selectedGroup = g),
-                              child: Container(
-                                height: 42,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: sel ? primary : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: sel
-                                        ? primary
-                                        : Colors.grey.withOpacity(0.4),
-                                  ),
-                                ),
-                                child: Text(
-                                  sel ? '✓ مجموعة $g' : 'مجموعة $g',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                    color: sel ? Colors.white : null,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-
-              const SizedBox(height: 16),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: primary.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  summaryText,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      color: primary,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12.5),
-                ),
-              ),
-              const SizedBox(height: 16),
-
               SizedBox(
                 height: 52,
                 child: ElevatedButton.icon(
@@ -880,748 +980,105 @@ class _AdminRadarScreenState extends State<AdminRadarScreen>
                     backgroundColor: primary,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(26)),
+                        borderRadius: BorderRadius.circular(14)),
                   ),
-                  icon: const Icon(Icons.radar_rounded),
+                  onPressed: _startIsolatedSession,
+                  icon: const Icon(Icons.podcasts_rounded),
                   label: Text(
-                    _lectureType == 'عملي'
-                        ? 'بدء تحضير المعمل الآن ($_practicalDurationMinutes دقيقة)'
-                        : 'تشغيل رادار التحضير الموحد الآن',
+                    AppPrefs.tr(
+                        'بدء جلسة تحضير للقاعة', 'Start Classroom Session'),
                     style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 15.5),
+                        fontWeight: FontWeight.bold, fontSize: 16),
                   ),
-                  onPressed: _startUnifiedRadarSession,
                 ),
               ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _lectureTypeChip({
-    required String label,
-    required bool selected,
-    required Color primary,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Container(
-        height: 46,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: selected ? primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? primary : Colors.grey.withOpacity(0.35),
-          ),
-        ),
-        child: Text(
-          selected ? '✓  $label' : label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 12.5,
-            color: selected ? Colors.white : null,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActiveRadarTab(Color cardBg, Color primary) {
-    final presentEntries = _attendeeDetails.values
-        .where((e) => _attendanceStatus[e['student_id']] == 'present')
-        .toList();
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topRight,
-              end: Alignment.bottomLeft,
-              colors: [Color(0xFF0A2E2A), Color(0xFF0F4C45)],
-            ),
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
+            ] else ...[
+              Card(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18)),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
                     children: [
-                      Icon(
-                        _bleRadarRunning
-                            ? Icons.bluetooth_connected_rounded
-                            : Icons.radar_rounded,
-                        color: Colors.tealAccent,
-                        size: 20,
+                      Text(
+                        _selectedSubject ?? '',
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
                       ),
-                      const SizedBox(width: 6),
-                      const Text(
-                        'الرادار والكود نشطان (أوفلاين)',
+                      const SizedBox(height: 12),
+                      QrImageView(
+                        data: jsonEncode({
+                          'code': _sessionCode,
+                          'tag': radarTag,
+                          'dept': sc?.departmentId ?? '',
+                          'level': sc?.levelNumber ?? 1,
+                        }),
+                        size: 180,
+                        backgroundColor: Colors.white,
+                      ),
+                      const SizedBox(height: 12),
+                      SelectableText(
+                        _sessionCode,
                         style: TextStyle(
-                            color: Colors.tealAccent,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13),
+                          fontSize: 30,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 6,
+                          color: primary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'معرّف القاعة: $radarTag',
+                        style:
+                            const TextStyle(fontSize: 11.5, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.redAccent,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: _closeSession,
+                          icon: const Icon(Icons.stop_circle_rounded),
+                          label: Text(AppPrefs.tr(
+                              'إنهاء الجلسة وحفظ الكشف', 'End Session')),
+                        ),
                       ),
                     ],
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.16),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      'المتبقي: ${_formatTimer(_sessionSecondsLeft)}',
-                      style: const TextStyle(
-                          color: Colors.amberAccent,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '${_effectiveCourseName.split(' ').first} | محاضرة $_effectiveLectureNum | $_lectureType',
-                style: const TextStyle(color: Colors.white70, fontSize: 13),
-              ),
-              const Divider(color: Colors.white24, height: 22),
-              const Text(
-                'الكود المتغير كل 10 ثوانٍ (للطلاب):',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _dynamicPin.split('').join(' '),
-                style: const TextStyle(
-                  color: Colors.tealAccent,
-                  fontSize: 38,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 6,
                 ),
-              ),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value: _pinSecondsLeft / 10.0,
-                backgroundColor: Colors.white12,
-                color: Colors.tealAccent,
-                minHeight: 4,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'يتجدد الكود خلال $_pinSecondsLeft ثانية',
-                style: const TextStyle(color: Colors.white60, fontSize: 11.5),
               ),
               const SizedBox(height: 16),
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.amber.shade600,
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(22)),
-                      ),
-                      icon: Icon(_isPaused
-                          ? Icons.play_arrow_rounded
-                          : Icons.pause_rounded),
-                      label: Text(
-                        _isPaused ? 'استئناف' : 'إيقاف مؤقت',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      onPressed: () => setState(() => _isPaused = !_isPaused),
-                    ),
+                  Text(
+                    '${AppPrefs.tr('الحاضرون', 'Attendees')} (${_attendees.length})',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.redAccent,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(22)),
-                      ),
-                      icon: const Icon(Icons.stop_circle_outlined),
-                      label: const Text(
-                        'إنهاء واعتماد',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      onPressed: _finishAndOpenThreeColumnReview,
-                    ),
+                  IconButton(
+                    onPressed: _refreshAttendees,
+                    icon: const Icon(Icons.refresh_rounded),
                   ),
                 ],
               ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 14),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'الحاضرون الموحدون ($_presentCount)',
-              style:
-                  const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5),
-            ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.green.shade600,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20)),
-              ),
-              icon: const Icon(Icons.sync_rounded, size: 18),
-              label: const Text('مزامنة الكشف الموحد',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-              onPressed: _openMergeSupervisorsModal,
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        ...presentEntries.map((p) {
-          return Card(
-            color: cardBg,
-            margin: const EdgeInsets.only(bottom: 8),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Colors.green,
-                child: Icon(Icons.check, color: Colors.white, size: 18),
-              ),
-              title: Text(
-                (p['student_name'] ?? '').toString(),
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(
-                'رقم القيد: ${p['student_id']} • ${p['recorded_by'] ?? ''}',
-                style: const TextStyle(fontSize: 11.5),
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
-
-  Widget _buildQrScannerTab(Color primary) {
-    return Column(
-      children: [
-        const Padding(
-          padding: EdgeInsets.all(14),
-          child: Text(
-            'وجّه الكاميرا نحو بطاقة QR في هاتف الطالب لتسجيل حضوره فوراً بدون إنترنت',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-          ),
-        ),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: MobileScanner(
-              onDetect: (capture) {
-                for (final barcode in capture.barcodes) {
-                  final raw = barcode.rawValue ?? '';
-                  if (raw.isEmpty) continue;
-                  try {
-                    final map = jsonDecode(raw) as Map<String, dynamic>;
-                    final sid = (map['id'] ?? '').toString();
-                    final sname =
-                        (map['name'] ?? _lookupStudentName(sid)).toString();
-                    if (sid.isNotEmpty && _attendanceStatus[sid] != 'present') {
-                      _markStudentStatus(
-                        studentId: sid,
-                        studentName: sname,
-                        status: 'present',
-                        recordedBy: 'ماسح QR (${widget.adminName})',
-                      );
-                      HapticFeedback.mediumImpact();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('✅ تم تحضير: $sname ($sid)'),
-                          backgroundColor: Colors.green,
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    }
-                  } catch (_) {}
-                }
-              },
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBatchRosterTab(Color cardBg, Color primary) {
-    final filtered = _batchRoster.where((st) {
-      if (_batchSearchQuery.isEmpty) return true;
-      final q = _batchSearchQuery.toLowerCase();
-      final name = (st['full_name'] ?? '').toString().toLowerCase();
-      final id = (st['student_id'] ?? '').toString().toLowerCase();
-      return name.contains(q) || id.contains(q);
-    }).toList();
-
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: TextField(
-            controller: _batchSearchCtrl,
-            onChanged: (v) => setState(() => _batchSearchQuery = v.trim()),
-            decoration: InputDecoration(
-              hintText: 'بحث باسم الطالب أو رقم القيد...',
-              prefixIcon: const Icon(Icons.search_rounded),
-              filled: true,
-              fillColor: cardBg,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: filtered.isEmpty
-              ? const Center(
-                  child: Text(
-                    'لا توجد أسماء طلاب محملة في الكاش المحلي بعد.\nقم بمزامنة البيانات مرة واحدة عند توفر الإنترنت لحفظ كشف الدفعة أوفلاين.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey),
+              ..._attendees.map(
+                (a) => Card(
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: primary.withOpacity(0.14),
+                      child: Icon(Icons.person_rounded, color: primary),
+                    ),
+                    title: Text((a['student_name'] ?? '').toString()),
+                    subtitle: Text((a['student_id'] ?? '').toString()),
                   ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: filtered.length,
-                  itemBuilder: (_, idx) {
-                    final st = filtered[idx];
-                    final sid = (st['student_id'] ?? '').toString();
-                    final sname = (st['full_name'] ?? '').toString();
-                    final status = _attendanceStatus[sid] ?? 'absent';
-
-                    return Card(
-                      color: cardBg,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16)),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    sname,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13.5),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'رقم القيد: $sid',
-                                    style: const TextStyle(
-                                        fontSize: 11.5, color: Colors.grey),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            _statusIconBtn(
-                              icon: Icons.check_box_rounded,
-                              color: Colors.green,
-                              active: status == 'present',
-                              onTap: () => _markStudentStatus(
-                                studentId: sid,
-                                studentName: sname,
-                                status: 'present',
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            _statusIconBtn(
-                              icon: Icons.cancel_rounded,
-                              color: Colors.redAccent,
-                              active: status == 'absent',
-                              onTap: () => _markStudentStatus(
-                                studentId: sid,
-                                studentName: sname,
-                                status: 'absent',
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            _statusIconBtn(
-                              icon: Icons.circle,
-                              color: Colors.amber.shade600,
-                              active: status == 'excused',
-                              onTap: () => _markStudentStatus(
-                                studentId: sid,
-                                studentName: sname,
-                                status: 'excused',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
                 ),
-        ),
-      ],
-    );
-  }
-
-  Widget _statusIconBtn({
-    required IconData icon,
-    required Color color,
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(
-          color: active ? color.withOpacity(0.18) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: active ? color : Colors.grey.withOpacity(0.3),
-            width: active ? 1.8 : 1,
-          ),
-        ),
-        child: Icon(icon, color: color, size: 19),
-      ),
-    );
-  }
-
-  Widget _buildThreeColumnFinalReviewScreen(Color cardBg, Color primary) {
-    final allStudents = <Map<String, String>>[];
-    final seen = <String>{};
-
-    for (final st in _batchRoster) {
-      final sid = (st['student_id'] ?? '').toString();
-      if (sid.isEmpty || seen.contains(sid)) continue;
-      seen.add(sid);
-      allStudents.add({
-        'id': sid,
-        'name': (st['full_name'] ?? '').toString(),
-      });
-    }
-    _attendanceStatus.forEach((sid, _) {
-      if (!seen.contains(sid)) {
-        seen.add(sid);
-        allStudents.add({
-          'id': sid,
-          'name': _lookupStudentName(sid),
-        });
-      }
-    });
-
-    final presentList = allStudents
-        .where((s) => (_attendanceStatus[s['id']] ?? 'absent') == 'present')
-        .toList();
-    final absentList = allStudents
-        .where((s) => (_attendanceStatus[s['id']] ?? 'absent') == 'absent')
-        .toList();
-    final excusedList = allStudents
-        .where((s) => (_attendanceStatus[s['id']] ?? 'absent') == 'excused')
-        .toList();
-
-    return Column(
-      children: [
-        Container(
-          margin: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: cardBg,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: primary.withOpacity(0.25)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'اعتماد كشف: $_effectiveCourseName',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w900, fontSize: 13.5),
-                    ),
-                    Text(
-                      'محاضرة $_effectiveLectureNum ($_lectureType) • المشرف: ${widget.adminName}',
-                      style: const TextStyle(fontSize: 11.5, color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-              TextButton.icon(
-                icon: const Icon(Icons.edit_calendar_rounded, size: 18),
-                label: const Text('جلسة جديدة'),
-                onPressed: () => setState(() => _isFinalReviewMode = false),
               ),
             ],
-          ),
-        ),
-
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _threeColPane(
-                    title: 'الحاضرون (${presentList.length})',
-                    headerColor: Colors.green.shade700,
-                    bgColor: Colors.green.withOpacity(0.06),
-                    items: presentList,
-                    emptyText: 'لا يوجد',
-                    itemBuilder: (st) => _reviewStudentTile(
-                      name: st['name']!,
-                      id: st['id']!,
-                      accent: Colors.green,
-                      actions: [
-                        _miniActionTag(
-                          label: 'بعذر',
-                          color: Colors.amber.shade800,
-                          onTap: () => _markStudentStatus(
-                            studentId: st['id']!,
-                            studentName: st['name']!,
-                            status: 'excused',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-
-                Expanded(
-                  child: _threeColPane(
-                    title: 'المتغيبون (${absentList.length})',
-                    headerColor: Colors.red.shade700,
-                    bgColor: Colors.red.withOpacity(0.06),
-                    items: absentList,
-                    emptyText: 'لا غياب',
-                    itemBuilder: (st) => _reviewStudentTile(
-                      name: st['name']!,
-                      id: st['id']!,
-                      accent: Colors.redAccent,
-                      actions: [
-                        _miniActionTag(
-                          label: 'تحضير',
-                          color: Colors.green,
-                          onTap: () => _markStudentStatus(
-                            studentId: st['id']!,
-                            studentName: st['name']!,
-                            status: 'present',
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        _miniActionTag(
-                          label: 'بعذر',
-                          color: Colors.amber.shade800,
-                          onTap: () => _markStudentStatus(
-                            studentId: st['id']!,
-                            studentName: st['name']!,
-                            status: 'excused',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-
-                Expanded(
-                  child: _threeColPane(
-                    title: 'بعذر (${excusedList.length})',
-                    headerColor: Colors.amber.shade800,
-                    bgColor: Colors.amber.withOpacity(0.08),
-                    items: excusedList,
-                    emptyText: 'لا يوجد',
-                    itemBuilder: (st) => _reviewStudentTile(
-                      name: st['name']!,
-                      id: st['id']!,
-                      accent: Colors.amber.shade800,
-                      actions: [
-                        _miniActionTag(
-                          label: 'حاضر',
-                          color: Colors.green,
-                          onTap: () => _markStudentStatus(
-                            studentId: st['id']!,
-                            studentName: st['name']!,
-                            status: 'present',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-          child: SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18)),
-              ),
-              icon: const Icon(Icons.table_view_rounded),
-              label: const Text(
-                'تصدير كشف Excel (الحاضرون والمستأذنون) وحفظه',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-              ),
-              onPressed: _exportExcelAndSaveToManagement,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _threeColPane({
-    required String title,
-    required Color headerColor,
-    required Color bgColor,
-    required List<Map<String, String>> items,
-    required String emptyText,
-    required Widget Function(Map<String, String>) itemBuilder,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: headerColor.withOpacity(0.3)),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-            decoration: BoxDecoration(
-              color: headerColor,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(15)),
-            ),
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 11.5),
-            ),
-          ),
-          Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: Text(emptyText,
-                        style:
-                            const TextStyle(fontSize: 11, color: Colors.grey)),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(5),
-                    itemCount: items.length,
-                    itemBuilder: (_, i) => itemBuilder(items[i]),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _reviewStudentTile({
-    required String name,
-    required String id,
-    required Color accent,
-    required List<Widget> actions,
-  }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: accent.withOpacity(0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 10.5,
-                color: Colors.black87),
-          ),
-          Text(
-            id,
-            style: const TextStyle(fontSize: 9.5, color: Colors.grey),
-          ),
-          if (actions.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Row(children: actions),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _miniActionTag({
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: color.withOpacity(0.14),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: color.withOpacity(0.5)),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-                color: color, fontWeight: FontWeight.bold, fontSize: 9.5),
-          ),
         ),
       ),
     );
