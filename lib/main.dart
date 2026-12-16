@@ -9,7 +9,7 @@ import 'app_prefs.dart';
 import 'services/notification_service.dart';
 import 'services/university_cloud_router.dart';
 import 'screens/onboarding_registration_screen.dart';
-import 'screens/home_screen.dart';
+import 'screens/home_screen.dart' hide UnifiedStudentAttendanceScreen;
 import 'screens/admin_panel_screen.dart';
 import 'attendance_radar.dart';
 
