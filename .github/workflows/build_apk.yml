@@ -38,11 +38,19 @@ jobs:
       - name: Download Bundled Arabic Fonts (Cairo, Tajawal, Amiri, Ruqaa, Almarai)
         run: |
           mkdir -p assets/fonts
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o assets/fonts/cairo.ttf || true
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Regular.ttf" -o assets/fonts/tajawal.ttf || true
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf" -o assets/fonts/amiri.ttf || true
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/arefruqaa/ArefRuqaa-Regular.ttf" -o assets/fonts/ruqaa.ttf || true
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Regular.ttf" -o assets/fonts/almarai.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o assets/fonts/cairo.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Regular.ttf" -o assets/fonts/tajawal.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" -o assets/fonts/amiri.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/arefruqaa/ArefRuqaa-Regular.ttf" -o assets/fonts/ruqaa.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/almarai/Almarai-Regular.ttf" -o assets/fonts/almarai.ttf || true
+          # التأكد من عدم وجود أي ملف خط مفقود أو فارغ لمنع توقف flutter build
+          FALLBACK=$(find assets/fonts -name "*.ttf" -size +10k | head -n 1)
+          for f in cairo.ttf tajawal.ttf amiri.ttf ruqaa.ttf almarai.ttf; do
+            if [ ! -s "assets/fonts/$f" ] && [ -n "$FALLBACK" ]; then
+              echo "Fallback copy for $f from $FALLBACK"
+              cp -f "$FALLBACK" "assets/fonts/$f"
+            fi
+          done
           ls -lh assets/fonts/
 
       - name: Ensure Android Platform & App Icon
@@ -358,11 +366,19 @@ jobs:
       - name: Download Bundled Arabic Fonts
         run: |
           mkdir -p assets/fonts
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o assets/fonts/cairo.ttf || true
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/tajawal/Tajawal-Regular.ttf" -o assets/fonts/tajawal.ttf || true
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf" -o assets/fonts/amiri.ttf || true
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/arefruqaa/ArefRuqaa-Regular.ttf" -o assets/fonts/ruqaa.ttf || true
-          curl -fL "https://github.com/google/fonts/raw/main/ofl/almarai/Almarai-Regular.ttf" -o assets/fonts/almarai.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o assets/fonts/cairo.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Regular.ttf" -o assets/fonts/tajawal.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" -o assets/fonts/amiri.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/arefruqaa/ArefRuqaa-Regular.ttf" -o assets/fonts/ruqaa.ttf || true
+          curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/almarai/Almarai-Regular.ttf" -o assets/fonts/almarai.ttf || true
+          FALLBACK=$(find assets/fonts -name "*.ttf" -size +10k | head -n 1)
+          for f in cairo.ttf tajawal.ttf amiri.ttf ruqaa.ttf almarai.ttf; do
+            if [ ! -s "assets/fonts/$f" ] && [ -n "$FALLBACK" ]; then
+              echo "Fallback copy for $f from $FALLBACK"
+              cp -f "$FALLBACK" "assets/fonts/$f"
+            fi
+          done
+          ls -lh assets/fonts/
 
       - name: Configure Web & iOS Home Screen PWA Manifest
         run: |
