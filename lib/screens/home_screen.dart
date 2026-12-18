@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_blue_plus/flutter_blue_plus.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../app_prefs.dart';
+import '../attendance_radar.dart' show UnifiedStudentAttendanceScreen;
 import '../services/notification_service.dart';
 import '../services/offline_attendance_service.dart';
 import '../services/university_cloud_router.dart';
@@ -64,7 +64,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   String _collegeCode = 'PHAR';
   String _collegeName = 'كلية الصيدلة';
-  String _departmentId = 'default_pharm';
+  String _departmentId = 'PHAR_GEN';
   String _departmentName = 'صيدلة عامة';
   int _levelNumber = 1;
 
@@ -137,9 +137,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         targetGender == _studentGender;
     if (!genderOk) return false;
 
+    final itemCol = (item['college_code'] ?? '').toString().trim().toUpperCase();
+    if (itemCol.isNotEmpty &&
+        itemCol != 'ALL' &&
+        itemCol != _collegeCode.toUpperCase()) {
+      return false;
+    }
+
     final itemDep = (item['department_id'] ?? '').toString().trim();
     if (itemDep.isNotEmpty &&
         itemDep != 'all' &&
+        itemDep != 'ALL' &&
         itemDep != 'default_pharm' &&
         _departmentId != 'default_pharm' &&
         itemDep != _departmentId) {
@@ -165,7 +173,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _isVipAdmin = prefs.getBool('is_vip_admin') ?? false;
       _collegeCode = prefs.getString('college_code') ?? 'PHAR';
       _collegeName = prefs.getString('college_name') ?? 'كلية الصيدلة';
-      _departmentId = prefs.getString('department_id') ?? 'default_pharm';
+      _departmentId = prefs.getString('department_id') ?? 'PHAR_GEN';
       _departmentName = prefs.getString('department_name') ?? 'صيدلة عامة';
       _levelNumber = prefs.getInt('level_number') ?? 1;
       _headerLogoUrl = prefs.getString('cache_header_logo_url') ?? '';
@@ -520,8 +528,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     if (shouldExit == true) {
       NotificationService.instance.stopPeriodicDhikrReminder();
-      await SystemNavigator.pop();
-      exit(0);
+      if (!kIsWeb) {
+        await SystemNavigator.pop();
+        exit(0);
+      }
     }
     return false;
   }
@@ -529,7 +539,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _switchMainTabBySwipe(DragEndDetails details) {
     final vx = details.primaryVelocity ?? 0;
     if (vx.abs() < 180) return;
-    final forward = AppPrefs.isEnglish ? vx < 0 : vx < 0;
+    final forward = AppPrefs.isEnglish ? vx < 0 : vx > 0;
     setState(() {
       if (forward) {
         _selectedTabIndex = (_selectedTabIndex + 1).clamp(0, 3);
@@ -1974,457 +1984,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
-class UnifiedStudentAttendanceScreen extends StatefulWidget {
-  final String studentId;
-  final String studentName;
-  final String studentGender;
-
-  const UnifiedStudentAttendanceScreen({
-    super.key,
-    required this.studentId,
-    required this.studentName,
-    required this.studentGender,
-  });
-
-  @override
-  State<UnifiedStudentAttendanceScreen> createState() =>
-      _UnifiedStudentAttendanceScreenState();
-}
-
-class _UnifiedStudentAttendanceScreenState
-    extends State<UnifiedStudentAttendanceScreen> {
-  final TextEditingController _pinCtrl = TextEditingController();
-  List<Map<String, dynamic>> _courses = [];
-  String _selectedCourse = 'PHAR-101 - صيدلة فيزيائية (Physical Pharmacy)';
-  String _lectureType = 'نظري';
-  bool _bluetoothActive = false;
-  String? _detectedRadarSession;
-  String? _detectedSupervisorName;
-  StreamSubscription? _scanSub;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadCoursesAndStartRadar();
-  }
-
-  @override
-  void dispose() {
-    _scanSub?.cancel();
-    try {
-      FlutterBluePlus.stopScan();
-    } catch (_) {}
-    _pinCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadCoursesAndStartRadar() async {
-    final prefs = await SharedPreferences.getInstance();
-    try {
-      final raw = prefs.getString('cache_subjects_${widget.studentGender}');
-      if (raw != null && raw.isNotEmpty) {
-        final list = (jsonDecode(raw) as List)
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
-        if (list.isNotEmpty && mounted) {
-          setState(() {
-            _courses = list;
-            _selectedCourse = AppLocalizer.localizeSubjectName(list.first);
-          });
-        }
-      }
-    } catch (_) {}
-
-    await _startBluetoothRadarScan();
-  }
-
-  Future<void> _startBluetoothRadarScan() async {
-    try {
-      final state = await FlutterBluePlus.adapterState.first;
-      if (mounted) {
-        setState(() => _bluetoothActive = state == BluetoothAdapterState.on);
-      }
-      if (state == BluetoothAdapterState.on) {
-        await FlutterBluePlus.startScan(timeout: const Duration(seconds: 12));
-        _scanSub?.cancel();
-        _scanSub = FlutterBluePlus.scanResults.listen((results) {
-          for (final r in results) {
-            final advName = r.advertisementData.advName;
-            if (advName.startsWith('SONAA_')) {
-              if (mounted) {
-                setState(() {
-                  _detectedRadarSession = advName;
-                  _detectedSupervisorName = AppPrefs.tr('مندوب القاعة (رادار البلوتوث)', 'Classroom Radar');
-                });
-              }
-              break;
-            }
-          }
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _bluetoothActive = false);
-    }
-  }
-
-  Future<void> _confirmAttendance({required String method, String? code}) async {
-    final sessionId = _detectedRadarSession ??
-        'SONAA_${DateTime.now().year}${DateTime.now().month.toString().padLeft(2, '0')}${DateTime.now().day.toString().padLeft(2, '0')}_${code ?? 'QR'}';
-
-    await OfflineAttendanceService.instance.registerStudentLocally(
-      sessionId: sessionId,
-      studentId: widget.studentId,
-      studentName: widget.studentName,
-      recordedBy: _detectedSupervisorName ?? '${AppPrefs.tr('التحضير الذكي', 'Smart Check-in')} ($method)',
-    );
-
-    final prefs = await SharedPreferences.getInstance();
-    List<Map<String, dynamic>> current = [];
-    try {
-      final raw = prefs.getString('cache_my_attendance');
-      if (raw != null && raw.isNotEmpty) {
-        current = (jsonDecode(raw) as List)
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
-      }
-    } catch (_) {}
-
-    current.insert(0, {
-      'session_code': sessionId,
-      'subject_name': _selectedCourse,
-      'lecture_type': _lectureType,
-      'recorded_by': _detectedSupervisorName ?? '${AppPrefs.tr('التحضير الذكي', 'Smart Check-in')} ($method)',
-      'timestamp': DateTime.now().toIso8601String(),
-    });
-    await prefs.setString('cache_my_attendance', jsonEncode(current));
-
-    await AppSoundEffects.playAttendanceConfirmed();
-    await NotificationService.instance.triggerStudentCheckedInNotification(
-      sessionId: sessionId,
-      subjectName: _selectedCourse,
-      supervisorName: _detectedSupervisorName ?? AppPrefs.tr('نظام التحضير الموحد', 'Unified Attendance'),
-    );
-
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(AppPrefs.tr(
-          '✅ تم تسجيل حضورك في ($_selectedCourse - $_lectureType) بنجاح',
-          '✅ Attendance recorded for ($_selectedCourse - $_lectureType)',
-        )),
-        backgroundColor: Colors.green,
-      ),
-    );
-    Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? AppPrefs.activeCardBg : Colors.white;
-    final primary = AppPrefs.primaryColor;
-
-    final qrPayload = jsonEncode({
-      'id': widget.studentId,
-      'name': widget.studentName,
-      'gender': widget.studentGender,
-      'course': _selectedCourse,
-      'type': _lectureType,
-    });
-
-    final courseOptions = _courses.isNotEmpty
-        ? _courses.map((c) => AppLocalizer.localizeSubjectName(c)).toList()
-        : ['PHAR-101 - صيدلة فيزيائية (Physical Pharmacy)'];
-
-    if (!courseOptions.contains(_selectedCourse)) {
-      _selectedCourse = courseOptions.first;
-    }
-
-    return Directionality(
-      textDirection: AppPrefs.textDirection,
-      child: Scaffold(
-        backgroundColor: AppPrefs.activeScaffoldBg,
-        appBar: AppBar(
-          title: Row(
-            children: [
-              Icon(Icons.radar_rounded, color: primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  AppPrefs.tr('أداة التحضير الموحدة (الرادار + الكود + QR)', 'Unified Attendance (Radar + PIN + QR)'),
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            IconButton(
-              tooltip: AppPrefs.tr('إعادة فحص البلوتوث', 'Rescan Bluetooth'),
-              icon: const Icon(Icons.refresh_rounded),
-              onPressed: _startBluetoothRadarScan,
-            ),
-          ],
-        ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: primary.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: primary.withOpacity(0.25)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: QrImageView(
-                      data: qrPayload,
-                      version: QrVersions.auto,
-                      size: 86,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          AppPrefs.tr('بطاقة التحضير الذكية (QR)', 'Smart Attendance Card (QR)'),
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14.5,
-                              color: primary),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${widget.studentName} (${widget.studentId})',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 12.5),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          AppPrefs.tr(
-                            'أبرز هذا الكود للمندوب لمسحه أو استخدم الرادار والكود بالأسفل (يعمل بدون إنترنت).',
-                            'Show this QR code to the supervisor or use Radar/PIN below (works offline).',
-                          ),
-                          style: const TextStyle(fontSize: 11.5, color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 14),
-
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: _detectedRadarSession != null
-                    ? Colors.green.withOpacity(0.14)
-                    : (_bluetoothActive
-                        ? Colors.teal.withOpacity(0.12)
-                        : Colors.amber.withOpacity(0.16)),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: _detectedRadarSession != null
-                      ? Colors.green
-                      : (_bluetoothActive ? Colors.teal : Colors.amber.shade700),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _detectedRadarSession != null
-                        ? Icons.bluetooth_connected_rounded
-                        : (_bluetoothActive
-                            ? Icons.bluetooth_searching_rounded
-                            : Icons.bluetooth_disabled_rounded),
-                    color: _detectedRadarSession != null
-                        ? Colors.green
-                        : (_bluetoothActive
-                            ? Colors.teal
-                            : Colors.amber.shade800),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      _detectedRadarSession != null
-                          ? AppPrefs.tr(
-                              'تم التقاط جلسة تحضير قريبة ($_detectedRadarSession)! اضغط للتأكيد الفوري.',
-                              'Nearby session detected ($_detectedRadarSession)! Tap to confirm.')
-                          : (_bluetoothActive
-                              ? AppPrefs.tr(
-                                  'رادار البلوتوث نشط ويبحث تلقائياً عن جلسة المندوب في القاعة...',
-                                  'Bluetooth radar active and scanning for classroom session...')
-                              : AppPrefs.tr(
-                                  'شغّل زر البلوتوث في هاتفك للالتقاط التلقائي، أو أدخل الكود الرباعي بالأسفل.',
-                                  'Turn on Bluetooth for auto-detection, or enter the 4-digit PIN below.')),
-                      style: const TextStyle(
-                          fontSize: 12.5, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  if (_detectedRadarSession != null)
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.green,
-                          foregroundColor: Colors.white),
-                      onPressed: () =>
-                          _confirmAttendance(method: 'Bluetooth Radar'),
-                      child: Text(AppPrefs.tr('تأكيد', 'Confirm')),
-                    ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            DropdownButtonFormField<String>(
-              value: _selectedCourse,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: AppPrefs.tr('كود واسم المقرر', 'Course Code & Name'),
-                filled: true,
-                fillColor: cardBg,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(color: primary, width: 1.5),
-                ),
-              ),
-              items: courseOptions
-                  .map((c) => DropdownMenuItem(
-                        value: c,
-                        child: Text(c,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
-                      ))
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) setState(() => _selectedCourse = v);
-              },
-            ),
-
-            const SizedBox(height: 14),
-
-            Row(
-              children: [
-                Expanded(
-                  child: _typeToggleBtn(
-                    label: AppPrefs.tr('نظري', 'Theory'),
-                    selected: _lectureType == 'نظري',
-                    onTap: () => setState(() => _lectureType = 'نظري'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _typeToggleBtn(
-                    label: AppPrefs.tr('عملي', 'Lab'),
-                    selected: _lectureType == 'عملي',
-                    onTap: () => setState(() => _lectureType = 'عملي'),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 14),
-
-            TextField(
-              controller: _pinCtrl,
-              keyboardType: TextInputType.number,
-              maxLength: 4,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: AppPrefs.tr('الكود المتغيّر (4 أرقام)', 'Dynamic PIN (4 digits)'),
-                filled: true,
-                fillColor: cardBg,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16)),
-              ),
-            ),
-
-            const SizedBox(height: 10),
-
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primary,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                ),
-                icon: const Icon(Icons.check_circle_rounded),
-                label: Text(AppPrefs.tr('تأكيد الحضور بالكود', 'Confirm with PIN'),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 15.5)),
-                onPressed: () {
-                  final code = _pinCtrl.text.trim();
-                  if (code.length < 4) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(AppPrefs.tr('يرجى إدخال الكود الرباعي المكون من 4 أرقام', 'Please enter 4-digit PIN')),
-                        backgroundColor: Colors.redAccent,
-                      ),
-                    );
-                    return;
-                  }
-                  _confirmAttendance(method: 'PIN', code: code);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _typeToggleBtn({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final primary = AppPrefs.primaryColor;
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Container(
-        height: 46,
-        decoration: BoxDecoration(
-          color: selected ? primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? primary : Colors.grey.withOpacity(0.4),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (selected) ...[
-              const Icon(Icons.check_rounded, color: Colors.white, size: 18),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: selected ? Colors.white : null,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class MyAttendanceFullScreen extends StatelessWidget {
   final List<Map<String, dynamic>> subjects;
   final List<Map<String, dynamic>> attendanceRecords;
@@ -2697,23 +2256,36 @@ class _SupportAndDevicesScreenState extends State<SupportAndDevicesScreen> {
                   if (q.isEmpty) return;
                   Navigator.pop(ctx);
                   try {
+                    final prefs = await SharedPreferences.getInstance();
                     await UniversityCloudRouter.activeClient
                         .from('assistant_inquiries')
                         .insert({
                       'student_id': widget.studentId,
                       'student_name': widget.studentName,
                       'gender': widget.studentGender,
+                      'college_code': prefs.getString('college_code') ?? 'PHAR',
+                      'department_id': prefs.getString('department_id') ?? 'PHAR_GEN',
+                      'level_number': prefs.getInt('level_number') ?? 1,
                       'question_text': '[$recipientName] $q',
                       'status': 'pending',
                     });
-                  } catch (_) {}
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(AppPrefs.tr('✅ تم إرسال رسالتك بنجاح', '✅ Message sent successfully')),
-                        backgroundColor: Colors.green,
-                      ),
-                    );
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(AppPrefs.tr('✅ تم إرسال رسالتك بنجاح', '✅ Message sent successfully')),
+                          backgroundColor: Colors.green,
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(AppPrefs.tr('⚠️ تعذر إرسال الرسالة: $e', '⚠️ Failed to send message: $e')),
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                    }
                   }
                 },
               ),
