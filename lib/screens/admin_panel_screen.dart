@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -460,7 +461,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
       try {
         final subs = await client.from('subjects').select().order('id').timeout(const Duration(seconds: 8));
         _subjects = subs.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
-        if (_subjects.isNotEmpty && _selectedSubjectId == null) {
+        final ids = _subjects.map((e) => e['id'].toString()).toSet();
+        if (_subjects.isNotEmpty && (_selectedSubjectId == null || !ids.contains(_selectedSubjectId))) {
           _selectedSubjectId = _subjects.first['id'].toString();
         }
       } catch (_) {}
@@ -471,7 +473,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
       } catch (_) {}
 
       try {
-        final mats = await client.from('materials').select().order('id', ascending: false).limit(15).timeout(const Duration(seconds: 8));
+        final mats = await client.from('materials').select().order('id', ascending: false).timeout(const Duration(seconds: 10));
         _materials = mats.map((e) => Map<String, dynamic>.from(e)).where(_matchesPanelScope).toList();
       } catch (_) {}
 
@@ -522,15 +524,24 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     final res = await FilePicker.platform.pickFiles(
       type: extensions != null ? FileType.custom : FileType.any,
       allowedExtensions: extensions,
+      withData: kIsWeb,
     );
-    if (res == null || res.files.single.path == null) return null;
+    if (res == null || res.files.isEmpty) return null;
 
-    final file = File(res.files.single.path!);
-    final ext = file.path.split('.').last;
+    final picked = res.files.single;
+    final ext = (picked.extension ?? picked.name.split('.').last).toLowerCase();
     final fileName = '${DateTime.now().millisecondsSinceEpoch}.$ext';
     final storagePath = '$folder/$fileName';
 
-    await UniversityCloudRouter.activeClient.storage.from('materials').upload(storagePath, file);
+    if (kIsWeb) {
+      final bytes = picked.bytes;
+      if (bytes == null) return null;
+      await UniversityCloudRouter.activeClient.storage.from('materials').uploadBinary(storagePath, bytes);
+    } else {
+      if (picked.path == null) return null;
+      final file = File(picked.path!);
+      await UniversityCloudRouter.activeClient.storage.from('materials').upload(storagePath, file);
+    }
     return UniversityCloudRouter.activeClient.storage.from('materials').getPublicUrl(storagePath);
   }
 
@@ -1173,7 +1184,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
         Future<void> fetchCohortStudents() async {
           setPromoState(() => busy = true);
           try {
-            var query = UniversityCloudRouter.activeClient
+            var query = UniversityCloudRouter.masterClient
                 .from('students')
                 .select('student_id, full_name, gender, college_code, department_id, department_name, level_number')
                 .eq('college_code', srcCollege)
@@ -1205,7 +1216,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
           if (q.isEmpty) return;
           setPromoState(() => busy = true);
           try {
-            final rows = await UniversityCloudRouter.activeClient
+            final rows = await UniversityCloudRouter.masterClient
                 .from('students')
                 .select('student_id, full_name, gender, college_code, department_id, department_name, level_number')
                 .or('student_id.eq.$q,full_name.ilike.%$q%')
@@ -1268,7 +1279,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
 
           setPromoState(() => busy = true);
           try {
-            await UniversityCloudRouter.activeClient
+            await UniversityCloudRouter.masterClient
                 .from('students')
                 .update({
                   'department_id': dstDeptId,
@@ -1792,8 +1803,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 'due_date': _assignDueCtrl.text.trim(),
                 'target_gender': _targetScope,
                 'college_code': _collegeCode,
-                'department_id': _departmentId,
-                'level_number': _levelNumber,
+                'department_id': _isVipPanel ? 'all' : _departmentId,
+                'level_number': _isVipPanel ? 0 : _levelNumber,
               });
               _assignTitleCtrl.clear();
               _assignDetailsCtrl.clear();
@@ -1892,14 +1903,22 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
             label: const Text('حفظ الملف في المادة'),
             onPressed: () async {
               if (_selectedSubjectId == null || _matTitleCtrl.text.trim().isEmpty) return;
-              await UniversityCloudRouter.activeClient.from('materials').insert({
-                'subject_id': int.tryParse(_selectedSubjectId!) ?? _selectedSubjectId,
-                'lecture_number': int.tryParse(_lecNumCtrl.text.trim()) ?? 1,
-                'title': _matTitleCtrl.text.trim(),
-                'file_type': _matType,
-                'file_url': _matUrlCtrl.text.trim(),
-                'target_gender': _targetScope,
-              });
+              try {
+                await UniversityCloudRouter.activeClient.from('materials').insert({
+                  'subject_id': int.tryParse(_selectedSubjectId!) ?? _selectedSubjectId,
+                  'lecture_number': int.tryParse(_lecNumCtrl.text.trim()) ?? 1,
+                  'title': _matTitleCtrl.text.trim(),
+                  'file_type': _matType,
+                  'file_url': _matUrlCtrl.text.trim(),
+                  'target_gender': _targetScope,
+                  'college_code': _collegeCode,
+                  'department_id': _isVipPanel ? 'all' : _departmentId,
+                  'level_number': _isVipPanel ? 0 : _levelNumber,
+                });
+              } catch (e) {
+                _snack('❌ تعذر حفظ الملف: $e', error: true);
+                return;
+              }
               _matTitleCtrl.clear();
               _matUrlCtrl.clear();
               _snack('✅ تم حفظ الملف في المادة');
@@ -1947,8 +1966,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 'content': _refContentCtrl.text.trim(),
                 'target_gender': _targetScope,
                 'college_code': _collegeCode,
-                'department_id': _departmentId,
-                'level_number': _levelNumber,
+                'department_id': _isVipPanel ? 'all' : _departmentId,
+                'level_number': _isVipPanel ? 0 : _levelNumber,
               });
               _refTitleCtrl.clear();
               _refContentCtrl.clear();
@@ -2010,19 +2029,27 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 label: const Text('حفظ السؤال في البنك', style: TextStyle(fontWeight: FontWeight.bold)),
                 onPressed: () async {
                   if (_selectedSubjectId == null || _qTextCtrl.text.trim().isEmpty) return;
-                  await UniversityCloudRouter.activeClient.from('questions').insert({
-                    'subject_id': int.tryParse(_selectedSubjectId!) ?? _selectedSubjectId,
-                    'question_text': _qTextCtrl.text.trim(),
-                    'options': [
-                      _qOptACtrl.text.trim(),
-                      _qOptBCtrl.text.trim(),
-                      _qOptCCtrl.text.trim(),
-                      _qOptDCtrl.text.trim(),
-                    ],
-                    'correct_index': _qCorrectIdx,
-                    'explanation': _qExplCtrl.text.trim(),
-                    'target_gender': _targetScope,
-                  });
+                  try {
+                    await UniversityCloudRouter.activeClient.from('questions').insert({
+                      'subject_id': int.tryParse(_selectedSubjectId!) ?? _selectedSubjectId,
+                      'question_text': _qTextCtrl.text.trim(),
+                      'options': [
+                        _qOptACtrl.text.trim(),
+                        _qOptBCtrl.text.trim(),
+                        _qOptCCtrl.text.trim(),
+                        _qOptDCtrl.text.trim(),
+                      ],
+                      'correct_index': _qCorrectIdx,
+                      'explanation': _qExplCtrl.text.trim(),
+                      'target_gender': _targetScope,
+                      'college_code': _collegeCode,
+                      'department_id': _isVipPanel ? 'all' : _departmentId,
+                      'level_number': _isVipPanel ? 0 : _levelNumber,
+                    });
+                  } catch (e) {
+                    _snack('❌ تعذر حفظ السؤال: $e', error: true);
+                    return;
+                  }
                   _qTextCtrl.clear();
                   _qOptACtrl.clear();
                   _qOptBCtrl.clear();
@@ -2086,10 +2113,10 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                       tooltip: 'مشاركة ملف Excel',
                       icon: Icon(Icons.share_rounded, color: AppPrefs.primaryColor),
                       onPressed: () async {
-                        if (filePath.isNotEmpty && File(filePath).existsSync()) {
+                        if (!kIsWeb && filePath.isNotEmpty && File(filePath).existsSync()) {
                           await Share.shareXFiles([XFile(filePath)], text: title);
                         } else {
-                          _snack('ملف الكشف غير موجود على الجهاز', error: true);
+                          _snack(kIsWeb ? 'مشاركة ملفات الكشوف المحلية غير مدعومة على الويب' : 'ملف الكشف غير موجود على الجهاز', error: true);
                         }
                       },
                     ),
@@ -2177,8 +2204,8 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 'doctor_name': _schDocCtrl.text.trim(),
                 'target_gender': _targetScope,
                 'college_code': _collegeCode,
-                'department_id': _departmentId,
-                'level_number': _levelNumber,
+                'department_id': _isVipPanel ? 'all' : _departmentId,
+                'level_number': _isVipPanel ? 0 : _levelNumber,
               });
               _schSubCtrl.clear();
               _snack('✅ تمت إضافة المحاضرة إلى الجدول');
@@ -2817,7 +2844,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
                 onPressed: () async {
                   final q = _unbindSearchCtrl.text.trim();
                   if (q.isEmpty) return;
-                  final res = await UniversityCloudRouter.activeClient
+                  final res = await UniversityCloudRouter.masterClient
                       .from('students')
                       .select()
                       .or('student_id.eq.$q,full_name.ilike.%$q%')
@@ -2982,7 +3009,7 @@ class _AdminWorkspaceScaffoldState extends State<_AdminWorkspaceScaffold> {
     );
 
     if (ok == true) {
-      await UniversityCloudRouter.activeClient
+      await UniversityCloudRouter.masterClient
           .from('students')
           .update({'device_id': null})
           .eq('student_id', student['student_id']);
