@@ -1,7 +1,7 @@
 name: sonaa_aldawa
 description: رفيق الطالب الجامعي - جامعة صنعاء
 publish_to: 'none'
-version: 2.9.2+31
+version: 3.2.0+32
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -27,6 +27,7 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^5.2.3
   permission_handler: ^11.3.1
+  http: ^1.2.2
 
 dependency_overrides:
   app_links: 6.3.2
