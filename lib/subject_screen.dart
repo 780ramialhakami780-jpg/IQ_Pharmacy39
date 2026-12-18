@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import 'package:flutter/services.dart';
+import 'package:archive/archive.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -15,6 +17,7 @@ import 'package:share_plus/share_plus.dart';
 import 'app_prefs.dart';
 import 'main.dart';
 import 'screens/home_screen.dart';
+import 'services/university_cloud_router.dart';
 
 class SubjectScreen extends StatefulWidget {
   final Map<String, dynamic> subject;
@@ -31,7 +34,7 @@ class SubjectScreen extends StatefulWidget {
 }
 
 class _SubjectScreenState extends State<SubjectScreen> {
-  final _client = Supabase.instance.client;
+  SupabaseClient get _client => UniversityCloudRouter.activeClient;
 
   List<dynamic> _materials = [];
   List<dynamic> _questions = [];
@@ -323,7 +326,19 @@ class _SubjectScreenState extends State<SubjectScreen> {
     final ext = _guessExtension(mat);
     final title = (mat['title'] ?? '').toString();
 
-    if (forceExternal || kIsWeb) {
+    if (kIsWeb && !forceExternal) {
+      WpsStyleDocumentViewerScreen.openAnyFile(
+        context,
+        title: title,
+        extension: ext,
+        fileUrl: url,
+        localFilePath: null,
+        accentColor: widget.defaultColor,
+      );
+      return;
+    }
+
+    if (forceExternal) {
       AppLockGuard.isPickingExternalFile = true;
       try {
         final uri = Uri.parse(url);
@@ -1929,21 +1944,24 @@ class _WpsStyleDocumentViewerScreenState extends State<WpsStyleDocumentViewerScr
     final ext = widget.extension.toLowerCase().trim();
     Uint8List? bytes;
 
-    if (widget.localFilePath != null && !kIsWeb && File(widget.localFilePath!).existsSync()) {
+    if (ext == 'pdf' && (kIsWeb || widget.localFilePath == null || !File(widget.localFilePath!).existsSync())) {
+      if (mounted) {
+        setState(() {
+          _docCategory = 'PDF';
+          _parsing = false;
+        });
+      }
+      return;
+    }
+
+    if (!kIsWeb && widget.localFilePath != null && File(widget.localFilePath!).existsSync()) {
       bytes = await File(widget.localFilePath!).readAsBytes();
     } else if (widget.fileUrl.isNotEmpty) {
       try {
-        final client = HttpClient();
-        final req = await client.getUrl(Uri.parse(widget.fileUrl));
-        final resp = await req.close();
+        final resp = await http.get(Uri.parse(widget.fileUrl)).timeout(const Duration(seconds: 20));
         if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final builder = BytesBuilder(copy: false);
-          await for (final chunk in resp) {
-            builder.add(chunk);
-          }
-          bytes = builder.takeBytes();
+          bytes = resp.bodyBytes;
         }
-        client.close();
       } catch (_) {}
     }
 
@@ -2669,7 +2687,7 @@ class _PureDartZipReader {
         if (method == 0) {
           result[fileName] = Uint8List.fromList(compData);
         } else if (method == 8) {
-          final raw = ZLibDecoder(raw: true).convert(compData);
+          final raw = Inflate(compData).getBytes();
           result[fileName] = Uint8List.fromList(raw);
         }
       } catch (_) {}
